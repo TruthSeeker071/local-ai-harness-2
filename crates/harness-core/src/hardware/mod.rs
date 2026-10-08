@@ -85,7 +85,10 @@ pub struct HardwareSnapshot {
     pub cpu_cores: u32,
     pub perf_cores: Option<u32>,
     pub total_memory_bytes: u64,
-    /// Memory the OS reports as free or reclaimable right now.
+    /// Memory the OS reports as free or reclaimable right now. The picker marks
+    /// down tight models that need far more than this (`memory::busy_factor`),
+    /// so a caller that already runs an engine should add that engine's memory
+    /// back before picking; otherwise the loaded model looks like another app.
     pub available_memory_bytes: u64,
     pub gpus: Vec<GpuInfo>,
     /// Bytes the engine may place on the GPU. Apple Silicon: Metal's

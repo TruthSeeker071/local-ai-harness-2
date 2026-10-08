@@ -34,6 +34,10 @@ static STACK_TRACE: LazyLock<Regex> = LazyLock::new(|| {
     re(r#"(?m)Traceback \(most recent call last\)|^\s*File "[^"]+", line \d+|^\s+at [\w$.<>\[\]]+ ?\(.*:\d+(?::\d+)?\)|^\s+at .+:\d+:\d+\)?$|panicked at|error\[E\d{4}\]|Exception in thread|Segmentation fault|goroutine \d+ \[|^\s*[A-Z]\w*(?:Error|Exception): "#)
 });
 
+/// Exception class names such as TypeError or NullPointerException, anywhere in the text.
+static ERROR_NAME: LazyLock<Regex> =
+    LazyLock::new(|| re(r"\b[A-Z][a-z]+(?:[A-Z][a-z]+)*(?:Error|Exception)\b"));
+
 static FILE_EXT: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)\b[\w-]+(?:/[\w.-]+)*\.(py|rs|ts|tsx|js|jsx|mjs|go|java|kt|swift|c|cc|cpp|h|hpp|cs|rb|php|scala|sh|bash|zsh|sql|lua|dart|zig|vue|svelte|ipynb|toml|ya?ml)\b")
 });
@@ -52,12 +56,15 @@ static CODE_SYNTAX: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
+/// Words that lean toward code. Ones with everyday meanings (a function of the
+/// liver, bugs on plants, compiling a list, a pip in forex, yarn for knitting)
+/// count only in programming phrases.
 static WEAK_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(functions?|bugs?|buggy|compil(?:e|er|es|ed|ing|ation)|regex(?:es)?|regular expressions?|sql|debug(?:ging)?|refactor(?:ing)?|api|endpoints?|programming|syntax|unit tests?|git|github|repo(?:sitory)?|json|html|css|javascript|typescript|python|segfault|null pointer|(?:my|this|the|write|source|some|following)\s+code)\b")
+    re(r"(?i)\b((?:write|writing|define|defining|call|calling|this|my|recursive|helper|lambda|async|arrow) (?:an? |the )?functions?|functions? (?:that|which|returns?|called|named)|(?:fix|fixing|find|finding|found|this|that) (?:a |the )?bugs?|bugs? in (?:my|the|this) (?:code|function|script|program|app)|buggy|compil(?:e|es|ed|ing|ation) (?:errors?|fails?|failed|time|warnings?)|(?:won'?t|will not|doesn'?t|does not|cannot|can'?t|fails? to|failed to) compile|compilers?|regex(?:es)?|regular expressions?|sql|debug(?:ging)?|refactor(?:ing)?|api|endpoints?|programming|syntax|unit tests?|git|github|repo(?:sitory)?|json|html|css|javascript|typescript|python|segfault|null pointer|(?:my|this|the|write|source|some|following)\s+code|fix (?:this|my) (?:error|crash|exception)s?|cannot find module|module not found|command not found|npm|pip3? install|yarn (?:add|install|run|build|dev|start)|node\.?js|docker|div|flexbox|reactjs|react\.js|react (?:apps?|components?|hooks?|native))\b")
 });
 
 static RESEARCH: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(research|survey|literature review|find sources|cite sources|with sources|with citations|compare these|compare the following|compare them|deep dive|investigate|look into|state of the art|market analysis|competitive analysis|pros and cons|trade-?offs between)\b")
+    re(r"(?i)\b(research|survey|literature review|find sources|cite sources|with sources|with citations|compare these|compare the following|compare them|deep dive|investigate|look into|state of the art|market analysis|competitive analysis|pros and cons|trade-?offs between|(?:using|based on|from|reading) (?:online |user |customer |expert )?reviews|search (?:the web|online))\b")
 });
 
 static COMPARE: LazyLock<Regex> = LazyLock::new(|| {
@@ -74,11 +81,11 @@ static MATH_WORDS: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static MATH_EXPR: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"\d+\s*[+*^×÷]\s*\d+|\b[a-z]\s*\^\s*\d|\b[fgh]\([a-z]\)|[∫∑√≤≥]|\bsqrt\(")
+    re(r"\d+\s*[+*^×÷]\s*\d+|\b\d*[a-z]\s*[-+*/]\s*\d+\s*=\s*-?\d|\b[a-z]\s*\^\s*\d|\b[fgh]\([a-z]\)|[∫∑√≤≥]|\bsqrt\(")
 });
 
 static PLANNING: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(step[- ]by[- ]step|make a plan|plan (?:out|for|my)|planning|schedule|itinerary|roadmap|strategy|think (?:it |this )?through|reason through|figure out how|work out (?:how|whether|the)|logic puzzle|riddle|puzzle)\b")
+    re(r"(?i)\b(step[- ]by[- ]step|make a plan|plan (?:out|for|my|a|an|the|our)|planning|schedule|itinerary|roadmap|strategy|think (?:it |this )?through|reason through|figure out how|work out (?:how|whether|the)|logic puzzle|riddle|puzzle)\b")
 });
 
 static GREETING: LazyLock<Regex> = LazyLock::new(|| {
@@ -120,6 +127,16 @@ fn code_density(text: &str) -> (f32, usize) {
 fn looks_code_dense(text: &str) -> bool {
     let (density, solid) = code_density(text);
     solid >= 30 && density >= 0.07
+}
+
+/// "X, Y and Z" style lists of three or more options. A list that starts right
+/// after "for" is who or what the options are for, not a third option: in
+/// "which is better for a beginner, a Kindle or a Kobo" there are two.
+fn has_three_options(text: &str) -> bool {
+    LIST3.find_iter(text).any(|m| {
+        let before = text[..m.start()].split_whitespace().next_back().unwrap_or("");
+        !before.eq_ignore_ascii_case("for")
+    })
 }
 
 /// Rough token estimate for text (about 4 characters per token for English, denser for code/CJK).
@@ -211,6 +228,10 @@ pub fn classify_rules(req: &UserRequest) -> Classification {
         signals.push("stack trace".into());
         strong_code = true;
     }
+    if let Some(m) = ERROR_NAME.find(text) {
+        signals.push(format!("error name {}", m.as_str()));
+        strong_code = true;
+    }
     if let Some(c) = FILE_EXT.captures(text) {
         signals.push(format!("file name ending in .{}", c[1].to_lowercase()));
         strong_code = true;
@@ -233,7 +254,7 @@ pub fn classify_rules(req: &UserRequest) -> Classification {
     let research_words = distinct_matches(&RESEARCH, text);
     let compare_ask = COMPARE.is_match(text) || !research_words.is_empty();
     let many_docs = docs.len() >= RESEARCH_ATTACHMENTS && compare_ask;
-    let many_options = LIST3.is_match(text) && compare_ask;
+    let many_options = has_three_options(text) && compare_ask;
     let mut research_hits = research_words.len();
     if !research_words.is_empty() {
         signals.push(format!("research ask: {}", research_words.join(", ")));

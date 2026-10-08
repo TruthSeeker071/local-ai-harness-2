@@ -34,8 +34,11 @@ scripts/              catalog builder, sidecar fetch, release scripts
 
 - Budget = `ai_budget_bytes`. Never raise Apple's limit.
 - Weights under 60% of RAM: comfortable; 60-70%: tight; over 70%: no fit.
-- KV per sequence = `bytes_per_token*ctx + swa_bytes_per_token*min(ctx, swa_window) + state_bytes_per_seq`.
+- KV per sequence = `bytes_per_token*ctx + swa_bytes_per_token*pad256(min(ctx, swa_window + 512)) + state_bytes_per_seq`, with `ctx` padded to 256 (llama.cpp b11429: `GGML_PAD(min(size_base, n_swa + n_ubatch), 256)` SWA cells, default `n_ubatch` 512).
 - Helpers share one loaded model; each adds its own KV. Every extra model is a full copy.
+- Busy machine: a tight or split candidate that needs more than `available_memory_bytes` plus 25% of RAM has its fit factor scaled by (available + slack) / need, at least 0.5. Comfortable candidates are never marked down. Callers that already run an engine add its memory back to `available_memory_bytes` before picking.
+- Quant: models compete on `files[0]` (Q4_K_M). Plugged in and cool, the winner moves to `Q8_0` when Q8_0 is comfortable at the same context, has no busy shortfall, and its speed still meets the task target; never for splittable (team) requests.
+- Orchestrator budgets follow the slot context (`TeamPlan` contexts, or `run_solo_agent_with_context`): about 3 characters per token, output capped to what the prompt leaves, helper reports cut so all of them fit the merge with its answer budget (at most half the context).
 
 ## Model ids (catalog contract)
 

@@ -289,3 +289,58 @@ fn unknown_lead_is_solo() {
     let plan = plan_team(&c, &pick(&lead, 16_384, &c), &mac16(), &cat);
     assert_eq!(plan.mode, TeamMode::Solo);
 }
+
+/// Memory verdict of the whole team as planned: one engine with
+/// `engine_slots` slots, plus the helper engine when there is one.
+fn team_verdict(plan: &harness_core::agents::TeamPlan, pick: &Pick, hw: &HardwareSnapshot, cat: &Catalog) -> memory::FitVerdict {
+    let lead = cat.get(&pick.model_id).unwrap();
+    let file = lead.file(&pick.quant).unwrap();
+    match &plan.helper_model_id {
+        None => memory::fit_model(hw, lead, file, pick.with_mmproj, plan.ctx_per_slot(), plan.engine_slots).verdict,
+        Some(id) => {
+            let helper = cat.get(id).unwrap();
+            let need = memory::Need {
+                weights_bytes: memory::weights_bytes(lead, file, pick.with_mmproj)
+                    + memory::weights_bytes(helper, &helper.files[0], false),
+                kv_bytes: memory::kv_bytes(&lead.kv, plan.lead_ctx, 1)
+                    + memory::kv_bytes(&helper.kv, plan.ctx_per_helper, plan.helpers_parallel),
+                overhead_bytes: memory::overhead_bytes(1) + memory::overhead_bytes(plan.helpers_parallel),
+            };
+            memory::check_fit(hw, need).verdict
+        }
+    }
+}
+
+/// On a discrete GPU, helpers must never push a lead that fits in VRAM into a
+/// split with the CPU (layers on the CPU run many times slower). The real
+/// catalog on the simulated PCs, the research request from the acceptance test.
+#[test]
+fn helpers_never_split_a_lead_that_fits_the_gpu() {
+    use harness_core::hardware;
+    use harness_core::picker::{self, PickContext, UserRequest};
+    let cat = Catalog::embedded();
+    let req = UserRequest {
+        text: "Research and compare Rust, Go and Zig for building a CLI tool, with sources.".into(),
+        ..Default::default()
+    };
+    let cls = picker::classify_rules(&req);
+    for profile in ["pc-rtx2080ti", "pc-rtx4090"] {
+        let hw = hardware::simulate(profile).unwrap();
+        let installed = std::collections::HashSet::new();
+        let ctx = PickContext {
+            hardware: &hw,
+            catalog: &cat,
+            installed: &installed,
+            feedback: None,
+            speeds: None,
+            allow_download: true,
+            curated_only: true,
+        };
+        let pick = picker::pick(&cls, &ctx).unwrap();
+        assert_ne!(pick.fit, memory::FitVerdict::Split, "{profile}: the lead alone fits the GPU");
+        let plan = plan_team(&cls, &pick, &hw, &cat);
+        assert_eq!(plan.mode, TeamMode::Team, "{profile}: {:?}", plan.reasons);
+        let verdict = team_verdict(&plan, &pick, &hw, &cat);
+        assert_ne!(verdict, memory::FitVerdict::Split, "{profile}: {plan:?}");
+    }
+}

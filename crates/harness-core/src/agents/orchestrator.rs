@@ -24,13 +24,27 @@ use tokio::sync::{oneshot, Semaphore};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-/// Longest helper report (in characters) the lead sees when merging.
+/// Longest helper report (in characters) the lead sees when merging. Smaller
+/// when the lead's context cannot hold every report at this size.
 pub const HELPER_RESULT_CHARS: usize = 6_000;
-/// Longest tool result (in characters) fed back to an agent.
+/// Longest tool result (in characters) fed back to an agent. Smaller when the
+/// agent's context is small.
 pub const TOOL_RESULT_CHARS: usize = 8_000;
-/// When an agent's conversation grows past this many bytes, older tool results
-/// are replaced by a short note (the newest one is always kept).
+/// When an agent's conversation grows past this many bytes (or past what its
+/// context holds beside the step's output), older tool results are replaced by
+/// a short note (the newest one is always kept).
 const HISTORY_BYTES: usize = 20_000;
+/// Context `run_solo_agent` assumes (the plan's default lead context).
+pub const DEFAULT_AGENT_CONTEXT: u32 = 16_384;
+/// Characters per token assumed when sizing prompts. English runs about 4 and
+/// code or JSON about 3; non-ASCII characters count as a token each (CJK).
+const CHARS_PER_TOKEN: u32 = 3;
+/// Tokens the chat template adds around each message.
+const TEMPLATE_TOKENS: u32 = 8;
+/// Tokens kept free on top of the estimate, for estimation error.
+const MARGIN_TOKENS: u32 = 256;
+/// Tokens the "[... N characters cut ...]" note of `cap_text` costs.
+const CUT_NOTE_TOKENS: u32 = 16;
 /// Output budget for one step, plan or merge without thinking.
 const STEP_MAX_TOKENS: u32 = 2_048;
 const MERGE_MAX_TOKENS: u32 = 4_096;
@@ -112,19 +126,26 @@ pub struct Cancelled;
 /// permission questions come back to this function and go to `rt.gate` one at a
 /// time. Planning and merging use `rt.lead` with `rt.thinking`; when planning
 /// with thinking fails, the lead plans once more without it.
+///
+/// Every request is sized to the plan's contexts (the lead's and one helper
+/// slot's, see `TeamPlan`): output budgets shrink to what the prompt leaves,
+/// tool results and history are trimmed to fit, and helper reports are cut so
+/// that all of them fit the merge prompt with room for the answer.
 pub async fn run_team(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>) -> anyhow::Result<TeamOutcome> {
     let started = Instant::now();
+    let (lead_ctx, helper_ctx) = team_contexts(plan);
     emit(&rt.events, AgentEvent::Planning);
-    let subtasks = plan_subtasks(task, plan, rt).await?;
+    let subtasks = plan_subtasks(task, plan, rt, lead_ctx).await?;
     emit(&rt.events, AgentEvent::Planned { subtasks: subtasks.clone(), parallel: plan.helpers_parallel });
 
-    let (results, max_concurrency) = run_helpers(task, &subtasks, plan, rt).await?;
+    let report_tokens = merge_report_tokens(task, &subtasks, lead_ctx, rt.thinking);
+    let (results, max_concurrency) = run_helpers(task, &subtasks, plan, rt, helper_ctx, report_tokens).await?;
 
     if rt.cancel.is_cancelled() {
         return Err(Cancelled.into());
     }
     emit(&rt.events, AgentEvent::Merging);
-    let answer = merge(task, &subtasks, &results, rt).await?;
+    let answer = merge(task, &subtasks, &results, rt, lead_ctx).await?;
     emit(&rt.events, AgentEvent::Done { answer: answer.clone() });
 
     Ok(TeamOutcome {
@@ -144,6 +165,12 @@ pub async fn run_team(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>) -> anyh
 /// `rt.thinking`, and emits `ToolCall`, `ToolResult` and finally `Done` with the
 /// answer.
 pub async fn run_solo_agent(task: &str, rt: &TeamRuntime<'_>) -> anyhow::Result<String> {
+    run_solo_agent_with_context(task, DEFAULT_AGENT_CONTEXT, rt).await
+}
+
+/// `run_solo_agent` on an engine slot of `context_tokens` (the pick's context):
+/// tool results, history and the output budget are sized so every request fits.
+pub async fn run_solo_agent_with_context(task: &str, context_tokens: u32, rt: &TeamRuntime<'_>) -> anyhow::Result<String> {
     let ctx = AgentCtx {
         name: "lead".to_string(),
         client: &rt.lead,
@@ -153,6 +180,7 @@ pub async fn run_solo_agent(task: &str, rt: &TeamRuntime<'_>) -> anyhow::Result<
         cancel: &rt.cancel,
         max_steps: rt.max_steps,
         thinking: rt.thinking,
+        ctx_tokens: context_or_default(context_tokens),
     };
     let system = format!(
         "You are a helpful assistant running on the user's own computer. Work on the user's task below.\n\n{}\n\n\
@@ -169,12 +197,12 @@ pub async fn run_solo_agent(task: &str, rt: &TeamRuntime<'_>) -> anyhow::Result<
 
 /// The lead splits the task. Falls back to one subtask (the whole task) when
 /// the plan has no usable parts.
-async fn plan_subtasks(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>) -> anyhow::Result<Vec<SubTask>> {
+async fn plan_subtasks(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>, ctx: u32) -> anyhow::Result<Vec<SubTask>> {
     let max = plan.max_subtasks.clamp(1, MAX_SUBTASKS);
     let schema = plan_schema(max);
     let messages = [ChatMessage::system(plan_prompt(max, &rt.tools.specs())), ChatMessage::user(task)];
     let opts = |thinking: bool| ChatOptions {
-        max_tokens: Some(if thinking { THINKING_MAX_TOKENS } else { STEP_MAX_TOKENS }),
+        max_tokens: Some(output_tokens(&messages, ctx, if thinking { THINKING_MAX_TOKENS } else { STEP_MAX_TOKENS })),
         temperature: temperature(thinking, PLAN_TEMPERATURE),
         thinking: Some(thinking),
         ..Default::default()
@@ -331,6 +359,10 @@ struct HelperJob {
     max_steps: u32,
     semaphore: Arc<Semaphore>,
     running: Arc<Running>,
+    /// Context of one helper slot.
+    ctx_tokens: u32,
+    /// Longest report (estimated tokens) that still lets every report fit the merge.
+    report_tokens: u32,
 }
 
 impl HelperJob {
@@ -359,6 +391,7 @@ impl HelperJob {
             cancel: &self.cancel,
             max_steps: self.max_steps,
             thinking: false,
+            ctx_tokens: self.ctx_tokens,
         };
         let system = format!(
             "You are {name}, a helper on a small team of AI agents. The lead split a larger task into parts and gave you one. \
@@ -374,7 +407,7 @@ impl HelperJob {
         );
         match agent_loop(&ctx, system, user).await {
             Ok(text) => {
-                let text = cap_text(&text, HELPER_RESULT_CHARS);
+                let text = cap_tokens(&cap_text(&text, HELPER_RESULT_CHARS), self.report_tokens);
                 let secs = started.elapsed().as_secs_f32();
                 emit(&self.events, AgentEvent::HelperFinished { id, chars: text.chars().count(), secs });
                 (id, Ok(text))
@@ -397,6 +430,8 @@ async fn run_helpers(
     subtasks: &[SubTask],
     plan: &TeamPlan,
     rt: &TeamRuntime<'_>,
+    ctx_tokens: u32,
+    report_tokens: u32,
 ) -> anyhow::Result<(BTreeMap<usize, Result<String, String>>, u32)> {
     let semaphore = Arc::new(Semaphore::new(plan.helpers_parallel.max(1) as usize));
     let running = Arc::new(Running { now: AtomicU32::new(0), peak: AtomicU32::new(0) });
@@ -419,6 +454,8 @@ async fn run_helpers(
             max_steps: rt.max_steps,
             semaphore: semaphore.clone(),
             running: running.clone(),
+            ctx_tokens,
+            report_tokens,
         };
         let handle = set.spawn(job.run());
         ids.insert(handle.id(), subtask.id);
@@ -468,16 +505,11 @@ async fn merge(
     subtasks: &[SubTask],
     results: &BTreeMap<usize, Result<String, String>>,
     rt: &TeamRuntime<'_>,
+    ctx: u32,
 ) -> anyhow::Result<String> {
-    let system = format!(
-        "You are the lead of a small team of AI agents. Helpers worked on parts of the user's task, and their reports follow. \
-         Write the final answer to the user's task by combining the reports. Use the facts in the reports and do not invent facts. \
-         If a part failed or a report is missing, say clearly which part is missing. Write for the user; do not describe the team \
-         or this process.\n\n{SAFETY_RULES}"
-    );
-    let messages = [ChatMessage::system(system), ChatMessage::user(merge_input(task, subtasks, results))];
+    let messages = merge_messages(task, subtasks, results);
     let opts = ChatOptions {
-        max_tokens: Some(if rt.thinking { THINKING_MAX_TOKENS } else { MERGE_MAX_TOKENS }),
+        max_tokens: Some(output_tokens(&messages, ctx, merge_max_tokens(rt.thinking))),
         thinking: Some(rt.thinking),
         ..Default::default()
     };
@@ -491,6 +523,38 @@ async fn merge(
         .await
         .map_err(|e| if e.is::<Cancelled>() { e } else { e.context("the lead could not merge the helper reports") })?;
     Ok(result.content.trim().to_string())
+}
+
+fn merge_max_tokens(thinking: bool) -> u32 {
+    if thinking { THINKING_MAX_TOKENS } else { MERGE_MAX_TOKENS }
+}
+
+/// System prompt and user message of the merge request.
+fn merge_messages(
+    task: &str,
+    subtasks: &[SubTask],
+    results: &BTreeMap<usize, Result<String, String>>,
+) -> [ChatMessage; 2] {
+    let system = format!(
+        "You are the lead of a small team of AI agents. Helpers worked on parts of the user's task, and their reports follow. \
+         Write the final answer to the user's task by combining the reports. Use the facts in the reports and do not invent facts. \
+         If a part failed or a report is missing, say clearly which part is missing. Write for the user; do not describe the team \
+         or this process.\n\n{SAFETY_RULES}"
+    );
+    [ChatMessage::system(system), ChatMessage::user(merge_input(task, subtasks, results))]
+}
+
+/// Longest helper report (estimated tokens) such that the merge prompt with
+/// every report at that length still leaves the lead's answer budget (at most
+/// half of `ctx`) free. Never more than `HELPER_RESULT_CHARS` worth.
+fn merge_report_tokens(task: &str, subtasks: &[SubTask], ctx: u32, thinking: bool) -> u32 {
+    // The prompt with empty reports: everything but the reports themselves.
+    let empty: BTreeMap<usize, Result<String, String>> = subtasks.iter().map(|st| (st.id, Ok(String::new()))).collect();
+    let frame = messages_tokens(&merge_messages(task, subtasks, &empty));
+    let answer = merge_max_tokens(thinking).min(ctx / 2);
+    let room = ctx.saturating_sub(answer).saturating_sub(frame).saturating_sub(MARGIN_TOKENS);
+    let per_report = room / (subtasks.len().max(1) as u32);
+    per_report.min(HELPER_RESULT_CHARS as u32 / CHARS_PER_TOKEN)
 }
 
 /// The task plus every helper report (wrapped as untrusted data) or a note that
@@ -523,6 +587,8 @@ struct AgentCtx<'a> {
     cancel: &'a CancellationToken,
     max_steps: u32,
     thinking: bool,
+    /// Context of the engine slot this agent runs in.
+    ctx_tokens: u32,
 }
 
 /// One schema-forced step from the model.
@@ -542,13 +608,14 @@ struct Step {
 /// there are no tools) the schema only allows an answer.
 async fn agent_loop(ctx: &AgentCtx<'_>, system: String, user: String) -> anyhow::Result<String> {
     let names: Vec<String> = ctx.tools.specs().into_iter().map(|s| s.name).collect();
-    let opts = ChatOptions {
-        max_tokens: Some(if ctx.thinking { THINKING_MAX_TOKENS } else { STEP_MAX_TOKENS }),
-        temperature: temperature(ctx.thinking, STEP_TEMPERATURE),
-        thinking: Some(ctx.thinking),
-        ..Default::default()
-    };
+    let step_tokens = if ctx.thinking { THINKING_MAX_TOKENS } else { STEP_MAX_TOKENS };
     let mut messages = vec![ChatMessage::system(system), ChatMessage::user(user)];
+    // What the conversation may grow to beside one step's output, and the
+    // largest tool result that leaves room for a few more steps.
+    let history_tokens = (HISTORY_BYTES as u32 / CHARS_PER_TOKEN)
+        .min(ctx.ctx_tokens.saturating_sub(step_tokens.min(ctx.ctx_tokens / 2)).saturating_sub(MARGIN_TOKENS));
+    let tool_tokens =
+        (TOOL_RESULT_CHARS as u32 / CHARS_PER_TOKEN).min(history_tokens.saturating_sub(messages_tokens(&messages)) / 2);
     let mut tool_results: Vec<usize> = Vec::new();
     // Tool, arguments and result position of every call made so far.
     let mut seen: Vec<(String, Value, usize)> = Vec::new();
@@ -559,7 +626,13 @@ async fn agent_loop(ctx: &AgentCtx<'_>, system: String, user: String) -> anyhow:
         }
         let tools_allowed = !names.is_empty() && calls < ctx.max_steps;
         let schema = step_schema(&names, tools_allowed);
-        trim_history(&mut messages, &tool_results);
+        trim_history(&mut messages, &tool_results, history_tokens);
+        let opts = ChatOptions {
+            max_tokens: Some(output_tokens(&messages, ctx.ctx_tokens, step_tokens)),
+            temperature: temperature(ctx.thinking, STEP_TEMPERATURE),
+            thinking: Some(ctx.thinking),
+            ..Default::default()
+        };
         let value = cancellable(ctx.cancel, ctx.client.chat_json(&messages, &schema, &opts))
             .await
             .map_err(|e| if e.is::<Cancelled>() { e } else { e.context(format!("{} step failed", ctx.name)) })?;
@@ -623,7 +696,7 @@ async fn agent_loop(ctx: &AgentCtx<'_>, system: String, user: String) -> anyhow:
         messages.push(ChatMessage::user(format!(
             "Result of {} ({status}):\n{}\n\n{next}",
             step.tool,
-            cap_text(&outcome.text, TOOL_RESULT_CHARS)
+            cap_tokens(&cap_text(&outcome.text, TOOL_RESULT_CHARS), tool_tokens)
         )));
         tool_results.push(messages.len() - 1);
         seen.push((step.tool, args, messages.len() - 1));
@@ -735,24 +808,72 @@ fn step_schema(tool_names: &[String], tools_allowed: bool) -> Value {
 }
 
 /// Replaces the oldest tool results (all but the newest) with a short note while
-/// the conversation is over `HISTORY_BYTES`.
-fn trim_history(messages: &mut [ChatMessage], tool_results: &[usize]) {
-    let size = |messages: &[ChatMessage]| -> usize {
-        messages
-            .iter()
-            .map(|m| match &m.content {
-                Content::Text(t) => t.len(),
-                Content::Parts(parts) => parts.iter().map(|p| p.to_string().len()).sum(),
-            })
-            .sum()
-    };
+/// the conversation is over `max_tokens` (estimated).
+fn trim_history(messages: &mut [ChatMessage], tool_results: &[usize], max_tokens: u32) {
     let Some((_, older)) = tool_results.split_last() else { return };
     for &i in older {
-        if size(messages) <= HISTORY_BYTES {
+        if messages_tokens(messages) <= max_tokens {
             break;
         }
         messages[i] = ChatMessage::user(TRIMMED_NOTE);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Context budgets
+
+/// Contexts of the lead and of one helper slot. Sharing one engine, every slot
+/// gets `ctx_per_slot()`; with a separate helper model the lead has `lead_ctx`
+/// and each helper `ctx_per_helper`. Zero (a hand-built plan) means the default.
+fn team_contexts(plan: &TeamPlan) -> (u32, u32) {
+    if plan.helper_model_id.is_some() {
+        (context_or_default(plan.lead_ctx), context_or_default(plan.ctx_per_helper))
+    } else {
+        let slot = context_or_default(plan.ctx_per_slot());
+        (slot, slot)
+    }
+}
+
+fn context_or_default(ctx: u32) -> u32 {
+    if ctx == 0 { DEFAULT_AGENT_CONTEXT } else { ctx }
+}
+
+/// Conservative token estimate: `CHARS_PER_TOKEN` ASCII characters per token,
+/// one token per other character.
+fn est_tokens(text: &str) -> u32 {
+    let (ascii, other) = text.chars().fold((0u64, 0u64), |(a, o), c| if c.is_ascii() { (a + 1, o) } else { (a, o + 1) });
+    (ascii.div_ceil(CHARS_PER_TOKEN as u64) + other).min(u32::MAX as u64) as u32
+}
+
+/// Estimated prompt tokens of a conversation, template included.
+fn messages_tokens(messages: &[ChatMessage]) -> u32 {
+    messages
+        .iter()
+        .map(|m| {
+            let body = match &m.content {
+                Content::Text(t) => est_tokens(t),
+                Content::Parts(parts) => parts.iter().map(|p| est_tokens(&p.to_string())).fold(0, u32::saturating_add),
+            };
+            body.saturating_add(TEMPLATE_TOKENS)
+        })
+        .fold(0, u32::saturating_add)
+}
+
+/// Output budget for one request: `base`, but no more than the context left
+/// after the prompt and the safety margin (at least 1).
+fn output_tokens(messages: &[ChatMessage], ctx: u32, base: u32) -> u32 {
+    base.min(ctx.saturating_sub(messages_tokens(messages)).saturating_sub(MARGIN_TOKENS)).max(1)
+}
+
+/// `text` cut like `cap_text` to about `max_tokens` by `est_tokens`.
+fn cap_tokens(text: &str, max_tokens: u32) -> String {
+    let tokens = est_tokens(text);
+    if tokens <= max_tokens {
+        return text.to_string();
+    }
+    let chars = text.chars().count() as u64;
+    let keep = chars * max_tokens.saturating_sub(CUT_NOTE_TOKENS) as u64 / tokens.max(1) as u64;
+    cap_text(text, keep as usize)
 }
 
 // ---------------------------------------------------------------------------
@@ -923,12 +1044,12 @@ mod tests {
             ChatMessage::assistant("{}"),
             ChatMessage::user(big.clone()),
         ];
-        trim_history(&mut messages, &[3, 5]);
+        trim_history(&mut messages, &[3, 5], HISTORY_BYTES as u32 / CHARS_PER_TOKEN);
         assert_eq!(messages[3].content, Content::Text(TRIMMED_NOTE.to_string()));
         assert_eq!(messages[5].content, Content::Text(big.clone()));
         // Small conversations stay as they are.
         let mut small = vec![ChatMessage::user("a"), ChatMessage::user("b"), ChatMessage::user("c")];
-        trim_history(&mut small, &[1, 2]);
+        trim_history(&mut small, &[1, 2], HISTORY_BYTES as u32 / CHARS_PER_TOKEN);
         assert_eq!(small[1].content, Content::Text("b".to_string()));
     }
 

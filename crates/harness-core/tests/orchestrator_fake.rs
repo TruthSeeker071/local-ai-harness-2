@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use harness_core::agents::orchestrator::Cancelled;
 use harness_core::agents::{
-    run_solo_agent, run_team, AgentEvent, PermissionDecision, PermissionGate, PermissionRequest, TeamMode, TeamPlan,
-    TeamRuntime, ToolRegistry,
+    run_solo_agent, run_solo_agent_with_context, run_team, AgentEvent, PermissionDecision, PermissionGate,
+    PermissionRequest, TeamMode, TeamPlan, TeamRuntime, ToolRegistry,
 };
+use harness_core::agents::orchestrator::HELPER_RESULT_CHARS;
 use harness_core::engine::ChatClient;
 use serde_json::{json, Value};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -644,4 +645,173 @@ async fn repeated_tool_call_is_not_run_again() {
     assert_eq!(echoed, r#"{"action":"tool","tool":"read_file","args":{"path":"a.txt"},"text":""}"#);
     let calls = drain(&mut rx).into_iter().filter(|e| matches!(e, AgentEvent::ToolCall { .. })).count();
     assert_eq!(calls, 1, "the repeat must not run the tool");
+}
+
+// ---------------------------------------------------------------------------
+// Context budgets: a fake server with a fixed context per slot that rejects any
+// request whose prompt plus answer budget does not fit, the way llama-server
+// rejects a prompt over the slot's context.
+
+/// Prompt tokens as the fake server counts them: 3 characters of message text
+/// per token, plus 10 per message for the chat template.
+fn fake_prompt_tokens(req: &Value) -> u64 {
+    req["messages"]
+        .as_array()
+        .map(|ms| ms.iter().map(|m| m["content"].as_str().map_or(0, |c| c.chars().count() as u64).div_ceil(3) + 10).sum())
+        .unwrap_or(0)
+}
+
+fn fits(req: &Value, n_ctx: u64) -> bool {
+    fake_prompt_tokens(req) + req["max_tokens"].as_u64().unwrap_or(0) <= n_ctx
+}
+
+/// `inner`, behind a context check that answers llama-server's 400 error.
+fn within_context(
+    n_ctx: u64,
+    inner: impl Fn(&Value) -> (Reply, Duration) + Send + Sync + 'static,
+) -> impl Fn(&Value) -> (Reply, Duration) + Send + Sync + 'static {
+    move |req| {
+        if !fits(req, n_ctx) {
+            let error = json!({"error": {"code": 400, "type": "exceed_context_size_error", "message": format!(
+                "the request exceeds the available context size: {} prompt tokens + {} max_tokens > {n_ctx}",
+                fake_prompt_tokens(req),
+                req["max_tokens"]
+            )}});
+            return (Reply::Error(400, error.to_string()), Duration::ZERO);
+        }
+        inner(req)
+    }
+}
+
+/// Eight parts. With `read_first`, each helper reads big.txt before it answers;
+/// every helper report is `report_chars` long with markers at both ends.
+fn eight_part_handler(read_first: bool, report_chars: usize) -> impl Fn(&Value) -> (Reply, Duration) + Send + Sync + 'static {
+    move |req| {
+        if is_plan(req) {
+            let parts: Vec<Value> =
+                (1..=8).map(|i| json!({"title": format!("Part{i}"), "instructions": format!("Cover topic {i}.")})).collect();
+            return (Reply::Content(json!({"subtasks": parts}).to_string()), Duration::ZERO);
+        }
+        if is_merge(req) {
+            return (Reply::Stream(vec!["merged".to_string()]), Duration::ZERO);
+        }
+        let part = first_user(req);
+        let id = (1..=8).find(|i| part.contains(&format!("Your part: Part{i}\n"))).unwrap_or(0);
+        let content = if read_first && steps_taken(req) == 0 {
+            json!({"action": "tool", "tool": "read_file", "args": {"path": "big.txt"}, "text": ""})
+        } else {
+            let body = "r".repeat(report_chars.saturating_sub(40));
+            json!({"action": "answer", "tool": "", "args": {}, "text": format!("START-{id} {body} END-{id}")})
+        };
+        (Reply::Content(content.to_string()), Duration::ZERO)
+    }
+}
+
+fn plan_with_context(parallel: u32, ctx: u32) -> TeamPlan {
+    TeamPlan { ctx_per_helper: ctx, lead_ctx: ctx, ..team_plan(parallel, 8) }
+}
+
+/// Eight helper reports of 6,000 characters (48,000 in all, about 16,000
+/// tokens) cannot all go into a 16k merge prompt: they are cut so the merge
+/// fits with its full answer budget, and every part keeps both ends.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn eight_long_reports_fit_a_16k_merge() {
+    let server = fake_server(within_context(16_384, eight_part_handler(false, HELPER_RESULT_CHARS))).await;
+    let tools = ToolRegistry::new();
+    let gate = CountingDeny::default();
+    let (tx, _rx) = unbounded_channel();
+    let client = ChatClient::new(&server.url);
+    let rt = TeamRuntime {
+        lead: client.clone(),
+        helper: client,
+        tools: &tools,
+        gate: &gate,
+        events: tx,
+        cancel: CancellationToken::new(),
+        thinking: false,
+        max_steps: 2,
+    };
+    let out = run_team("Cover eight topics.", &plan_with_context(3, 16_384), &rt).await.expect("team run");
+    assert_eq!(out.answer, "merged");
+    assert_eq!(out.helper_results.iter().filter(|(_, r)| r.is_ok()).count(), 8);
+    let reqs = server.requests();
+    assert!(reqs.iter().all(|r| fits(r, 16_384)));
+    let merge = reqs.iter().find(|r| is_merge(r)).expect("merge request");
+    assert_eq!(merge["max_tokens"], json!(4096), "the answer keeps its full budget");
+    let input = last_message(merge);
+    for i in 1..=8 {
+        assert!(input.contains(&format!("START-{i} ")) && input.contains(&format!(" END-{i}")), "part {i} lost an end");
+    }
+    assert!(input.contains("characters cut"));
+}
+
+/// An 8k context with thinking on: planning, helper steps after a large tool
+/// result, and the merge of eight reports all fit, and the merge still has
+/// room to answer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn small_context_team_fits_every_request() {
+    let server = fake_server(within_context(8_192, eight_part_handler(true, HELPER_RESULT_CHARS))).await;
+    let dir = workspace();
+    std::fs::write(dir.path().join("big.txt"), "word ".repeat(12_000)).unwrap();
+    let tools = ToolRegistry::with_builtins(vec![dir.path().to_path_buf()]);
+    let gate = CountingDeny::default();
+    let (tx, _rx) = unbounded_channel();
+    let client = ChatClient::new(&server.url);
+    let rt = TeamRuntime {
+        lead: client.clone(),
+        helper: client,
+        tools: &tools,
+        gate: &gate,
+        events: tx,
+        cancel: CancellationToken::new(),
+        thinking: true,
+        max_steps: 2,
+    };
+    let out = run_team("Cover eight topics.", &plan_with_context(2, 8_192), &rt).await.expect("team run");
+    assert_eq!(out.helper_results.iter().filter(|(_, r)| r.is_ok()).count(), 8, "{:?}", out.helper_results);
+    let reqs = server.requests();
+    let over: Vec<u64> = reqs.iter().filter(|r| !fits(r, 8_192)).map(fake_prompt_tokens).collect();
+    assert!(over.is_empty(), "requests over the context: {over:?}");
+    let plan = reqs.iter().find(|r| is_plan(r)).unwrap();
+    assert_eq!(thinking(plan), Some(true), "planning kept thinking on");
+    let merge = reqs.iter().find(|r| is_merge(r)).unwrap();
+    assert!(merge["max_tokens"].as_u64().unwrap() >= 4_000, "{}", merge["max_tokens"]);
+    // Helpers saw the file, cut to fit.
+    assert!(reqs.iter().any(|r| is_step(r) && last_message(r).contains("word word") && last_message(r).contains("characters cut")));
+}
+
+/// A solo agent on a 4k slot: two large tool results and the answer step all fit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn solo_agent_fits_a_small_context() {
+    let server = fake_server(within_context(4_096, |req| {
+        let content = match steps_taken(req) {
+            0 => json!({"action": "tool", "tool": "read_file", "args": {"path": "big.txt"}, "text": ""}),
+            1 => json!({"action": "tool", "tool": "read_file", "args": {"path": "big2.txt"}, "text": ""}),
+            _ => json!({"action": "answer", "tool": "", "args": {}, "text": "done"}),
+        };
+        (Reply::Content(content.to_string()), Duration::ZERO)
+    }))
+    .await;
+    let dir = workspace();
+    std::fs::write(dir.path().join("big.txt"), "alpha ".repeat(10_000)).unwrap();
+    std::fs::write(dir.path().join("big2.txt"), "beta ".repeat(10_000)).unwrap();
+    let tools = ToolRegistry::with_builtins(vec![dir.path().to_path_buf()]);
+    let gate = CountingDeny::default();
+    let (tx, _rx) = unbounded_channel();
+    let client = ChatClient::new(&server.url);
+    let rt = TeamRuntime {
+        lead: client.clone(),
+        helper: client,
+        tools: &tools,
+        gate: &gate,
+        events: tx,
+        cancel: CancellationToken::new(),
+        thinking: false,
+        max_steps: 3,
+    };
+    assert_eq!(run_solo_agent_with_context("Read both files.", 4_096, &rt).await.expect("solo run"), "done");
+    let reqs = server.requests();
+    assert_eq!(reqs.len(), 3);
+    assert!(reqs.iter().all(|r| fits(r, 4_096)));
+    assert!(reqs.iter().all(|r| r["max_tokens"].as_u64().unwrap() >= 1_024), "steps keep room to answer");
 }

@@ -93,8 +93,10 @@ pub struct ModelFile {
     pub sha256: Option<String>,
 }
 
-/// KV-cache cost. Total for one sequence of `ctx` tokens (f16 cache):
-/// `bytes_per_token * ctx + swa_bytes_per_token * min(ctx, swa_window) + state_bytes_per_seq`.
+/// KV-cache cost. Total for one sequence of `ctx` tokens (f16 cache), with `ctx`
+/// padded to 256 cells as llama.cpp does:
+/// `bytes_per_token * ctx + swa_bytes_per_token * pad256(min(ctx, swa_window + 512)) + state_bytes_per_seq`
+/// (see `memory::kv_bytes`).
 /// Full-attention layers go in `bytes_per_token`; sliding-window layers (Gemma)
 /// in `swa_*`; fixed recurrent state of hybrid models (Qwen 3.5 DeltaNet) in
 /// `state_bytes_per_seq`.
