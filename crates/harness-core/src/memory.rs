@@ -27,6 +27,11 @@ pub const MIN_CONTEXT: u32 = 4096;
 pub const CONTEXT_STEP: u32 = 1024;
 /// Fraction of peak memory bandwidth llama.cpp achieves when decoding.
 pub const DECODE_EFFICIENCY: f32 = 0.55;
+/// llama.cpp's default physical batch (`-ub`, `n_ubatch`). The sliding-window
+/// cache holds this many cells beyond the window.
+pub const LLAMA_UBATCH: u32 = 512;
+/// llama.cpp pads per-sequence context and sliding-window cells to this.
+pub const KV_PAD: u32 = 256;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Need {
@@ -36,8 +41,9 @@ pub struct Need {
 }
 
 impl Need {
+    /// Sum of the parts, saturating (catalog numbers come from the network).
     pub fn total(&self) -> u64 {
-        self.weights_bytes + self.kv_bytes + self.overhead_bytes
+        self.weights_bytes.saturating_add(self.kv_bytes).saturating_add(self.overhead_bytes)
     }
 }
 
@@ -78,19 +84,32 @@ pub fn weights_bytes(entry: &ModelEntry, file: &ModelFile, with_mmproj: bool) ->
     } else {
         0
     };
-    file.size_bytes + mmproj
+    file.size_bytes.saturating_add(mmproj)
 }
 
-/// KV cache for `n_seq` sequences of `ctx_per_seq` tokens each.
+/// KV cache for `n_seq` sequences of `ctx_per_seq` tokens each, sized the way
+/// llama-server allocates it with `-np n_seq` and no `--kv-unified`
+/// (src/llama-context.cpp and src/llama-kv-cache-iswa.cpp, build 11429):
+/// - each sequence gets `ctx = GGML_PAD(ctx_per_seq, 256)` cells;
+/// - sliding-window layers get `GGML_PAD(min(ctx, swa_window + n_ubatch), 256)`
+///   cells, with the default `n_ubatch` of 512;
+/// - recurrent state is a fixed amount per sequence.
+///
+/// Saturates instead of overflowing.
 pub fn kv_bytes(kv: &KvSpec, ctx_per_seq: u32, n_seq: u32) -> u64 {
-    let ctx = ctx_per_seq as u64;
-    let swa_ctx = if kv.swa_window == 0 { 0 } else { ctx.min(kv.swa_window as u64) };
-    let per_seq = kv.bytes_per_token * ctx + kv.swa_bytes_per_token * swa_ctx + kv.state_bytes_per_seq;
-    per_seq * n_seq.max(1) as u64
+    let pad = |cells: u64| cells.div_ceil(KV_PAD as u64).saturating_mul(KV_PAD as u64);
+    let ctx = pad(ctx_per_seq as u64);
+    let swa_ctx = if kv.swa_window == 0 { 0 } else { pad(ctx.min(kv.swa_window as u64 + LLAMA_UBATCH as u64)) };
+    let per_seq = kv
+        .bytes_per_token
+        .saturating_mul(ctx)
+        .saturating_add(kv.swa_bytes_per_token.saturating_mul(swa_ctx))
+        .saturating_add(kv.state_bytes_per_seq);
+    per_seq.saturating_mul(n_seq.max(1) as u64)
 }
 
 pub fn overhead_bytes(n_seq: u32) -> u64 {
-    OVERHEAD_BASE_BYTES + OVERHEAD_PER_SLOT_BYTES * n_seq.max(1) as u64
+    OVERHEAD_BASE_BYTES.saturating_add(OVERHEAD_PER_SLOT_BYTES.saturating_mul(n_seq.max(1) as u64))
 }
 
 fn has_discrete_gpu(hw: &HardwareSnapshot) -> bool {
@@ -104,7 +123,8 @@ pub fn check_fit(hw: &HardwareSnapshot, need: Need) -> FitReport {
     let total_ram = hw.total_memory_bytes.max(1);
     let weights_share = need.weights_bytes as f64 / total_ram as f64;
     let budget = hw.ai_budget_bytes;
-    let headroom = budget as i64 - need.total() as i64;
+    let as_i64 = |b: u64| i64::try_from(b).unwrap_or(i64::MAX);
+    let headroom = as_i64(budget).saturating_sub(as_i64(need.total()));
     let gb = |b: u64| b as f64 / 1e9;
 
     let (verdict, reason) = if weights_share > MAX_SHARE {
@@ -303,8 +323,49 @@ mod tests {
     #[test]
     fn kv_formula_handles_swa_and_state() {
         let kv = KvSpec { bytes_per_token: 100, swa_bytes_per_token: 10, swa_window: 1000, state_bytes_per_seq: 5 };
-        assert_eq!(kv_bytes(&kv, 4000, 1), 100 * 4000 + 10 * 1000 + 5);
-        assert_eq!(kv_bytes(&kv, 500, 2), 2 * (100 * 500 + 10 * 500 + 5));
+        // 4000 pads to 4096 cells; the window is 1000 + 512 padded to 1536.
+        assert_eq!(kv_bytes(&kv, 4000, 1), 100 * 4096 + 10 * 1536 + 5);
+        // 500 pads to 512 cells; the window cache is capped by that.
+        assert_eq!(kv_bytes(&kv, 500, 2), 2 * (100 * 512 + 10 * 512 + 5));
+    }
+
+    #[test]
+    fn swa_cells_follow_llama_cpp() {
+        // llama.cpp (src/llama-kv-cache-iswa.cpp, b11429) gives each sequence
+        // GGML_PAD(min(ctx, n_swa + n_ubatch), 256) sliding-window cells, n_ubatch 512.
+        let kv = |window| KvSpec { bytes_per_token: 0, swa_bytes_per_token: 1, swa_window: window, state_bytes_per_seq: 0 };
+        assert_eq!(kv_bytes(&kv(1024), 16_384, 1), 1536, "gemma 4: 1024 + 512");
+        assert_eq!(kv_bytes(&kv(128), 16_384, 1), 768, "gpt-oss: 128 + 512 padded to 768");
+        assert_eq!(kv_bytes(&kv(512), 16_384, 2), 2 * 1024, "per sequence");
+        assert_eq!(kv_bytes(&kv(4096), 4096, 1), 4096, "capped by the context");
+        assert_eq!(kv_bytes(&kv(0), 16_384, 1), 0, "no sliding window");
+    }
+
+    #[test]
+    fn context_cells_are_padded_to_256() {
+        // Without --kv-unified, llama.cpp pads the per-sequence context to 256.
+        let kv = KvSpec { bytes_per_token: 1, swa_bytes_per_token: 1, swa_window: 1000, state_bytes_per_seq: 0 };
+        assert_eq!(kv_bytes(&kv, 4000, 1), 4096 + 1536);
+        assert_eq!(kv_bytes(&kv, 1000, 1), 1024 + 1024);
+    }
+
+    #[test]
+    fn huge_catalog_numbers_never_wrap_into_a_fit() {
+        // The hosted catalog is data from the network: absurd sizes must not
+        // overflow (a panic in debug, a wrapped "fit" in release).
+        let hw = mac(16);
+        let (mut e, f) = model(1.0, u64::MAX / 4);
+        assert_eq!(kv_bytes(&e.kv, 262_144, 8), u64::MAX);
+        assert_eq!(fit_model(&hw, &e, &f, false, 262_144, 8).verdict, FitVerdict::NoFit);
+        e.kv.bytes_per_token = 1;
+        let need = Need { weights_bytes: GB, kv_bytes: 1 << 63, overhead_bytes: OVERHEAD_BASE_BYTES };
+        let r = check_fit(&hw, need);
+        assert_eq!(r.verdict, FitVerdict::NoFit, "{}", r.reason);
+        assert!(r.headroom_bytes < 0);
+        let mut hw = hw.clone();
+        hw.ai_budget_bytes = u64::MAX;
+        let r = check_fit(&hw, Need { weights_bytes: GB, kv_bytes: 0, overhead_bytes: 0 });
+        assert_eq!(r.headroom_bytes, i64::MAX - GB as i64);
     }
 
     #[test]

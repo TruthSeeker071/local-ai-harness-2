@@ -315,3 +315,45 @@ fn code_is_denser_than_prose() {
     let fenced = format!("```\n{}\n```", "a".repeat(297));
     assert_eq!(estimate_tokens(&fenced), (fenced.chars().count() as u32).div_ceil(3));
 }
+
+/// Everyday requests (no router): the rules must land on the task a person
+/// would expect. Every failure is listed at once.
+#[test]
+fn everyday_requests_classify_sensibly() {
+    let pdf = |chars: u64| vec![file("report.pdf", AttachmentKind::Pdf, chars * 3, Some(chars))];
+    let cases: Vec<(UserRequest, TaskKind)> = vec![
+        (req("fix this error"), TaskKind::Code),
+        (req("fix this error: TypeError: Cannot read properties of undefined (reading 'map')"), TaskKind::Code),
+        (req("Error: Cannot find module 'express'"), TaskKind::Code),
+        (req("npm install fails with EACCES permission denied"), TaskKind::Code),
+        (req("how do I center a div"), TaskKind::Code),
+        (req("why does my React app re-render twice in development"), TaskKind::Code),
+        (req("write a python script to rename all the photos in a folder by date"), TaskKind::Code),
+        (req("write unit tests for this function"), TaskKind::Code),
+        (with_files("summarize this pdf", pdf(40_000)), TaskKind::Chat),
+        (with_files("summarize this pdf", pdf(400_000)), TaskKind::LongDocument),
+        (req("summarize this pdf"), TaskKind::Chat),
+        (req("what's the weather like on Mars"), TaskKind::Chat),
+        (req("translate to French: Where is the nearest train station?"), TaskKind::Chat),
+        (req("what's the difference between affect and effect"), TaskKind::Chat),
+        (req("which is better for a beginner, a Kindle or a Kobo?"), TaskKind::Chat),
+        (req("write a haiku about autumn leaves"), TaskKind::Chat),
+        (req("my laptop fan is really loud, how do I fix it"), TaskKind::Chat),
+        (req("rewrite this email to sound more professional: hey, can u send me the report by friday"), TaskKind::Chat),
+        (req("convert 5 miles to kilometers"), TaskKind::Chat),
+        (req("compare iPhone and Pixel cameras using reviews"), TaskKind::Research),
+        (req("find sources on the health effects of intermittent fasting"), TaskKind::Research),
+        (req("help me plan a 3 day trip to Rome"), TaskKind::Reasoning),
+        (req("make a weekly meal plan for a vegetarian"), TaskKind::Reasoning),
+        (req("solve 2x + 5 = 13"), TaskKind::Reasoning),
+        (req("calculate the monthly payment on a $300,000 mortgage at 6% over 30 years"), TaskKind::Reasoning),
+    ];
+    let failures: Vec<String> = cases
+        .iter()
+        .filter_map(|(r, want)| {
+            let c = classify_rules(r);
+            (c.task != *want).then(|| format!("{:?}: got {} want {want} ({:?})", r.text, c.task, c.signals))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{} misclassified:\n{}", failures.len(), failures.join("\n"));
+}

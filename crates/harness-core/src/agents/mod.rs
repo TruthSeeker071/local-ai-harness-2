@@ -11,7 +11,7 @@
 
 use crate::catalog::{Catalog, ModelEntry, ModelFile, Role};
 use crate::hardware::{HardwareSnapshot, PowerSource, ThermalState};
-use crate::memory::{self, Need};
+use crate::memory::{self, FitVerdict, Need};
 use crate::picker::{Classification, Pick};
 use crate::task::TaskKind;
 use serde::{Deserialize, Serialize};
@@ -144,7 +144,9 @@ pub fn plan_team(cls: &Classification, pick: &Pick, hw: &HardwareSnapshot, catal
     let mut ctx_per_helper = DEFAULT_HELPER_CONTEXT;
     let ctx_per_slot = lead_ctx.max(ctx_per_helper);
     let mut mem_helpers = memory::max_parallel(hw, lead, lead_file, ctx_per_slot, MAX_PARALLEL_HELPERS);
-    while mem_helpers > 0 && !memory::fit_model(hw, lead, lead_file, mmproj, ctx_per_slot, mem_helpers).verdict.fits() {
+    while mem_helpers > 0
+        && !team_fits(memory::fit_model(hw, lead, lead_file, mmproj, ctx_per_slot, mem_helpers).verdict, mem_helpers)
+    {
         mem_helpers -= 1;
     }
     if mem_helpers == 0 {
@@ -224,6 +226,15 @@ pub fn plan_team(cls: &Classification, pick: &Pick, hw: &HardwareSnapshot, catal
 }
 
 const GIB: u64 = 1 << 30;
+
+/// A team layout counts only when it fits without splitting onto the CPU: on a
+/// discrete GPU, helpers that push the lead out of VRAM slow every step. One
+/// helper taking turns needs no more than the lead alone, so it is allowed
+/// whenever the lead fits at all.
+fn team_fits(verdict: FitVerdict, helpers: u32) -> bool {
+    verdict.fits() && (helpers <= 1 || verdict != FitVerdict::Split)
+}
+
 /// Least context the lead gets for planning and merging.
 const MIN_LEAD_CONTEXT: u32 = 16_384;
 
@@ -280,11 +291,12 @@ fn best_helper_model<'a>(
     let fits = |helper: &ModelEntry, hfile: &ModelFile, hctx: u32, n: u32| {
         let need = Need {
             weights_bytes: memory::weights_bytes(lead, lead_file, lead_mmproj)
-                + memory::weights_bytes(helper, hfile, false),
-            kv_bytes: memory::kv_bytes(&lead.kv, lead_ctx, 1) + memory::kv_bytes(&helper.kv, hctx, n),
-            overhead_bytes: memory::overhead_bytes(1) + memory::overhead_bytes(n),
+                .saturating_add(memory::weights_bytes(helper, hfile, false)),
+            kv_bytes: memory::kv_bytes(&lead.kv, lead_ctx, 1).saturating_add(memory::kv_bytes(&helper.kv, hctx, n)),
+            overhead_bytes: memory::overhead_bytes(1).saturating_add(memory::overhead_bytes(n)),
         };
-        memory::check_fit(hw, need).verdict.fits()
+        // A second engine must never push the lead out of VRAM.
+        team_fits(memory::check_fit(hw, need).verdict, 2)
     };
 
     let mut best: Option<(&ModelEntry, u32, u32)> = None;

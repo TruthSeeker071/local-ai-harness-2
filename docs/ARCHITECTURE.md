@@ -34,7 +34,7 @@ scripts/              catalog builder, sidecar fetch, release scripts
 
 - Budget = `ai_budget_bytes`. Never raise Apple's limit.
 - Weights under 60% of RAM: comfortable; 60-70%: tight; over 70%: no fit.
-- KV per sequence = `bytes_per_token*ctx + swa_bytes_per_token*min(ctx, swa_window) + state_bytes_per_seq`.
+- KV per sequence = `bytes_per_token*ctx + swa_bytes_per_token*pad256(min(ctx, swa_window + 512)) + state_bytes_per_seq`, with `ctx` padded to 256 (llama.cpp b11429: `GGML_PAD(min(size_base, n_swa + n_ubatch), 256)` SWA cells, default `n_ubatch` 512).
 - Helpers share one loaded model; each adds its own KV. Every extra model is a full copy.
 
 ## Model ids (catalog contract)
