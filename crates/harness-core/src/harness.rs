@@ -10,7 +10,7 @@
 use crate::agents::mcp::{McpClient, McpServerConfig};
 use crate::agents::orchestrator::Cancelled;
 use crate::agents::{
-    self, run_solo_agent, run_team, AgentEvent, PermissionDecision, PermissionGate, PermissionRequest, TeamMode,
+    self, run_solo_agent_with_context, run_team, AgentEvent, PermissionDecision, PermissionGate, PermissionRequest, TeamMode,
     TeamPlan, TeamRuntime, ToolRegistry,
 };
 use crate::catalog::{Catalog, License, ModelEntry, ModelFile, RefreshOutcome, Role};
@@ -402,7 +402,26 @@ impl Harness {
 
     /// Classify and pick without running anything.
     pub async fn decide(&self, req: &UserRequest, allow_download: bool) -> anyhow::Result<Decision> {
-        self.decide_on(self.hardware(), req, allow_download).await
+        self.decide_on(self.hardware_for_pick().await, req, allow_download).await
+    }
+
+    /// `hardware()` with the memory held by this harness's own engines counted
+    /// as available, so the picker's busy-machine penalty does not mistake the
+    /// loaded model for another app's memory. Simulated profiles are unchanged.
+    async fn hardware_for_pick(&self) -> HardwareSnapshot {
+        let mut hw = self.hardware();
+        if self.cfg.simulate.is_some() || hw.available_memory_bytes == 0 {
+            return hw;
+        }
+        for role in [EngineRole::Main, EngineRole::Helper] {
+            if let Some(spec) = self.engines.current_spec(role).await {
+                let files = std::iter::once(&spec.model_path).chain(spec.mmproj_path.as_ref());
+                let bytes: u64 = files.filter_map(|p| std::fs::metadata(p).ok()).map(|m| m.len()).sum();
+                hw.available_memory_bytes = hw.available_memory_bytes.saturating_add(bytes);
+            }
+        }
+        hw.available_memory_bytes = hw.available_memory_bytes.min(hw.total_memory_bytes);
+        hw
     }
 
     /// `decide` on a given hardware snapshot (CLI `pick --battery`, `--thermal`).
@@ -666,7 +685,7 @@ impl Harness {
     ) -> anyhow::Result<Reply> {
         let started = Instant::now();
         let ureq = user_request(&req);
-        let hw = self.hardware();
+        let hw = self.hardware_for_pick().await;
         let force = Force { solo: req.force_solo, team: req.force_team && !req.force_solo };
 
         let decision = match self.decide_inner(hw.clone(), &ureq, req.allow_download, force).await {
@@ -853,7 +872,7 @@ impl Harness {
                 if team_mode {
                     run_team(task, plan, &rt).await.map(|outcome| (outcome.answer, outcome.max_concurrency))
                 } else {
-                    run_solo_agent(task, &rt).await.map(|answer| (answer, 0))
+                    run_solo_agent_with_context(task, plan.lead_ctx, &rt).await.map(|answer| (answer, 0))
                 }
             };
             tokio::pin!(run);
