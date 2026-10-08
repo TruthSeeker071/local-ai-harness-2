@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use harness_core::engine::{
-    ChatMessage, ChatOptions, Delta, EngineManager, EngineRole, EngineSpec, LlamaServer, find_llama_server,
+    ChatClient, ChatMessage, ChatOptions, Delta, EngineManager, EngineRole, EngineSpec, LlamaServer, find_llama_server,
 };
 use serde_json::json;
 
@@ -177,4 +177,27 @@ async fn live_bad_model_fails_fast() {
         .expect("a broken model must not start");
     assert!(t0.elapsed() < Duration::from_secs(30), "took {:?}", t0.elapsed());
     assert!(format!("{err:#}").contains("exited"), "{err:#}");
+}
+
+#[tokio::test]
+async fn live_server_refuses_requests_without_its_launch_key() {
+    let Some((bin, model)) = live_setup() else { return };
+    let _guard = LIVE.lock().await;
+    let logs = tempfile::tempdir().unwrap();
+    let spec = EngineSpec { slots: 1, ..dev_spec(model, 1024) };
+    let server = LlamaServer::start(&bin, spec, &logs.path().join("llama-main.log"), Duration::from_secs(120))
+        .await
+        .expect("server starts");
+    let msgs = [ChatMessage::user("Say hi.")];
+
+    // Any other local process or user: /health is open, the rest is not.
+    let stranger = ChatClient::new(&server.base_url);
+    assert!(stranger.health().await, "/health stays open");
+    let err = stranger.chat(&msgs, &quick(4)).await.expect_err("no key, no answer");
+    assert!(format!("{err:#}").contains("401"), "{err:#}");
+    let guess = ChatClient::new(&server.base_url).with_api_key("guess");
+    assert!(format!("{:#}", guess.chat(&msgs, &quick(4)).await.unwrap_err()).contains("401"));
+
+    server.client().chat(&msgs, &quick(4)).await.expect("the launch key works");
+    server.stop().await.unwrap();
 }

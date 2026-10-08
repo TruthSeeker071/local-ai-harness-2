@@ -123,3 +123,46 @@ async fn server_that_exits_fails_initialize_quickly() {
     assert!(started.elapsed().as_secs() < 10, "should not wait for the 60 s timeout");
     assert!(format!("{err:#}").contains("quitter"), "{err:#}");
 }
+
+fn shell_server(name: &str, script: &str) -> McpServerConfig {
+    McpServerConfig {
+        name: name.into(),
+        command: "/bin/sh".into(),
+        args: vec!["-c".into(), script.into()],
+        env: BTreeMap::new(),
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_line_that_never_ends_is_cut_off_at_the_cap() {
+    // 40 MB without a newline, then silence: the old reader buffered all of it
+    // (or, from an endless stream, everything) and waited 60 s for initialize.
+    let cfg = shell_server("babbler", "head -c 40000000 /dev/zero | tr '\\0' a; exec sleep 60");
+    let started = std::time::Instant::now();
+    let result = tokio::time::timeout(std::time::Duration::from_secs(20), McpClient::connect(cfg)).await;
+    let err = result.expect("connect must give up at the size cap, not wait").err().expect("must fail");
+    assert!(started.elapsed().as_secs() < 15, "took {:?}", started.elapsed());
+    assert!(format!("{err:#}").contains("longer than"), "{err:#}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_server_that_stops_reading_cannot_hang_connect_or_close() {
+    // Sends 5000 pings and never reads its input, so our replies (about 200 KB)
+    // fill the pipe; then answers initialize. The old writer blocked forever
+    // holding the stdin lock: the reader never got to the answer, and close,
+    // which takes the same lock, hung after the 60 s initialize timeout.
+    let script = r#"i=0
+while [ $i -lt 5000 ]; do printf '%s\n' '{"jsonrpc":"2.0","id":"p","method":"ping"}'; i=$((i+1)); done
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18","capabilities":{}}}'
+exec sleep 60"#;
+    let started = std::time::Instant::now();
+    let finished = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        if let Ok(client) = McpClient::connect(shell_server("deaf", script)).await {
+            client.close().await.unwrap();
+        }
+    })
+    .await;
+    assert!(finished.is_ok(), "connect or close hung for {:?}", started.elapsed());
+}

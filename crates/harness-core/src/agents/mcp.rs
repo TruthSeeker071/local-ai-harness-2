@@ -15,7 +15,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -25,6 +25,13 @@ pub const PROTOCOL_VERSION: &str = "2025-06-18";
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// Most `tools/list` pages followed before giving up.
 const MAX_LIST_PAGES: usize = 100;
+/// Longest message (one line) taken from a server. A longer line, or output
+/// that never ends a line, closes the connection instead of filling memory.
+pub const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+/// Longest one message may take to write. A server that stops reading its
+/// input would otherwise block the writer, and everyone waiting for the
+/// stdin lock (`close` included), forever.
+pub const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct McpServerConfig {
@@ -292,14 +299,24 @@ impl Drop for McpClient {
     }
 }
 
-/// Write one JSON message as a single line.
+/// Write one JSON message as a single line, within `WRITE_TIMEOUT`.
 async fn write_message(stdin: &Writer, msg: &Value) -> anyhow::Result<()> {
     let mut line = serde_json::to_vec(msg)?;
     line.push(b'\n');
     let mut guard = stdin.lock().await;
     let w = guard.as_mut().ok_or_else(|| anyhow!("connection closed"))?;
-    w.write_all(&line).await?;
-    w.flush().await?;
+    let write = async {
+        w.write_all(&line).await?;
+        w.flush().await
+    };
+    match tokio::time::timeout(WRITE_TIMEOUT, write).await {
+        Ok(written) => written?,
+        Err(_) => {
+            // A half-written line cannot be taken back, so the stream is broken.
+            guard.take();
+            bail!("the server stopped reading its input ({} s)", WRITE_TIMEOUT.as_secs());
+        }
+    }
     Ok(())
 }
 
@@ -314,28 +331,59 @@ fn fail_all(pending: &Pending, why: &str) {
     }
 }
 
+/// Next line without its newline (and `\r`); `Ok(None)` at the end of the
+/// stream. A line longer than `max` bytes is an error, found before more than
+/// `max` bytes are buffered.
+async fn read_line_capped<R: AsyncBufRead + Unpin>(reader: &mut R, max: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    loop {
+        let chunk = reader.fill_buf().await?;
+        if chunk.is_empty() {
+            return Ok((!line.is_empty()).then_some(line));
+        }
+        let (take, done) = match chunk.iter().position(|&b| b == b'\n') {
+            Some(i) => (i, true),
+            None => (chunk.len(), false),
+        };
+        if line.len() + take > max {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!("sent a message longer than {max} bytes"),
+            ));
+        }
+        line.extend_from_slice(&chunk[..take]);
+        reader.consume(if done { take + 1 } else { take });
+        if done {
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Ok(Some(line));
+        }
+    }
+}
+
 /// Route responses to waiting requests until the server closes stdout.
 async fn read_loop(stdout: ChildStdout, pending: Pending, stdin: Writer, server: String) {
-    let mut lines = BufReader::new(stdout).lines();
-    loop {
-        match lines.next_line().await {
+    let mut reader = BufReader::new(stdout);
+    let why = loop {
+        match read_line_capped(&mut reader, MAX_MESSAGE_BYTES).await {
             Ok(Some(line)) => {
-                if line.trim().is_empty() {
+                if line.trim_ascii().is_empty() {
                     continue;
                 }
-                match serde_json::from_str::<Value>(&line) {
+                match serde_json::from_slice::<Value>(&line) {
                     Ok(msg) => handle_message(msg, &pending, &stdin, &server).await,
                     Err(e) => tracing::debug!("mcp {server}: ignoring non-JSON line ({e})"),
                 }
             }
-            Ok(None) => break,
+            Ok(None) => break "MCP server closed the connection".to_string(),
             Err(e) => {
                 tracing::warn!("mcp {server}: read error: {e}");
-                break;
+                break format!("MCP server {e}");
             }
         }
-    }
-    fail_all(&pending, "MCP server closed the connection");
+    };
+    fail_all(&pending, &why);
 }
 
 async fn handle_message(msg: Value, pending: &Pending, stdin: &Writer, server: &str) {
@@ -406,5 +454,30 @@ impl Tool for McpTool {
             Ok(text) => Ok(wrap_untrusted(&source, &text)),
             Err(e) => Err(anyhow!("{}", wrap_untrusted(&source, &format!("{e:#}")))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::AsyncReadExt;
+
+    #[tokio::test]
+    async fn lines_are_split_and_capped() {
+        let mut r = BufReader::new(&b"{\"a\":1}\r\n\n{\"b\":2}"[..]);
+        assert_eq!(read_line_capped(&mut r, 64).await.unwrap().unwrap(), b"{\"a\":1}");
+        assert_eq!(read_line_capped(&mut r, 64).await.unwrap().unwrap(), b"");
+        assert_eq!(read_line_capped(&mut r, 64).await.unwrap().unwrap(), b"{\"b\":2}");
+        assert!(read_line_capped(&mut r, 64).await.unwrap().is_none());
+
+        // Exactly at the cap is fine; one byte more is an error.
+        let mut r = BufReader::new(&b"abcd\nabcde\n"[..]);
+        assert_eq!(read_line_capped(&mut r, 4).await.unwrap().unwrap(), b"abcd");
+        assert!(read_line_capped(&mut r, 4).await.is_err());
+
+        // An endless stream with no newline ends in an error, not unbounded memory.
+        let mut endless = BufReader::with_capacity(4096, tokio::io::repeat(b'a').take(u64::MAX));
+        let err = read_line_capped(&mut endless, 1 << 20).await.unwrap_err();
+        assert!(err.to_string().contains("longer than 1048576 bytes"), "{err}");
     }
 }

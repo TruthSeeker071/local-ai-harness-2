@@ -59,3 +59,100 @@ async fn missing_model_is_reported_before_spawning() {
     let err = LlamaServer::start(&bin, s, &dir.path().join("l.log"), Duration::from_secs(5)).await.err().unwrap();
     assert!(err.to_string().contains("model file not found"), "{err:#}");
 }
+
+fn python_available() -> bool {
+    std::process::Command::new("python3").arg("--version").output().is_ok_and(|o| o.status.success())
+}
+
+/// A fake llama-server: python3 serves 200 on /health from a folder, and the
+/// script records its pid and the API key it got in `dir`.
+fn fake_llama(dir: &Path) -> PathBuf {
+    let www = dir.join("www");
+    std::fs::create_dir_all(&www).unwrap();
+    std::fs::write(www.join("health"), "ok").unwrap();
+    script(
+        dir,
+        "fake-llama",
+        &format!(
+            "while [ $# -gt 0 ]; do [ \"$1\" = --port ] && port=$2; shift; done\n\
+             echo $$ > '{pid}'\n\
+             printf '%s' \"$LLAMA_API_KEY\" > '{key}'\n\
+             exec python3 -I -m http.server \"$port\" --bind 127.0.0.1 --directory '{www}'",
+            pid = dir.join("pid").display(),
+            key = dir.join("key").display(),
+            www = www.display()
+        ),
+    )
+}
+
+/// True when no process with this pid exists.
+fn gone(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks whether the process exists.
+    let r = unsafe { libc::kill(pid, 0) };
+    r == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[tokio::test]
+async fn each_launch_gets_a_secret_api_key_in_the_environment() {
+    if !python_available() {
+        eprintln!("skipping: python3 not found");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let bin = fake_llama(dir.path());
+    let log = dir.path().join("llama.log");
+    let server = LlamaServer::start(&bin, spec(dir.path()), &log, Duration::from_secs(20)).await.expect("fake starts");
+    let key = std::fs::read_to_string(dir.path().join("key")).unwrap();
+    assert_eq!(key.len(), 64, "{key:?}");
+    assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "{key:?}");
+    assert!(!std::fs::read_to_string(&log).unwrap().contains(&key), "the key must not be on the logged command line");
+    assert!(!format!("{:?}", server.client()).contains(&key), "Debug hides the key");
+    server.stop().await.unwrap();
+
+    let again = LlamaServer::start(&bin, spec(dir.path()), &log, Duration::from_secs(20)).await.expect("fake starts");
+    assert_ne!(std::fs::read_to_string(dir.path().join("key")).unwrap(), key, "a new key per launch");
+    again.stop().await.unwrap();
+}
+
+/// In child mode (env `LAH_CRASH_DIR` set) this starts a fake llama-server and
+/// SIGKILLs its own process, so nothing is dropped. In normal mode it runs
+/// that child and checks the orphaned server dies too.
+#[tokio::test]
+async fn llama_server_dies_when_the_parent_is_killed() {
+    if let Some(dir) = std::env::var_os("LAH_CRASH_DIR") {
+        let dir = PathBuf::from(dir);
+        let server = LlamaServer::start(&fake_llama(&dir), spec(&dir), &dir.join("llama.log"), Duration::from_secs(20))
+            .await
+            .expect("fake starts");
+        std::fs::write(dir.join("started"), "yes").unwrap();
+        std::mem::forget(server);
+        // SAFETY: plain syscall on our own pid.
+        unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+        unreachable!("killed");
+    }
+    if !python_available() {
+        eprintln!("skipping: python3 not found");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["llama_server_dies_when_the_parent_is_killed", "--exact", "--nocapture"])
+        .env("LAH_CRASH_DIR", dir.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!status.success(), "the child mode must die by SIGKILL");
+    assert!(dir.path().join("started").exists(), "the fake server never started");
+    let pid: i32 = std::fs::read_to_string(dir.path().join("pid")).unwrap().trim().parse().unwrap();
+    let t0 = Instant::now();
+    while !gone(pid) && t0.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let survived = !gone(pid);
+    if survived {
+        // SAFETY: plain syscall; clean up the orphan before failing.
+        unsafe { libc::kill(pid, libc::SIGKILL) };
+    }
+    assert!(!survived, "llama-server (pid {pid}) outlived its crashed parent");
+}

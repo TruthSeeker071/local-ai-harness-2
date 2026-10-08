@@ -376,3 +376,52 @@ async fn catalog_refresh_rejects_invalid_download() {
     assert!(Catalog::refresh(&url, &cache).await.is_err(), "HTTP 500 is an error");
     assert_eq!(read(&cache), good);
 }
+
+#[test]
+fn catalog_rejects_hostile_paths_sizes_and_links() {
+    // Each change alone must make an otherwise valid catalog invalid.
+    type Change = fn(&mut Catalog);
+    let cases: Vec<(&str, Change)> = vec![
+        ("id with ..", |c| c.models[0].id = "..".into()),
+        ("id with a slash", |c| c.models[0].id = "../../Library/x".into()),
+        ("hidden id", |c| c.models[0].id = ".ssh".into()),
+        ("absolute hf_file", |c| c.models[0].files[0].hf_file = "/etc/passwd".into()),
+        ("hf_file with ..", |c| c.models[0].files[0].hf_file = "a/../../b.gguf".into()),
+        ("URL-escaped ..", |c| c.models[0].files[0].hf_file = "%2e%2e/%2e%2e/x.gguf".into()),
+        ("hf_repo with a host", |c| c.models[0].files[0].hf_repo = "@evil.example/x".into()),
+        ("hf_repo with three parts", |c| c.models[0].files[0].hf_repo = "a/b/c".into()),
+        ("mmproj path", |c| {
+            let mut mp = c.models[0].files[0].clone();
+            mp.hf_file = "../mmproj.gguf".into();
+            c.models[0].mmproj = Some(mp);
+        }),
+        ("bad sha256", |c| c.models[0].files[0].sha256 = Some("not-a-hash".into())),
+        ("huge file", |c| c.models[0].files[0].size_bytes = u64::MAX),
+        ("huge kv", |c| c.models[0].kv.bytes_per_token = u64::MAX / 2),
+        ("huge state", |c| c.models[0].kv.state_bytes_per_seq = u64::MAX),
+        ("huge context", |c| c.models[0].context_max = u32::MAX),
+        ("absurd params", |c| c.models[0].params_b = 1e9),
+        ("negative active params", |c| c.models[0].active_params_b = Some(-1.0)),
+        ("absurd bits", |c| c.models[0].files[0].bits = 1000.0),
+        ("script link", |c| c.models[0].license.url = "javascript:alert(1)".into()),
+        ("plain http link", |c| c.models[0].license.url = "http://example.com/license".into()),
+    ];
+    for (what, change) in cases {
+        let mut c = Catalog::embedded();
+        change(&mut c);
+        let err = Catalog::from_json(&serde_json::to_string(&c).unwrap()).expect_err(what);
+        assert!(err.to_string().contains("invalid catalog (1 problems)"), "{what}: {err}");
+    }
+}
+
+#[tokio::test]
+async fn catalog_refresh_refuses_a_huge_download() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("catalog.json");
+    // Valid JSON (the real catalog padded with spaces), just far too big.
+    let huge = format!("{}{}", embedded_with_date("2099-04-04"), " ".repeat(harness_core::catalog::MAX_CATALOG_BYTES));
+    let (url, _) = serve(vec![(200, None, huge)]).await;
+    let err = Catalog::refresh(&url, &cache).await.unwrap_err();
+    assert!(format!("{err:#}").contains("larger than"), "{err:#}");
+    assert!(!cache.exists(), "nothing is cached");
+}
