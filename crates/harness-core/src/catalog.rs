@@ -5,6 +5,7 @@
 
 use crate::task::TaskKind;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::path::Path;
 
 /// Embedded fallback, built from `catalog/catalog.json` at the workspace root.
@@ -170,17 +171,98 @@ impl ModelEntry {
 
     /// Quality for a task kind, 0-100. 0 when the model cannot do the task at all
     /// (e.g. Vision without a projector).
+    /// Router-only models (Arch-Router) score 0 for every task: they sort requests
+    /// and are never picked to answer one. Research weighs tool use, reasoning and
+    /// general knowledge: `0.4 * tool_use + 0.3 * reasoning + 0.3 * general`.
     pub fn quality_for(&self, task: TaskKind) -> f32 {
-        let _ = task;
-        todo!("catalog::quality_for")
+        if self.is_router_only() {
+            return 0.0;
+        }
+        let q = &self.quality;
+        match task {
+            TaskKind::Chat => q.general,
+            TaskKind::Code => q.coding,
+            TaskKind::Vision => {
+                if self.has(Capability::Vision) && self.mmproj.is_some() {
+                    q.vision
+                } else {
+                    0.0
+                }
+            }
+            TaskKind::LongDocument => q.long_context,
+            TaskKind::Reasoning => q.reasoning,
+            TaskKind::Research => 0.4 * q.tool_use + 0.3 * q.reasoning + 0.3 * q.general,
+        }
+    }
+
+    /// True when the model's only role is `Router`.
+    pub fn is_router_only(&self) -> bool {
+        self.has_role(Role::Router) && self.roles.iter().all(|r| *r == Role::Router)
     }
 }
 
 impl Catalog {
     /// Parse and validate (schema version, unique ids, non-empty files, sizes > 0).
+    /// Every problem found is reported in one error.
     pub fn from_json(json: &str) -> anyhow::Result<Catalog> {
-        let _ = json;
-        todo!("Catalog::from_json")
+        let catalog: Catalog = serde_json::from_str(json)
+            .map_err(|e| anyhow::anyhow!("catalog is not valid JSON for schema {SCHEMA_VERSION}: {e}"))?;
+        let problems = catalog.problems();
+        if problems.is_empty() {
+            Ok(catalog)
+        } else {
+            anyhow::bail!("invalid catalog ({} problems): {}", problems.len(), problems.join("; "))
+        }
+    }
+
+    /// Everything wrong with this catalog; empty when it is valid.
+    fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.schema_version != SCHEMA_VERSION {
+            out.push(format!(
+                "schema_version is {}, expected {SCHEMA_VERSION}",
+                self.schema_version
+            ));
+        }
+        if !is_iso_date(&self.updated) {
+            out.push(format!("updated \"{}\" is not a YYYY-MM-DD date", self.updated));
+        }
+        if self.models.is_empty() {
+            out.push("no models".to_string());
+        }
+        let mut seen = HashSet::new();
+        for m in &self.models {
+            if m.id.trim().is_empty() {
+                out.push("a model has an empty id".to_string());
+            } else if !seen.insert(m.id.as_str()) {
+                out.push(format!("duplicate id {}", m.id));
+            }
+            if m.files.is_empty() {
+                out.push(format!("{}: no weight files", m.id));
+            }
+            for f in m.files.iter().chain(m.mmproj.as_ref()) {
+                if f.size_bytes == 0 {
+                    out.push(format!("{}: {} has size 0", m.id, f.hf_file));
+                }
+            }
+            if m.context_max == 0 {
+                out.push(format!("{}: context_max is 0", m.id));
+            }
+            let q = &m.quality;
+            for (name, v) in [
+                ("general", q.general),
+                ("coding", q.coding),
+                ("tool_use", q.tool_use),
+                ("reasoning", q.reasoning),
+                ("vision", q.vision),
+                ("long_context", q.long_context),
+            ] {
+                if !(0.0..=100.0).contains(&v) {
+                    out.push(format!("{}: quality.{name} {v} is outside 0-100", m.id));
+                }
+            }
+        }
+        out
     }
 
     pub fn embedded() -> Catalog {
@@ -189,15 +271,96 @@ impl Catalog {
 
     /// Cached hosted copy if present, valid and newer than the embedded one; else embedded.
     pub fn load(cache_path: &Path) -> Catalog {
-        let _ = cache_path;
-        todo!("Catalog::load")
+        let embedded = Catalog::embedded();
+        let json = match std::fs::read_to_string(cache_path) {
+            Ok(json) => json,
+            Err(e) => {
+                if e.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!("cannot read cached catalog {}: {e}", cache_path.display());
+                }
+                return embedded;
+            }
+        };
+        match Catalog::from_json(&json) {
+            // Validated dates are YYYY-MM-DD, so string order is date order.
+            Ok(cached) if cached.updated > embedded.updated => cached,
+            Ok(_) => embedded,
+            Err(e) => {
+                tracing::warn!("ignoring cached catalog {}: {e:#}", cache_path.display());
+                embedded
+            }
+        }
     }
 
     /// Fetch the hosted catalog; on success write it to `cache_path`.
     /// Uses If-None-Match with the ETag stored beside the cache file.
+    /// The download is validated before it replaces the cache, and the cache is
+    /// written atomically (temp file, then rename).
     pub async fn refresh(url: &str, cache_path: &Path) -> anyhow::Result<RefreshOutcome> {
-        let _ = (url, cache_path);
-        todo!("Catalog::refresh")
+        use anyhow::Context;
+        use reqwest::header::{ETAG, IF_NONE_MATCH};
+
+        let etag_path = cache_path.with_extension("etag");
+        // Only send the ETag when the cache it belongs to still exists.
+        let etag = if cache_path.exists() {
+            std::fs::read_to_string(&etag_path)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        } else {
+            None
+        };
+
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(30))
+            .build()
+            .context("building HTTP client")?;
+        let mut req = client.get(url);
+        if let Some(tag) = &etag {
+            req = req.header(IF_NONE_MATCH, tag.as_str());
+        }
+        let resp = req
+            .send()
+            .await
+            .with_context(|| format!("fetching catalog from {url}"))?;
+        if resp.status() == reqwest::StatusCode::NOT_MODIFIED {
+            return Ok(RefreshOutcome::NotModified);
+        }
+        if !resp.status().is_success() {
+            anyhow::bail!("fetching catalog from {url}: HTTP {}", resp.status());
+        }
+        let new_etag = resp
+            .headers()
+            .get(ETAG)
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_string);
+        let body = resp
+            .text()
+            .await
+            .with_context(|| format!("reading catalog body from {url}"))?;
+        let catalog = Catalog::from_json(&body).with_context(|| format!("catalog from {url} rejected"))?;
+
+        write_atomic(cache_path, body.as_bytes())?;
+        match new_etag {
+            Some(tag) => write_atomic(&etag_path, tag.as_bytes())?,
+            None => match std::fs::remove_file(&etag_path) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e).with_context(|| format!("removing stale {}", etag_path.display())),
+            },
+        }
+        Ok(RefreshOutcome::Updated {
+            updated: catalog.updated,
+            models: catalog.models.len(),
+        })
+    }
+
+    /// Hosted catalog URL: `LAH_CATALOG_URL` when set, else [`DEFAULT_CATALOG_URL`].
+    pub fn hosted_url() -> String {
+        std::env::var("LAH_CATALOG_URL")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_CATALOG_URL.to_string())
     }
 
     pub fn get(&self, id: &str) -> Option<&ModelEntry> {
@@ -207,4 +370,48 @@ impl Catalog {
     pub fn curated(&self) -> impl Iterator<Item = &ModelEntry> {
         self.models.iter().filter(|m| m.curated)
     }
+}
+
+/// `YYYY-MM-DD` with plausible month and day.
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    if b.len() != 10 || b[4] != b'-' || b[7] != b'-' {
+        return false;
+    }
+    let digits = |r: std::ops::Range<usize>| {
+        b[r.clone()]
+            .iter()
+            .all(u8::is_ascii_digit)
+            .then(|| s[r].parse::<u32>().ok())
+            .flatten()
+    };
+    matches!(
+        (digits(0..4), digits(5..7), digits(8..10)),
+        (Some(_), Some(1..=12), Some(1..=31))
+    )
+}
+
+/// Write `bytes` to `path` via a temp file in the same directory and a rename,
+/// so readers never see a half-written file.
+fn write_atomic(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
+    use anyhow::Context;
+    use std::io::Write;
+
+    if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    }
+    let mut tmp_name = path.file_name().context("cache path has no file name")?.to_os_string();
+    tmp_name.push(format!(".tmp-{}", std::process::id()));
+    let tmp = path.with_file_name(tmp_name);
+    let result = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("writing {}", path.display()));
+    }
+    Ok(())
 }

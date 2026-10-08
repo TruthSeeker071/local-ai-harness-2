@@ -1,0 +1,385 @@
+{
+  "_about": "Hand-entered model metadata. scripts/build-catalog.mjs adds file sizes and sha256 (Hugging Face tree API), params_b (HF API gguf.total of the default file's repo), context_max and the KV cache cost (config.json) and writes catalog/catalog.json. Quality scores: one benchmark per field so every model sits on the same scale: general = MMLU-Pro, coding = LiveCodeBench v6, tool_use = BFCL-V4 overall, reasoning = GPQA Diamond, vision = MMMU-Pro (0 without a projector), long_context = LongBench v2. Values marked 'estimate' are derived, and the source text says from what.",
+  "models": [
+    {
+      "id": "arch-router-1.5b",
+      "name": "Arch-Router 1.5B",
+      "family": "arch-router",
+      "vendor": "Katanemo",
+      "config_repos": ["katanemo/Arch-Router-1.5B"],
+      "capabilities": [],
+      "roles": ["router"],
+      "curated": false,
+      "thinking_toggle": false,
+      "license": {
+        "id": "katanemo-research",
+        "name": "Katanemo Community License Agreement (DigitalOcean, version of 2026-04-02)",
+        "url": "https://huggingface.co/katanemo/Arch-Router-1.5B/blob/main/LICENSE",
+        "commercial_use": false,
+        "notes": "Based on the Llama 3.2 community license. Free to use, copy, modify and redistribute for non-commercial purposes. Section 4: any commercial use, reproduction, modification or distribution needs a separate commercial license from DigitalOcean, granted at its sole discretion. Redistribution must include the license text, a Notice file with the DigitalOcean attribution, and a prominent \"Built with DigitalOcean\" notice; models trained on its outputs must start their name with \"DigitalOcean\". Use must follow the DigitalOcean Acceptable Use Policy. End users who receive it inside an integrated product are exempt from Section 4. Suing DigitalOcean over the model ends the license. Colorado law. Check with DigitalOcean before shipping it in a paid app."
+      },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "katanemo/Arch-Router-1.5B.gguf", "hf_file": "Arch-Router-1.5B-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "mradermacher/Arch-Router-1.5B-GGUF", "hf_file": "Arch-Router-1.5B.Q8_0.gguf" }
+      ],
+      "quality": {
+        "general": { "value": 0, "source": "router-only model: it sorts requests for picker step 2 and is never picked to answer, so every task score is 0" },
+        "coding": { "value": 0, "source": "router-only model" },
+        "tool_use": { "value": 0, "source": "router-only model" },
+        "reasoning": { "value": 0, "source": "router-only model" },
+        "vision": { "value": 0, "source": "no vision projector" },
+        "long_context": { "value": 0, "source": "router-only model" }
+      },
+      "sources": [
+        "model card and paper: https://huggingface.co/katanemo/Arch-Router-1.5B , https://arxiv.org/abs/2506.16655",
+        "Q8_0 is not published in the official katanemo GGUF repo; it comes from the mradermacher community quantization"
+      ]
+    },
+    {
+      "id": "qwen3.5-2b",
+      "name": "Qwen 3.5 2B",
+      "family": "qwen3.5",
+      "vendor": "Alibaba Qwen",
+      "config_repos": ["Qwen/Qwen3.5-2B"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": ["helper"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/Qwen/Qwen3.5-2B/blob/main/LICENSE", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/Qwen3.5-2B-GGUF", "hf_file": "Qwen3.5-2B-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/Qwen3.5-2B-GGUF", "hf_file": "Qwen3.5-2B-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "unsloth/Qwen3.5-2B-GGUF", "hf_file": "mmproj-F16.gguf" },
+      "quality": {
+        "general": { "value": 66.5, "source": "MMLU-Pro, thinking mode (non-thinking: 55.3), Qwen3.5-2B model card https://huggingface.co/Qwen/Qwen3.5-2B" },
+        "coding": { "value": 46.9, "source": "estimate: no LiveCodeBench score published for the 2B; Qwen3.5-4B ratio LiveCodeBench v6 / MMLU-Pro (55.8 / 79.1) x this model's MMLU-Pro 66.5" },
+        "tool_use": { "value": 43.6, "source": "BFCL-V4, thinking mode, Qwen3.5-2B model card https://huggingface.co/Qwen/Qwen3.5-2B" },
+        "reasoning": { "value": 51.6, "source": "GPQA, thinking mode, Qwen3.5-2B model card https://huggingface.co/Qwen/Qwen3.5-2B" },
+        "vision": { "value": 50.3, "source": "MMMU-Pro, thinking mode (non-thinking: 47.7), Qwen3.5-2B model card https://huggingface.co/Qwen/Qwen3.5-2B" },
+        "long_context": { "value": 38.7, "source": "LongBench v2, thinking mode, Qwen3.5-2B model card https://huggingface.co/Qwen/Qwen3.5-2B" }
+      },
+      "sources": [
+        "model card note: the 2B runs non-thinking by default and is more prone to thinking loops than larger Qwen 3.5 models"
+      ]
+    },
+    {
+      "id": "gemma-4-e2b",
+      "name": "Gemma 4 E2B",
+      "family": "gemma4",
+      "vendor": "Google DeepMind",
+      "config_repos": ["google/gemma-4-E2B-it"],
+      "active_params_b": 2.3,
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": [],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://ai.google.dev/gemma/docs/gemma_4_license", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/gemma-4-E2B-it-GGUF", "hf_file": "gemma-4-E2B-it-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/gemma-4-E2B-it-GGUF", "hf_file": "gemma-4-E2B-it-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "unsloth/gemma-4-E2B-it-GGUF", "hf_file": "mmproj-F16.gguf" },
+      "quality": {
+        "general": { "value": 60.0, "source": "MMLU-Pro, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "coding": { "value": 44.0, "source": "LiveCodeBench v6, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "tool_use": { "value": 20.5, "source": "estimate: no BFCL score published; Tau2 average 24.5 (Gemma 4 model card) x 0.836, the median BFCL-V4 / TAU2-Bench ratio of Qwen3.5-2B, 4B and 9B (43.6/48.8, 50.3/79.9, 66.1/79.1 on their model cards)" },
+        "reasoning": { "value": 43.4, "source": "GPQA Diamond, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "vision": { "value": 44.2, "source": "MMMU-Pro, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "long_context": { "value": 37.6, "source": "estimate: no LongBench v2 score published (card reports MRCR v2 8-needle 128K: 19.1); MMLU-Pro 60.0 x 0.626, the median LongBench v2 / MMLU-Pro ratio of the six catalog models that publish both" }
+      },
+      "sources": [
+        "active_params_b 2.3: effective parameters (5.1B with per-layer embeddings), Gemma 4 model card https://huggingface.co/google/gemma-4-E2B-it",
+        "the last 20 of 35 layers reuse earlier KV (num_kv_shared_layers), so only 15 layers hold a KV cache"
+      ]
+    },
+    {
+      "id": "qwen3.5-4b",
+      "name": "Qwen 3.5 4B",
+      "family": "qwen3.5",
+      "vendor": "Alibaba Qwen",
+      "config_repos": ["Qwen/Qwen3.5-4B"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": ["helper"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/Qwen3.5-4B-GGUF", "hf_file": "Qwen3.5-4B-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/Qwen3.5-4B-GGUF", "hf_file": "Qwen3.5-4B-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "unsloth/Qwen3.5-4B-GGUF", "hf_file": "mmproj-F16.gguf" },
+      "quality": {
+        "general": { "value": 79.1, "source": "MMLU-Pro, Qwen3.5-4B model card https://huggingface.co/Qwen/Qwen3.5-4B (also TIGER-Lab MMLU-Pro leaderboard 0.791)" },
+        "coding": { "value": 55.8, "source": "LiveCodeBench v6, Qwen3.5-4B model card https://huggingface.co/Qwen/Qwen3.5-4B" },
+        "tool_use": { "value": 50.3, "source": "BFCL-V4, Qwen3.5-4B model card https://huggingface.co/Qwen/Qwen3.5-4B" },
+        "reasoning": { "value": 76.2, "source": "GPQA Diamond, Qwen3.5-4B model card https://huggingface.co/Qwen/Qwen3.5-4B" },
+        "vision": { "value": 66.3, "source": "MMMU-Pro, Qwen3.5-4B model card https://huggingface.co/Qwen/Qwen3.5-4B" },
+        "long_context": { "value": 50.0, "source": "LongBench v2, Qwen3.5-4B model card https://huggingface.co/Qwen/Qwen3.5-4B" }
+      },
+      "sources": []
+    },
+    {
+      "id": "llama-3.1-8b",
+      "name": "Llama 3.1 8B Instruct",
+      "family": "llama3.1",
+      "vendor": "Meta",
+      "config_repos": ["meta-llama/Llama-3.1-8B-Instruct", "unsloth/Llama-3.1-8B-Instruct"],
+      "capabilities": ["chat", "code", "tool_use", "long_context", "multilingual"],
+      "roles": [],
+      "curated": true,
+      "thinking_toggle": false,
+      "released": "2024-07-23",
+      "license": {
+        "id": "llama3.1",
+        "name": "Llama 3.1 Community License",
+        "url": "https://github.com/meta-llama/llama-models/blob/main/models/llama3_1/LICENSE",
+        "commercial_use": false,
+        "notes": "Commercial use is allowed with conditions, so it is flagged: products with over 700 million monthly active users (on the Llama 3.1 release date) need a separate license from Meta; redistribution must include the license and show \"Built with Llama\"; models trained on its outputs must start their name with \"Llama\"; use must follow Meta's Acceptable Use Policy."
+      },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF", "hf_file": "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF", "hf_file": "Meta-Llama-3.1-8B-Instruct-Q8_0.gguf" }
+      ],
+      "quality": {
+        "general": { "value": 44.3, "source": "MMLU-Pro 0.4425, TIGER-Lab MMLU-Pro leaderboard (TIGER-Lab run) https://huggingface.co/spaces/TIGER-Lab/MMLU-Pro (Meta's card reports 48.3, 5-shot CoT)" },
+        "coding": { "value": 11.6, "source": "LiveCodeBench (Artificial Analysis-style listing, not v6; third-party, methodology not stated) https://langdb.ai/app/models/llama-3.1-8b-instruct ; Meta's card only reports HumanEval 72.6" },
+        "tool_use": { "value": 25.8, "source": "BFCL-V4 overall 25.83% (Prompt), Berkeley Function Calling Leaderboard, last updated 2026-04-12 https://gorilla.cs.berkeley.edu/leaderboard.html (Meta's card reports an older BFCL version at 76.1)" },
+        "reasoning": { "value": 30.4, "source": "GPQA 0-shot (full set, not Diamond), Meta model card https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct" },
+        "vision": { "value": 0, "source": "text-only model" },
+        "long_context": { "value": 30.4, "source": "LongBench v2 overall with CoT, LongBench v2 leaderboard https://longbench2.github.io/" }
+      },
+      "sources": [
+        "released: model card release date (July 23, 2024)",
+        "config.json from the ungated unsloth/Llama-3.1-8B-Instruct mirror when meta-llama is gated",
+        "unsloth's Llama 3.1 GGUF repo has no Q8_0, so both files come from bartowski"
+      ]
+    },
+    {
+      "id": "qwen3.5-9b",
+      "name": "Qwen 3.5 9B",
+      "family": "qwen3.5",
+      "vendor": "Alibaba Qwen",
+      "config_repos": ["Qwen/Qwen3.5-9B"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/Qwen/Qwen3.5-9B/blob/main/LICENSE", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/Qwen3.5-9B-GGUF", "hf_file": "Qwen3.5-9B-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/Qwen3.5-9B-GGUF", "hf_file": "Qwen3.5-9B-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "unsloth/Qwen3.5-9B-GGUF", "hf_file": "mmproj-F16.gguf" },
+      "quality": {
+        "general": { "value": 82.5, "source": "MMLU-Pro, Qwen3.5-9B model card https://huggingface.co/Qwen/Qwen3.5-9B" },
+        "coding": { "value": 65.6, "source": "LiveCodeBench v6, Qwen3.5-9B model card https://huggingface.co/Qwen/Qwen3.5-9B" },
+        "tool_use": { "value": 66.1, "source": "BFCL-V4, Qwen3.5-9B model card https://huggingface.co/Qwen/Qwen3.5-9B" },
+        "reasoning": { "value": 81.7, "source": "GPQA Diamond, Qwen3.5-9B model card https://huggingface.co/Qwen/Qwen3.5-9B" },
+        "vision": { "value": 70.1, "source": "MMMU-Pro, Qwen3.5-9B model card https://huggingface.co/Qwen/Qwen3.5-9B" },
+        "long_context": { "value": 55.2, "source": "LongBench v2, Qwen3.5-9B model card https://huggingface.co/Qwen/Qwen3.5-9B" }
+      },
+      "sources": []
+    },
+    {
+      "id": "qwen3-14b",
+      "name": "Qwen 3 14B",
+      "family": "qwen3",
+      "vendor": "Alibaba Qwen",
+      "config_repos": ["Qwen/Qwen3-14B"],
+      "capabilities": ["chat", "code", "tool_use", "reasoning", "multilingual"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/Qwen/Qwen3-14B/blob/main/LICENSE", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/Qwen3-14B-GGUF", "hf_file": "Qwen3-14B-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/Qwen3-14B-GGUF", "hf_file": "Qwen3-14B-Q8_0.gguf" }
+      ],
+      "quality": {
+        "general": { "value": 77.4, "source": "MMLU-Pro (Artificial Analysis-style listing, third-party; Qwen publishes no MMLU-Pro for the post-trained 14B) https://langdb.ai/app/models/qwen3-14b" },
+        "coding": { "value": 63.5, "source": "LiveCodeBench v5 (not v6), thinking mode, Qwen3 technical report table 15 https://arxiv.org/abs/2505.09388" },
+        "tool_use": { "value": 41.0, "source": "BFCL-V4 overall 41.03% (FC), Berkeley Function Calling Leaderboard, last updated 2026-04-12 https://gorilla.cs.berkeley.edu/leaderboard.html" },
+        "reasoning": { "value": 64.0, "source": "GPQA Diamond, thinking mode, Qwen3 technical report table 15 https://arxiv.org/abs/2505.09388" },
+        "vision": { "value": 0, "source": "text-only model" },
+        "long_context": { "value": 42.5, "source": "estimate: not on the LongBench v2 leaderboard; uses Qwen3-30B-A3B (thinking, CoT) 42.5 from https://longbench2.github.io/ , the closest Qwen3 model in the technical report (MMLU-Redux 88.6 vs 89.5, GPQA Diamond 64.0 vs 65.8); RULER average 90.1 (thinking) in the technical report" }
+      },
+      "sources": [
+        "context_max 40960 from config.json; 32,768 native, 131,072 only with YaRN rope scaling (model card)"
+      ]
+    },
+    {
+      "id": "gpt-oss-20b",
+      "name": "gpt-oss 20B",
+      "family": "gpt-oss",
+      "vendor": "OpenAI",
+      "config_repos": ["openai/gpt-oss-20b"],
+      "active_params_b": 3.61,
+      "capabilities": ["chat", "code", "tool_use", "reasoning", "long_context"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": false,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/openai/gpt-oss-20b/blob/main/LICENSE", "commercial_use": true, "notes": "The repo also ships OpenAI's gpt-oss usage policy (USAGE_POLICY)." },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/gpt-oss-20b-GGUF", "hf_file": "gpt-oss-20b-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/gpt-oss-20b-GGUF", "hf_file": "gpt-oss-20b-Q8_0.gguf" }
+      ],
+      "quality": {
+        "general": { "value": 73.6, "source": "MMLU-Pro 0.736 (high reasoning), TIGER-Lab MMLU-Pro leaderboard https://huggingface.co/spaces/TIGER-Lab/MMLU-Pro" },
+        "coding": { "value": 74.6, "source": "LiveCodeBench v6, measured by Qwen in the Qwen3.5-9B model card comparison table https://huggingface.co/Qwen/Qwen3.5-9B" },
+        "tool_use": { "value": 45.8, "source": "estimate: no BFCL score published; Tau-Bench Retail 54.8 (gpt-oss model card, arXiv 2508.10925, table 3) x 0.836, the median BFCL-V4 / TAU2-Bench ratio of Qwen3.5-2B, 4B and 9B" },
+        "reasoning": { "value": 71.5, "source": "GPQA Diamond (no tools, high reasoning), gpt-oss model card table 3 https://arxiv.org/abs/2508.10925" },
+        "vision": { "value": 0, "source": "text-only model" },
+        "long_context": { "value": 45.6, "source": "LongBench v2, measured by Qwen in the Qwen3.5-9B model card comparison table https://huggingface.co/Qwen/Qwen3.5-9B" }
+      },
+      "sources": [
+        "active_params_b 3.61: gpt-oss model card table 1 https://arxiv.org/abs/2508.10925",
+        "reasoning effort is set in the system prompt (low/medium/high), not with enable_thinking, so thinking_toggle is false",
+        "MoE experts stay MXFP4 in every quant, so Q4_K_M and Q8_0 are close in size"
+      ]
+    },
+    {
+      "id": "gemma-4-26b-a4b",
+      "name": "Gemma 4 26B A4B",
+      "family": "gemma4",
+      "vendor": "Google DeepMind",
+      "config_repos": ["google/gemma-4-26B-A4B-it"],
+      "active_params_b": 3.8,
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://ai.google.dev/gemma/docs/gemma_4_license", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "bartowski/google_gemma-4-26B-A4B-it-GGUF", "hf_file": "google_gemma-4-26B-A4B-it-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "bartowski/google_gemma-4-26B-A4B-it-GGUF", "hf_file": "google_gemma-4-26B-A4B-it-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "bartowski/google_gemma-4-26B-A4B-it-GGUF", "hf_file": "mmproj-google_gemma-4-26B-A4B-it-f16.gguf" },
+      "quality": {
+        "general": { "value": 82.6, "source": "MMLU-Pro, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "coding": { "value": 77.1, "source": "LiveCodeBench v6, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "tool_use": { "value": 57.0, "source": "estimate: no BFCL score published; Tau2 average 68.2 (Gemma 4 model card) x 0.836, the median BFCL-V4 / TAU2-Bench ratio of Qwen3.5-2B, 4B and 9B" },
+        "reasoning": { "value": 82.3, "source": "GPQA Diamond, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "vision": { "value": 73.8, "source": "MMMU-Pro, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "long_context": { "value": 51.7, "source": "estimate: no LongBench v2 score published (card reports MRCR v2 8-needle 128K: 44.1); MMLU-Pro 82.6 x 0.626, the median LongBench v2 / MMLU-Pro ratio of the six catalog models that publish both" }
+      },
+      "sources": [
+        "active_params_b 3.8: Gemma 4 model card (25.2B total, 8 of 128 experts plus 1 shared)",
+        "unsloth ships only UD-Q4_K_M for this model, so plain Q4_K_M comes from bartowski"
+      ]
+    },
+    {
+      "id": "qwen3.6-27b",
+      "name": "Qwen 3.6 27B",
+      "family": "qwen3.6",
+      "vendor": "Alibaba Qwen",
+      "config_repos": ["Qwen/Qwen3.6-27B"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/Qwen/Qwen3.6-27B/blob/main/LICENSE", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/Qwen3.6-27B-GGUF", "hf_file": "Qwen3.6-27B-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/Qwen3.6-27B-GGUF", "hf_file": "Qwen3.6-27B-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "unsloth/Qwen3.6-27B-GGUF", "hf_file": "mmproj-F16.gguf" },
+      "quality": {
+        "general": { "value": 86.2, "source": "MMLU-Pro, Qwen3.6-27B model card https://huggingface.co/Qwen/Qwen3.6-27B" },
+        "coding": { "value": 83.9, "source": "LiveCodeBench v6, Qwen3.6-27B model card https://huggingface.co/Qwen/Qwen3.6-27B (SWE-bench Verified 77.2)" },
+        "tool_use": { "value": 68.5, "source": "estimate: the Qwen 3.6 card publishes no BFCL; uses the BFCL-V4 of its predecessor Qwen3.5-27B (68.5, https://huggingface.co/Qwen/Qwen3.5-27B); the 3.6 card shows it at or above Qwen3.5-27B on agent benchmarks (Claw-Eval 72.4 vs 64.3)" },
+        "reasoning": { "value": 87.8, "source": "GPQA Diamond, Qwen3.6-27B model card https://huggingface.co/Qwen/Qwen3.6-27B" },
+        "vision": { "value": 75.8, "source": "MMMU-Pro, Qwen3.6-27B model card https://huggingface.co/Qwen/Qwen3.6-27B" },
+        "long_context": { "value": 60.6, "source": "estimate: the Qwen 3.6 card publishes no long-context score; uses the LongBench v2 of its predecessor Qwen3.5-27B (60.6, same architecture and 262K context) https://huggingface.co/Qwen/Qwen3.5-27B" }
+      },
+      "sources": []
+    },
+    {
+      "id": "gemma-4-31b",
+      "name": "Gemma 4 31B",
+      "family": "gemma4",
+      "vendor": "Google DeepMind",
+      "config_repos": ["google/gemma-4-31B-it"],
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://ai.google.dev/gemma/docs/gemma_4_license", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "unsloth/gemma-4-31B-it-GGUF", "hf_file": "gemma-4-31B-it-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "unsloth/gemma-4-31B-it-GGUF", "hf_file": "gemma-4-31B-it-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "unsloth/gemma-4-31B-it-GGUF", "hf_file": "mmproj-F16.gguf" },
+      "quality": {
+        "general": { "value": 85.2, "source": "MMLU-Pro, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "coding": { "value": 80.0, "source": "LiveCodeBench v6, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "tool_use": { "value": 64.3, "source": "estimate: no BFCL score published; Tau2 average 76.9 (Gemma 4 model card) x 0.836, the median BFCL-V4 / TAU2-Bench ratio of Qwen3.5-2B, 4B and 9B" },
+        "reasoning": { "value": 84.3, "source": "GPQA Diamond, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "vision": { "value": 76.9, "source": "MMMU-Pro, Gemma 4 model card https://huggingface.co/google/gemma-4-31B-it" },
+        "long_context": { "value": 53.3, "source": "estimate: no LongBench v2 score published (card reports MRCR v2 8-needle 128K: 66.4); MMLU-Pro 85.2 x 0.626, the median LongBench v2 / MMLU-Pro ratio of the six catalog models that publish both" }
+      },
+      "sources": [
+        "global (full-attention) layers use 4 KV heads of width 512; llama.cpp stores V even when attention_k_eq_v is set"
+      ]
+    },
+    {
+      "id": "qwen3.6-35b-a3b",
+      "name": "Qwen 3.6 35B-A3B",
+      "family": "qwen3.6",
+      "vendor": "Alibaba Qwen",
+      "config_repos": ["Qwen/Qwen3.6-35B-A3B"],
+      "active_params_b": 3.0,
+      "capabilities": ["chat", "code", "vision", "tool_use", "reasoning", "long_context", "multilingual"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": true,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/Qwen/Qwen3.6-35B-A3B/blob/main/LICENSE", "commercial_use": true },
+      "files": [
+        { "quant": "Q4_K_M", "hf_repo": "ggml-org/Qwen3.6-35B-A3B-GGUF", "hf_file": "Qwen3.6-35B-A3B-Q4_K_M.gguf" },
+        { "quant": "Q8_0", "hf_repo": "ggml-org/Qwen3.6-35B-A3B-GGUF", "hf_file": "Qwen3.6-35B-A3B-Q8_0.gguf" }
+      ],
+      "mmproj": { "quant": "F16", "hf_repo": "unsloth/Qwen3.6-35B-A3B-GGUF", "hf_file": "mmproj-F16.gguf" },
+      "quality": {
+        "general": { "value": 85.2, "source": "MMLU-Pro, Qwen3.6-35B-A3B model card https://huggingface.co/Qwen/Qwen3.6-35B-A3B" },
+        "coding": { "value": 80.4, "source": "LiveCodeBench v6, Qwen3.6-35B-A3B model card https://huggingface.co/Qwen/Qwen3.6-35B-A3B (SWE-bench Verified 73.4)" },
+        "tool_use": { "value": 67.3, "source": "estimate: the Qwen 3.6 card publishes no BFCL; uses the BFCL-V4 of its predecessor Qwen3.5-35B-A3B (67.3, https://huggingface.co/Qwen/Qwen3.5-35B-A3B); the 3.6 card puts the two within about a point on agent benchmarks (TAU3-Bench 67.2 vs 68.9, MCP-Atlas 62.8 vs 62.4)" },
+        "reasoning": { "value": 86.0, "source": "GPQA Diamond, Qwen3.6-35B-A3B model card https://huggingface.co/Qwen/Qwen3.6-35B-A3B (the Qwen3.6-27B card lists the same 86.0 as GPQA Diamond)" },
+        "vision": { "value": 75.3, "source": "MMMU-Pro, Qwen3.6-35B-A3B model card https://huggingface.co/Qwen/Qwen3.6-35B-A3B" },
+        "long_context": { "value": 59.0, "source": "estimate: the Qwen 3.6 card publishes no long-context score; uses the LongBench v2 of its predecessor Qwen3.5-35B-A3B (59.0, same architecture and 262K context) https://huggingface.co/Qwen/Qwen3.5-35B-A3B" }
+      },
+      "sources": [
+        "active_params_b 3.0: model card (35B in total and 3B activated)",
+        "unsloth ships only UD-Q4_K_M for this model, so the plain Q4_K_M and Q8_0 come from ggml-org; the projector is unsloth's mmproj-F16 (ggml-org ships BF16 and Q8_0 projectors only)"
+      ]
+    },
+    {
+      "id": "gpt-oss-120b",
+      "name": "gpt-oss 120B",
+      "family": "gpt-oss",
+      "vendor": "OpenAI",
+      "config_repos": ["openai/gpt-oss-120b"],
+      "active_params_b": 5.13,
+      "capabilities": ["chat", "code", "tool_use", "reasoning", "long_context"],
+      "roles": ["lead"],
+      "curated": true,
+      "thinking_toggle": false,
+      "license": { "id": "Apache-2.0", "name": "Apache License 2.0", "url": "https://huggingface.co/openai/gpt-oss-120b/blob/main/LICENSE", "commercial_use": true, "notes": "The repo also ships OpenAI's gpt-oss usage policy (USAGE_POLICY)." },
+      "files": [
+        { "quant": "MXFP4", "hf_repo": "ggml-org/gpt-oss-120b-GGUF", "hf_file": "gpt-oss-120b-MXFP4.gguf" }
+      ],
+      "quality": {
+        "general": { "value": 80.8, "source": "MMLU-Pro 0.808 (high reasoning), TIGER-Lab MMLU-Pro leaderboard https://huggingface.co/spaces/TIGER-Lab/MMLU-Pro" },
+        "coding": { "value": 82.7, "source": "LiveCodeBench v6, measured by Qwen in the Qwen3.5-9B model card comparison table https://huggingface.co/Qwen/Qwen3.5-9B" },
+        "tool_use": { "value": 56.7, "source": "estimate: no BFCL score published; Tau-Bench Retail 67.8 (gpt-oss model card, arXiv 2508.10925, table 3) x 0.836, the median BFCL-V4 / TAU2-Bench ratio of Qwen3.5-2B, 4B and 9B" },
+        "reasoning": { "value": 80.1, "source": "GPQA Diamond (no tools, high reasoning), gpt-oss model card table 3 https://arxiv.org/abs/2508.10925" },
+        "vision": { "value": 0, "source": "text-only model" },
+        "long_context": { "value": 48.2, "source": "LongBench v2, measured by Qwen in the Qwen3.5-9B model card comparison table https://huggingface.co/Qwen/Qwen3.5-9B" }
+      },
+      "sources": [
+        "active_params_b 5.13: gpt-oss model card table 1 https://arxiv.org/abs/2508.10925",
+        "default file is the native MXFP4 GGUF (single file); Q4_K_M and Q8_0 are only published as multi-part splits, which the store does not handle",
+        "reasoning effort is set in the system prompt (low/medium/high), not with enable_thinking, so thinking_toggle is false"
+      ]
+    }
+  ]
+}
