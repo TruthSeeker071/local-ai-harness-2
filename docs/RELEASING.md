@@ -11,7 +11,8 @@ The app ships its own engine: the official llama.cpp `llama-server` for macOS ar
 
 - `llama-server` links its dylibs as `@rpath/...`. The fetch script keeps its `@loader_path` rpath and adds `@executable_path/../Frameworks`, so it finds them in the bundle. `engine::find_llama_server` looks next to the app executable first, so the app uses this copy.
 - In `tauri dev` and `cargo build`, tauri-build copies the sidecar to `target/debug/llama-server` and the dylibs to `target/Frameworks`, where the same rpath finds them.
-- The binaries need macOS 13.3, so `minimumSystemVersion` is `13.3`.
+- The binaries need macOS 13.3 (`minos` in every Mach-O), so `minimumSystemVersion` is `13.3`, not 13.0.
+- Everything else they link is macOS itself. `/usr/lib/librdma.dylib` is a weak link (`LC_LOAD_WEAK_DYLIB`) from the binary and most dylibs, so the server still starts on a macOS that does not ship it.
 - **Run `scripts/fetch-llama-server.sh` once before any build of the app crate** (including `cargo test --workspace`). tauri-build fails when the sidecar or a listed dylib is missing. The script is idempotent: it does nothing when the pinned build is already staged (`--force` redoes it).
 
 ## Prerequisites for a public release
@@ -113,7 +114,7 @@ Not enabled yet: it needs an update signing keypair that only the publisher shou
    scripts/release-mac.sh
    ```
    This also produces `Local AI Harness.app.tar.gz` and its `.sig` under `target/release/bundle/macos/`.
-5. Upload the `.app.tar.gz` and serve a `latest.json` at the endpoint:
+5. Upload the `.app.tar.gz` (under a name without spaces, for example `Local-AI-Harness.app.tar.gz`) and serve a `latest.json` at the endpoint:
    ```json
    {
      "version": "0.2.0",
@@ -122,7 +123,7 @@ Not enabled yet: it needs an update signing keypair that only the publisher shou
      "platforms": {
        "darwin-aarch64": {
          "signature": "<contents of the .app.tar.gz.sig file>",
-         "url": "https://<your host>/local-ai-harness/0.2.0/Local.AI.Harness.app.tar.gz"
+         "url": "https://<your host>/local-ai-harness/0.2.0/Local-AI-Harness.app.tar.gz"
        }
      }
    }
