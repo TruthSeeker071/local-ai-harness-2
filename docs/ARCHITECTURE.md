@@ -1,6 +1,6 @@
 # Local AI Harness: architecture
 
-Source plan: `~/Desktop/Local AI Harness — Technical Plan.md`. A Mac app that runs AI locally and decides, per request, which model to use and whether to bring in helper agents, from the machine's hardware and the task.
+Source plan: the "Local AI Harness, Technical Plan" markdown file on the Desktop. A Mac app that runs AI locally and decides, per request, which model to use and whether to bring in helper agents, from the machine's hardware and the task.
 
 ## Layout
 
