@@ -1,0 +1,8 @@
+/target
+**/node_modules
+/app/dist
+/app/src-tauri/binaries/*
+!/app/src-tauri/binaries/.gitkeep
+/app/src-tauri/gen
+*.part
+.DS_Store
