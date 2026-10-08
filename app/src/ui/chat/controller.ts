@@ -319,6 +319,7 @@ export class ChatController {
       case "engine_ready":
         live.loading = null;
         ui?.changed(conv, msg, "status");
+        void this.refreshStatus();
         break;
       case "delta":
         msg.text += e.text;
@@ -340,6 +341,13 @@ export class ChatController {
         this.permissions.ask(live.streamId ?? "", e.request_id, e.request);
         break;
       case "done":
+        if (msg.needsDownload && !e.reply.text) {
+          // The turn ended at the download offer; keep the card instead of an empty answer.
+          msg.status = "needs_download";
+          this.finish(conv, msg);
+          this.finished.emit({ ok: false, error: `needs download: ${msg.needsDownload.model_id}` });
+          break;
+        }
         msg.reply = e.reply;
         if (e.reply.text) msg.text = e.reply.text;
         msg.status = "done";

@@ -5,6 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import { copyText } from "../ui/clipboard";
+import { toast } from "../ui/toast";
 import type { Backend, FileDropHandler } from "./index";
 import type {
   AttachmentData,
@@ -136,7 +138,13 @@ export class TauriBackend implements Backend {
   }
 
   async openExternal(url: string): Promise<void> {
-    // Needs tauri-plugin-opener registered on the Rust side (capability "opener:default").
-    await invoke("plugin:opener|open_url", { url });
+    // Uses tauri-plugin-opener when the Rust side registers it (permission "opener:default").
+    // Without it the link is copied so the user can paste it into a browser.
+    try {
+      await invoke("plugin:opener|open_url", { url });
+    } catch {
+      const copied = await copyText(url);
+      toast(copied ? `Link copied. Paste it into your browser: ${url}` : `Open this link in your browser: ${url}`);
+    }
   }
 }

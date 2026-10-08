@@ -102,8 +102,14 @@ function renderBlocks(lines: string[], parent: Node, opts: MarkdownOptions): voi
     }
     if (ITEM.test(line)) {
       const block: string[] = [];
+      const head = ITEM.exec(line)!;
+      const headIndent = head[1]!.length;
+      const headOrdered = /\d/.test(head[2]!);
       while (i < lines.length) {
         const l = lines[i]!;
+        const item = ITEM.exec(l);
+        // A top-level item with the other marker type starts a new list.
+        if (item && block.length > 0 && item[1]!.length <= headIndent && /\d/.test(item[2]!) !== headOrdered) break;
         if (l.trim() === "") {
           const next = lines[i + 1];
           if (next !== undefined && (ITEM.test(next) || /^\s{2,}\S/.test(next))) {

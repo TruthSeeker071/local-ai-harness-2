@@ -49,7 +49,7 @@ function content(d: Decision, reply: Reply | undefined, modelName: (id: string) 
   const notes = [...p.reasons];
   if (d.kept_loaded) notes.push("Kept the model that was already loaded: another scored a little higher, but switching means a reload.");
   if (p.thinking) notes.push("Thinking mode is on for this answer.");
-  if (p.with_mmproj) notes.push("Uses its vision add-on to read images.");
+  if (p.with_mmproj && !notes.some((r) => /vision|image/i.test(r))) notes.push("Uses its vision add-on to read images.");
   out.push(section("Why this model", bullets(notes)));
 
   const conditions: string[] = [];
@@ -174,7 +174,7 @@ function position(el: HTMLElement, anchor: HTMLElement): void {
   const r = anchor.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const width = Math.min(440, vw - 24);
+  const width = Math.min(480, vw - 24);
   el.style.width = `${width}px`;
   const left = Math.max(12, Math.min(r.left, vw - width - 12));
   el.style.left = `${left}px`;

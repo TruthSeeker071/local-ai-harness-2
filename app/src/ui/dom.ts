@@ -51,7 +51,7 @@ export function setChildren(el: Element, ...children: Child[]): void {
 
 /** A short random id that is valid as a conversation or stream id. */
 export function newId(): string {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const b = new Uint8Array(16);
   crypto.getRandomValues(b);
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");

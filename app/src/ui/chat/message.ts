@@ -98,6 +98,7 @@ export class AssistantMessageView {
   private thinkingEl = h("details", { class: "thinking" });
   private thinkingText = h("div", { class: "thinking-text" });
   private bodyEl = h("div", { class: "msg-body markdown" });
+  private noticeEl = h("div", { class: "msg-notice" });
   private needsEl = h("div", { class: "msg-needs" });
   private footEl = h("div", { class: "msg-foot" });
   private dirty = new Set<Part>();
@@ -109,7 +110,7 @@ export class AssistantMessageView {
   ) {
     this.teamEl.append(this.teamHead, this.teamRows, this.teamPhase, this.toolsEl);
     this.thinkingEl.append(h("summary", null, "Thinking"), this.thinkingText);
-    this.el = h("article", { class: "msg assistant", "aria-label": "Answer" }, this.statusEl, this.teamEl, this.thinkingEl, this.bodyEl, this.needsEl, this.footEl);
+    this.el = h("article", { class: "msg assistant", "aria-label": "Answer" }, this.statusEl, this.teamEl, this.thinkingEl, this.bodyEl, this.noticeEl, this.needsEl, this.footEl);
     this.renderParts(ALL_PARTS);
   }
 
@@ -164,13 +165,16 @@ export class AssistantMessageView {
       const label = m.decision ? "Writing" : "Choosing a model";
       nodes.push(h("div", { class: "status-line" }, h("span", { class: "dots", "aria-hidden": "true" }, h("i"), h("i"), h("i")), h("span", { class: "sr-only", text: `${label}...` }), h("span", { class: "muted", text: label })));
     }
-    if (m.status === "error" && m.error) {
-      nodes.push(h("div", { class: "msg-error", role: "alert" }, icon("alert", 16), h("span", { text: friendlyError(m.error) })));
-    } else if (m.status === "cancelled") {
-      nodes.push(h("div", { class: "muted small", text: "Stopped." }));
-    }
     setChildren(this.statusEl, nodes);
     this.statusEl.hidden = nodes.length === 0;
+    const notice =
+      m.status === "error" && m.error
+        ? h("div", { class: "msg-error", role: "alert" }, icon("alert", 16), h("span", { text: friendlyError(m.error) }))
+        : m.status === "cancelled"
+          ? h("div", { class: "muted small", text: "Stopped." })
+          : null;
+    setChildren(this.noticeEl, notice);
+    this.noticeEl.hidden = notice === null;
   }
 
   private renderTeam(): void {
