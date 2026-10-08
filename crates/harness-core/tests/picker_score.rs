@@ -333,8 +333,15 @@ fn context_beyond_every_model_is_trimmed_with_a_reason() {
     c.context_tokens_needed = 400_000;
     let p = run(&mac64(), &cat, &c);
     assert!(p.context_tokens < 400_000);
-    assert!(p.reasons.iter().any(|r| r.contains("trimmed")), "{:#?}", p.reasons);
+    assert!(p.reasons.iter().any(|r| r.contains("oldest messages will be trimmed")), "{:#?}", p.reasons);
     assert!(p.score.fit < 1.0);
+
+    // A document too long for any model: the document is cut, not old messages.
+    let mut d = cls(TaskKind::LongDocument);
+    d.context_tokens_needed = 400_000;
+    let p = run(&mac64(), &cat, &d);
+    assert!(p.context_tokens < 400_000);
+    assert!(p.reasons.iter().any(|r| r.contains("document will be trimmed")), "{:#?}", p.reasons);
 }
 
 #[test]

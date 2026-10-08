@@ -530,8 +530,13 @@ fn reasons(
 
     // Context.
     if best.short_context {
+        let what = if task == TaskKind::LongDocument {
+            "the document will be trimmed to what fits"
+        } else {
+            "the oldest messages will be trimmed"
+        };
         out.push(format!(
-            "This needs about {} tokens of context but {} tops out at {} here, so the oldest messages will be trimmed.",
+            "This needs about {} tokens of context but {} tops out at {} here, so {what}.",
             fmt_thousands(cls.context_tokens_needed as u64),
             name,
             fmt_thousands(best.context as u64)
