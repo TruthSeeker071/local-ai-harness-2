@@ -1,0 +1,2 @@
+NVIDIA-SMI has failed because it couldn't communicate with the NVIDIA driver.
+Failed to initialize NVML: Driver/library version mismatch, try again
