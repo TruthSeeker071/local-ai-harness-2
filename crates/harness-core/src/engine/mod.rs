@@ -268,6 +268,14 @@ impl EngineManager {
         Ok(client)
     }
 
+    /// Client for the server running for `role`, without starting or replacing
+    /// anything. None when no server is loaded for that role or it has exited.
+    pub async fn client(&self, role: EngineRole) -> Option<ChatClient> {
+        let mut servers = self.servers.lock().await;
+        let server = servers.get_mut(&role)?;
+        if server.is_running() { Some(server.client()) } else { None }
+    }
+
     /// Spec of the running server for `role`, if any.
     pub async fn current_spec(&self, role: EngineRole) -> Option<EngineSpec> {
         self.servers.lock().await.get(&role).map(|s| s.spec.clone())

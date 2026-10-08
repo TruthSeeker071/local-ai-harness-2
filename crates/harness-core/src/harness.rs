@@ -7,18 +7,35 @@
 //! record measured speed. When no installed model can do the task, emit
 //! `NeedsDownload` instead of choosing for the user silently.
 
-use crate::agents::mcp::McpServerConfig;
-use crate::agents::{AgentEvent, PermissionGate, PermissionRequest, TeamPlan};
-use crate::catalog::{Catalog, License, RefreshOutcome};
-use crate::engine::MsgRole;
-use crate::feedback::{Signal, SpeedSample};
-use crate::hardware::HardwareSnapshot;
-use crate::picker::{Classification, Pick, UserRequest};
-use crate::store::{DownloadProgress, InstalledModel};
+use crate::agents::mcp::{McpClient, McpServerConfig};
+use crate::agents::orchestrator::Cancelled;
+use crate::agents::{
+    self, run_solo_agent, run_team, AgentEvent, PermissionDecision, PermissionGate, PermissionRequest, TeamMode,
+    TeamPlan, TeamRuntime, ToolRegistry,
+};
+use crate::catalog::{Catalog, License, ModelEntry, ModelFile, RefreshOutcome, Role};
+use crate::engine::{
+    self, ChatClient, ChatMessage, ChatOptions, ChatResult, Content, Delta, EngineManager, EngineRole, EngineSpec,
+    MsgRole,
+};
+use crate::feedback::{FeedbackStore, Signal, SpeedSample, SpeedTable};
+use crate::hardware::{self, HardwareSnapshot};
+use crate::memory::{self, Need};
+use crate::picker::router::LoadedModelRouter;
+use crate::picker::{
+    self, rules, Attachment, AttachmentKind, Candidate, Classification, Pick, PickContext, PickError, RouterModel,
+    UserRequest,
+};
+use crate::store::{DownloadProgress, InstalledModel, ModelStore, StoreError};
 use crate::task::TaskKind;
+use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Instant;
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 /// Picker step 2 options.
@@ -122,6 +139,11 @@ pub struct RespondRequest {
     /// Never form a team for this message.
     #[serde(default)]
     pub force_solo: bool,
+    /// Treat this message as a splittable research task and form a team when
+    /// the machine can afford one, even with agents turned off (CLI `team`).
+    /// `force_solo` wins when both are set.
+    #[serde(default)]
+    pub force_team: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -144,7 +166,9 @@ pub struct Status {
     pub installed: Vec<String>,
     /// What first launch sets up on this machine.
     pub default_model: Option<Pick>,
-    /// True when no installed curated model can chat (first launch).
+    /// True when the default model for this machine (`picker::default_model`)
+    /// is not installed, so first-launch setup should offer it. When no model
+    /// fits this machine at all, true only when nothing is installed.
     pub setup_needed: bool,
     /// Model loaded in the main engine, if any.
     pub loaded_model: Option<String>,
@@ -154,6 +178,9 @@ pub struct Status {
 
 /// Progress and results, in order. Serialized for the app as
 /// `{"type": "...", ...}`.
+///
+/// `Permission` is emitted just before the permission gate is asked, so logs and
+/// UIs can show the question; the answer always comes from the gate.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HarnessEvent {
@@ -172,17 +199,149 @@ pub enum HarnessEvent {
 
 pub type EventSink = Arc<dyn Fn(HarnessEvent) + Send + Sync>;
 
+/// Error `respond` returns when no installed model can handle the message and
+/// downloads are off. The same details were emitted as
+/// `HarnessEvent::NeedsDownload` (and no `Error` event was emitted).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NeedsDownload {
+    pub model_id: String,
+    pub name: String,
+    /// Bytes to download: the weights when missing, plus the vision projector
+    /// when the request needs it and it is missing.
+    pub bytes: u64,
+    pub license: License,
+    pub reason: String,
+}
+
+impl std::fmt::Display for NeedsDownload {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} Download {} ({}, about {:.1} GB) to continue.",
+            self.reason,
+            self.name,
+            self.model_id,
+            self.bytes as f64 / 1e9
+        )
+    }
+}
+
+impl std::error::Error for NeedsDownload {}
+
+/// The loaded model is kept when it scores at least this share of the best pick.
+pub const KEEP_LOADED_SHARE: f32 = 0.92;
+/// Reason added to a pick that kept the loaded model.
+pub const KEPT_LOADED_REASON: &str = "kept the loaded model to avoid a reload";
+/// Tool-use steps each agent may take before it must answer.
+pub const AGENT_MAX_STEPS: u32 = 6;
+/// Tokens a history turn costs beyond its text (role markers, separators).
+const TURN_OVERHEAD_TOKENS: u32 = 8;
+/// Least room kept for the answer in solo chat.
+const MIN_ANSWER_ROOM: u32 = 1_024;
+/// Extra answer room when the model thinks first.
+const THINKING_ROOM: u32 = 4_096;
+/// Earlier conversation passed to agents, at most this many tokens.
+const AGENT_HISTORY_TOKENS: u32 = 2_048;
+/// Fewer generated tokens than this make a noisy speed sample; not recorded.
+const MIN_SPEED_SAMPLE_TOKENS: u32 = 16;
+/// Speed test: context, output tokens and the repeated prompt paragraph.
+const BENCH_CONTEXT: u32 = 4_096;
+const BENCH_MAX_TOKENS: u32 = 128;
+const BENCH_PARAGRAPH: &str = "The harbor town wakes before dawn. Fishing boats slip past the breakwater while the bakery on the corner fires its ovens, and the smell of bread drifts down to the docks where crates of ice wait for the first catch. By seven the market square fills with stalls: apples from the hill farms, wool from the valley, copper pots hammered in the old smithy. Children run between the carts and gulls circle above the fish stalls, waiting for scraps.";
+const BENCH_REPEATS: usize = 5;
+
+const SYSTEM_PROMPT: &str = "You are a helpful assistant running locally on the user's own computer. Answer clearly and directly. Use Markdown when it helps.";
+const FILES_NOTE: &str = "Files the user attached are included in their message as named blocks (\"File: <name>\" followed by the contents); refer to them by name.";
+const NO_LLAMA_SERVER: &str = "llama-server was not found: install llama.cpp (brew install llama.cpp), set LAH_LLAMA_SERVER, or pass its path in the config";
+
+/// File extensions treated as code attachments (others are text, PDFs are PDF).
+const CODE_EXTENSIONS: &[&str] = &[
+    "py", "rs", "ts", "tsx", "js", "jsx", "mjs", "go", "java", "kt", "swift", "c", "cc", "cpp", "h", "hpp", "cs", "rb",
+    "php", "scala", "sh", "bash", "zsh", "sql", "lua", "dart", "zig", "vue", "svelte", "ipynb", "toml", "yaml", "yml",
+];
+
+/// Per-message overrides of the team decision.
+#[derive(Debug, Clone, Copy, Default)]
+struct Force {
+    solo: bool,
+    team: bool,
+}
+
 pub struct Harness {
     cfg: HarnessConfig,
-    // catalog (RwLock), store, engine manager, feedback (Mutex), tools, router
+    catalog_path: PathBuf,
+    catalog: RwLock<Catalog>,
+    store: ModelStore,
+    llama_server: Option<PathBuf>,
+    engines: Arc<EngineManager>,
+    feedback: Mutex<FeedbackStore>,
+    tools: ToolRegistry,
+    mcp: Vec<Arc<McpClient>>,
+    router: Option<Box<dyn RouterModel>>,
+    /// Ids for `HarnessEvent::Permission`.
+    permission_ids: Arc<AtomicU64>,
 }
 
 impl Harness {
     /// Load catalog (cache or embedded), feedback, tools and MCP servers; find
     /// llama-server. Does not start the engine.
+    ///
+    /// Files live under `cfg.data_dir`: `models/`, `logs/`, `feedback.json` and
+    /// `catalog.json`. A missing llama-server is not an error here, only when an
+    /// engine is needed. MCP servers that fail to connect are logged and skipped.
     pub async fn open(cfg: HarnessConfig) -> anyhow::Result<Harness> {
-        let _ = cfg;
-        todo!("Harness::open")
+        if let Some(profile) = &cfg.simulate
+            && hardware::simulate(profile).is_none()
+        {
+            bail!("unknown hardware profile {profile:?}; known: {}", hardware::profile_names().join(", "));
+        }
+        let catalog_path = cfg.data_dir.join("catalog.json");
+        let catalog = Catalog::load(&catalog_path);
+        let store = ModelStore::new(cfg.data_dir.join("models"));
+        let llama_server = cfg.llama_server.clone().or_else(engine::find_llama_server);
+        if llama_server.is_none() {
+            tracing::warn!("{NO_LLAMA_SERVER}");
+        }
+        let engines = Arc::new(EngineManager::new(llama_server.clone().unwrap_or_default(), cfg.data_dir.join("logs")));
+        let feedback = FeedbackStore::load(&cfg.data_dir.join("feedback.json"));
+
+        let mut tools = ToolRegistry::with_builtins(cfg.workspace_roots.clone());
+        let mut mcp = Vec::new();
+        for server in &cfg.mcp_servers {
+            match connect_mcp(server.clone()).await {
+                Ok((client, server_tools)) => {
+                    tracing::info!(server = %server.name, tools = server_tools.len(), "MCP server connected");
+                    for tool in server_tools {
+                        tools.register(tool);
+                    }
+                    mcp.push(client);
+                }
+                Err(e) => tracing::warn!(server = %server.name, "skipping MCP server: {e:#}"),
+            }
+        }
+
+        let router: Option<Box<dyn RouterModel>> = match cfg.router {
+            RouterChoice::Off => None,
+            RouterChoice::LoadedModel => Some(Box::new(LoadedModelRouter::new(engines.clone()))),
+            RouterChoice::ArchRouter | RouterChoice::AppleFoundation => {
+                tracing::warn!("router {:?} is not available yet: using rules only", cfg.router);
+                None
+            }
+        };
+
+        Ok(Harness {
+            cfg,
+            catalog_path,
+            catalog: RwLock::new(catalog),
+            store,
+            llama_server,
+            engines,
+            feedback: Mutex::new(feedback),
+            tools,
+            mcp,
+            router,
+            permission_ids: Arc::new(AtomicU64::new(1)),
+        })
     }
 
     pub fn config(&self) -> &HarnessConfig {
@@ -191,34 +350,82 @@ impl Harness {
 
     /// Fresh scan (or the simulated profile).
     pub fn hardware(&self) -> HardwareSnapshot {
-        todo!("Harness::hardware")
+        if let Some(hw) = self.cfg.simulate.as_deref().and_then(hardware::simulate) {
+            return hw;
+        }
+        hardware::scan(self.store.root())
     }
 
     pub fn catalog(&self) -> Catalog {
-        todo!("Harness::catalog")
+        self.catalog.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn installed(&self) -> Vec<InstalledModel> {
-        todo!("Harness::installed")
+        self.store.installed(&self.catalog())
+    }
+
+    /// Measured speeds (speed tests and earlier answers), keyed by model and quant.
+    pub fn speed_table(&self) -> SpeedTable {
+        self.feedback_snapshot().data.speeds
+    }
+
+    /// Tools agents can use: the built-ins plus every connected MCP server's.
+    pub fn tools(&self) -> &ToolRegistry {
+        &self.tools
     }
 
     pub async fn status(&self) -> Status {
-        todo!("Harness::status")
+        let hw = self.hardware();
+        let catalog = self.catalog();
+        let installed_models = self.store.installed(&catalog);
+        let installed = unique_ids(&installed_models);
+        let set: HashSet<String> = installed.iter().cloned().collect();
+        let default_model = self.default_pick(&hw, &catalog, &set).ok();
+        let setup_needed = match &default_model {
+            Some(d) => !set.contains(&d.model_id),
+            None => installed.is_empty(),
+        };
+        let loaded_model = self.loaded(EngineRole::Main, &installed_models).await.map(|m| m.model_id);
+        Status {
+            hardware: hw,
+            installed,
+            default_model,
+            setup_needed,
+            loaded_model,
+            llama_server: self.llama_server.clone(),
+            catalog_updated: catalog.updated,
+        }
     }
 
     /// Classify and pick without running anything.
     pub async fn decide(&self, req: &UserRequest, allow_download: bool) -> anyhow::Result<Decision> {
-        let _ = (req, allow_download);
-        todo!("Harness::decide")
+        self.decide_on(self.hardware(), req, allow_download).await
+    }
+
+    /// `decide` on a given hardware snapshot (CLI `pick --battery`, `--thermal`).
+    pub async fn decide_on(&self, hw: HardwareSnapshot, req: &UserRequest, allow_download: bool) -> anyhow::Result<Decision> {
+        self.decide_inner(hw, req, allow_download, Force::default()).await
     }
 
     /// First launch: download the default model for this machine if missing.
     pub async fn setup_default(&self, events: EventSink, cancel: CancellationToken) -> anyhow::Result<InstalledModel> {
-        let _ = (events, cancel);
-        todo!("Harness::setup_default")
+        let hw = self.hardware();
+        let catalog = self.catalog();
+        let set: HashSet<String> = unique_ids(&self.store.installed(&catalog)).into_iter().collect();
+        let default = self.default_pick(&hw, &catalog, &set)?;
+        let entry = catalog
+            .get(&default.model_id)
+            .ok_or_else(|| anyhow!("{} is not in the catalog", default.model_id))?;
+        if let Some(found) = self.find_installed(entry, &default.quant) {
+            return Ok(found);
+        }
+        self.download(&default.model_id, false, events, cancel).await
     }
 
     /// Download one catalog model (weights, plus projector when `with_mmproj`).
+    ///
+    /// Weights already installed anywhere (any quant) are not downloaded again;
+    /// with `with_mmproj` only a missing projector is fetched.
     pub async fn download(
         &self,
         model_id: &str,
@@ -226,12 +433,35 @@ impl Harness {
         events: EventSink,
         cancel: CancellationToken,
     ) -> anyhow::Result<InstalledModel> {
-        let _ = (model_id, with_mmproj, events, cancel);
-        todo!("Harness::download")
+        let catalog = self.catalog();
+        let entry = catalog.get(model_id).ok_or_else(|| anyhow!("unknown model {model_id:?}"))?;
+        let file = entry.default_file();
+        let progress = move |p: DownloadProgress| events(HarnessEvent::Download { progress: p });
+        if let Some(have) = self.find_installed(entry, &file.quant) {
+            if !with_mmproj || have.mmproj_path.is_some() {
+                return Ok(have);
+            }
+            let Some(mp) = &entry.mmproj else {
+                bail!("{} has no vision projector", entry.name);
+            };
+            // The projector alone: `download` fetches the given file into the model's folder.
+            self.store.download(entry, mp, false, &progress, cancel).await.map_err(store_error)?;
+            return self
+                .find_installed(entry, &have.quant)
+                .filter(|m| m.mmproj_path.is_some())
+                .ok_or_else(|| anyhow!("the vision projector for {} was downloaded but is not usable", entry.name));
+        }
+        let got = self.store.download(entry, file, with_mmproj, &progress, cancel).await.map_err(store_error)?;
+        Ok(self.find_installed(entry, &file.quant).unwrap_or(got))
     }
 
     /// Answer one message: decide, maybe download a projector, ensure the
     /// engine, then stream (solo) or run the team. Ends with `Done` or `Error`.
+    ///
+    /// When no installed model can do the task and `req.allow_download` is
+    /// false, emits `NeedsDownload` and returns a [`NeedsDownload`] error
+    /// without an `Error` event. On cancel, emits `Error { message: "cancelled" }`
+    /// and returns an error that `is::<Cancelled>()`.
     pub async fn respond(
         &self,
         req: RespondRequest,
@@ -239,30 +469,858 @@ impl Harness {
         events: EventSink,
         cancel: CancellationToken,
     ) -> anyhow::Result<Reply> {
-        let _ = (req, gate, events, cancel);
-        todo!("Harness::respond")
+        let result = self.respond_inner(req, gate, &events, &cancel).await;
+        match result {
+            Ok(reply) => Ok(reply),
+            Err(e) if e.is::<NeedsDownload>() => Err(e),
+            Err(e) if is_cancelled(&e) || cancel.is_cancelled() => {
+                events(HarnessEvent::Error { message: "cancelled".to_string() });
+                Err(if e.is::<Cancelled>() { e } else { anyhow::Error::new(Cancelled) })
+            }
+            Err(e) => {
+                events(HarnessEvent::Error { message: format!("{e:#}") });
+                Err(e)
+            }
+        }
     }
 
     pub fn record_feedback(&self, model_id: &str, task: TaskKind, signal: Signal) -> anyhow::Result<()> {
-        let _ = (model_id, task, signal);
-        todo!("Harness::record_feedback")
+        let mut fb = self.feedback.lock().unwrap_or_else(|e| e.into_inner());
+        fb.record(model_id, task, signal);
+        fb.save()
     }
 
     /// Short fixed benchmark on a model (default: the default model), stored in
     /// the speed table.
+    ///
+    /// About 500 tokens in, 128 out, thinking off. With no model given and the
+    /// default model not installed, the best installed chat model is measured.
+    /// Returns this run's measurement (`samples` = 1).
     pub async fn speed_test(&self, model_id: Option<&str>, events: EventSink) -> anyhow::Result<SpeedSample> {
-        let _ = (model_id, events);
-        todo!("Harness::speed_test")
+        let hw = self.hardware();
+        let catalog = self.catalog();
+        let installed_models = self.store.installed(&catalog);
+        let set: HashSet<String> = unique_ids(&installed_models).into_iter().collect();
+        let id = match model_id {
+            Some(id) => id.to_string(),
+            None => match self.default_pick(&hw, &catalog, &set) {
+                Ok(d) if set.contains(&d.model_id) => d.model_id,
+                _ => self.best_installed_chat(&hw, &catalog, &set)?,
+            },
+        };
+        let entry = catalog.get(&id).ok_or_else(|| anyhow!("unknown model {id:?}"))?;
+        let inst = self
+            .find_installed(entry, &entry.default_file().quant)
+            .ok_or_else(|| anyhow!("{} is not installed; download it first (harness pull {id})", entry.name))?;
+        let spec = engine_spec(inst.path.clone(), None, BENCH_CONTEXT, 1);
+        let client = self.ensure_engine(EngineRole::Main, &id, spec, &events, &CancellationToken::new()).await?;
+
+        // A fresh first line keeps llama-server's prompt cache from skipping the prompt.
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default();
+        let text: Vec<String> = (1..=BENCH_REPEATS).map(|i| format!("Part {i}. {BENCH_PARAGRAPH}")).collect();
+        let messages = vec![
+            ChatMessage::system(format!("Speed test {nonce}. You are a storyteller.")),
+            ChatMessage::user(format!(
+                "Read this description, then continue the story at length in the same style.\n\n{}",
+                text.join("\n\n")
+            )),
+        ];
+        let opts = ChatOptions {
+            max_tokens: Some(BENCH_MAX_TOKENS),
+            temperature: Some(0.0),
+            thinking: Some(false),
+            ..Default::default()
+        };
+        let result = client.chat(&messages, &opts).await.context("speed test request")?;
+        let t = result.timings.ok_or_else(|| anyhow!("llama-server returned no timings"))?;
+        let sample = SpeedSample { prompt_tps: t.prompt_per_second, decode_tps: t.predicted_per_second, samples: 1 };
+        {
+            let mut fb = self.feedback.lock().unwrap_or_else(|e| e.into_inner());
+            fb.data.speeds.record(&id, &inst.quant, sample.prompt_tps, sample.decode_tps);
+            fb.save()?;
+        }
+        Ok(sample)
     }
 
     pub async fn refresh_catalog(&self) -> anyhow::Result<RefreshOutcome> {
-        todo!("Harness::refresh_catalog")
+        let url = self.cfg.catalog_url.clone().unwrap_or_else(Catalog::hosted_url);
+        let outcome = Catalog::refresh(&url, &self.catalog_path).await?;
+        let fresh = Catalog::load(&self.catalog_path);
+        *self.catalog.write().unwrap_or_else(|e| e.into_inner()) = fresh;
+        Ok(outcome)
     }
 
     /// Stop every engine and MCP server.
     pub async fn shutdown(&self) {
-        todo!("Harness::shutdown")
+        if let Err(e) = self.engines.shutdown().await {
+            tracing::warn!("stopping engines: {e:#}");
+        }
+        for client in &self.mcp {
+            if let Err(e) = client.close().await {
+                tracing::warn!(server = %client.config.name, "closing MCP server: {e:#}");
+            }
+        }
     }
+
+    // -----------------------------------------------------------------------
+    // Deciding
+
+    async fn decide_inner(
+        &self,
+        hw: HardwareSnapshot,
+        req: &UserRequest,
+        allow_download: bool,
+        force: Force,
+    ) -> anyhow::Result<Decision> {
+        let mut cls = picker::classify(req, self.router.as_deref(), self.cfg.router_threshold).await;
+        if force.team && !force.solo {
+            cls = as_team_task(cls);
+        }
+        let catalog = self.catalog();
+        let installed_models = self.store.installed(&catalog);
+        let installed: HashSet<String> = unique_ids(&installed_models).into_iter().collect();
+        let fb = self.feedback_snapshot();
+        let ctx = PickContext {
+            hardware: &hw,
+            catalog: &catalog,
+            installed: &installed,
+            feedback: Some(&fb),
+            speeds: Some(&fb.data.speeds),
+            allow_download,
+            curated_only: self.cfg.curated_only,
+        };
+        let mut pick = picker::pick(&cls, &ctx)?;
+        let mut kept_loaded = false;
+        let loaded = self.loaded(EngineRole::Main, &installed_models).await;
+        if let Some(loaded) = loaded
+            && loaded.model_id != pick.model_id
+            && let Some(kept) = keep_loaded(&cls, &ctx, &pick, &loaded.model_id)
+        {
+            pick = kept;
+            kept_loaded = true;
+        }
+
+        let mut team = if force.solo {
+            TeamPlan::solo(pick.context_tokens, "solo requested for this message: one model answers")
+        } else if !self.cfg.agents_enabled && !force.team {
+            TeamPlan::solo(pick.context_tokens, "agent teams are turned off: one model answers")
+        } else {
+            agents::plan_team(&cls, &pick, &hw, &catalog)
+        };
+        fix_helper_model(&mut team, &pick, &hw, &catalog, &installed, allow_download, self.cfg.curated_only);
+        Ok(Decision { hardware: hw, classification: cls, pick, team, kept_loaded })
+    }
+
+    fn default_pick(&self, hw: &HardwareSnapshot, catalog: &Catalog, installed: &HashSet<String>) -> anyhow::Result<Pick> {
+        let fb = self.feedback_snapshot();
+        let ctx = PickContext {
+            hardware: hw,
+            catalog,
+            installed,
+            feedback: Some(&fb),
+            speeds: Some(&fb.data.speeds),
+            allow_download: true,
+            curated_only: self.cfg.curated_only,
+        };
+        Ok(picker::default_model(&ctx)?)
+    }
+
+    /// Best installed model for a typical chat on this machine.
+    fn best_installed_chat(&self, hw: &HardwareSnapshot, catalog: &Catalog, installed: &HashSet<String>) -> anyhow::Result<String> {
+        let fb = self.feedback_snapshot();
+        let ctx = PickContext {
+            hardware: hw,
+            catalog,
+            installed,
+            feedback: Some(&fb),
+            speeds: Some(&fb.data.speeds),
+            allow_download: false,
+            curated_only: self.cfg.curated_only,
+        };
+        let req = UserRequest { text: "Hello! How are you today?".to_string(), ..Default::default() };
+        picker::pick(&picker::classify_rules(&req), &ctx)
+            .map(|p| p.model_id)
+            .map_err(|e| anyhow!("no installed model to measure: {e}"))
+    }
+
+    // -----------------------------------------------------------------------
+    // Answering
+
+    async fn respond_inner(
+        &self,
+        req: RespondRequest,
+        gate: Arc<dyn PermissionGate>,
+        events: &EventSink,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<Reply> {
+        let started = Instant::now();
+        let ureq = user_request(&req);
+        let hw = self.hardware();
+        let force = Force { solo: req.force_solo, team: req.force_team && !req.force_solo };
+
+        let decision = match self.decide_inner(hw.clone(), &ureq, req.allow_download, force).await {
+            Ok(d) => d,
+            Err(e) if !req.allow_download && e.is::<PickError>() => {
+                // Nothing installed can do it: find what to suggest, and ask.
+                let Ok(suggestion) = self.decide_inner(hw, &ureq, true, force).await else {
+                    return Err(e);
+                };
+                let need = self.needs_download(&suggestion)?;
+                events(HarnessEvent::NeedsDownload {
+                    model_id: need.model_id.clone(),
+                    name: need.name.clone(),
+                    bytes: need.bytes,
+                    license: need.license.clone(),
+                    reason: need.reason.clone(),
+                });
+                return Err(need.into());
+            }
+            Err(e) => return Err(e),
+        };
+        events(HarnessEvent::Decided { decision: Box::new(decision.clone()) });
+        if cancel.is_cancelled() {
+            return Err(Cancelled.into());
+        }
+
+        let Decision { classification: cls, pick, team, .. } = &decision;
+        let catalog = self.catalog();
+        let entry = catalog.get(&pick.model_id).ok_or_else(|| anyhow!("{} is not in the catalog", pick.model_id))?;
+        // Weights (when the pick needs a download) and the projector (always
+        // fetched when missing: it belongs to the same model).
+        let lead = self.ensure_files(entry, &pick.quant, pick.with_mmproj, events, cancel).await?;
+        let mmproj = if pick.with_mmproj {
+            Some(lead.mmproj_path.clone().ok_or_else(|| anyhow!("{} has no vision projector on disk", entry.name))?)
+        } else {
+            None
+        };
+
+        let (main, helper) = match (team.mode, &team.helper_model_id) {
+            (TeamMode::Solo, _) => {
+                self.free_helper_engine().await;
+                let spec = engine_spec(lead.path.clone(), mmproj, pick.context_tokens, 1);
+                let c = self.ensure_engine(EngineRole::Main, &pick.model_id, spec, events, cancel).await?;
+                (c.clone(), c)
+            }
+            (TeamMode::Team, None) => {
+                self.free_helper_engine().await;
+                let spec = engine_spec(lead.path.clone(), mmproj, team.ctx_per_slot(), team.engine_slots.max(1));
+                let c = self.ensure_engine(EngineRole::Main, &pick.model_id, spec, events, cancel).await?;
+                (c.clone(), c)
+            }
+            (TeamMode::Team, Some(helper_id)) => {
+                let hentry = catalog.get(helper_id).ok_or_else(|| anyhow!("{helper_id} is not in the catalog"))?;
+                let hfile = self.ensure_files(hentry, &hentry.default_file().quant, false, events, cancel).await?;
+                let lead_spec = engine_spec(lead.path.clone(), mmproj, team.lead_ctx, 1);
+                let m = self.ensure_engine(EngineRole::Main, &pick.model_id, lead_spec, events, cancel).await?;
+                let helper_spec = engine_spec(hfile.path.clone(), None, team.ctx_per_helper, team.helpers_parallel.max(1));
+                let h = self.ensure_engine(EngineRole::Helper, helper_id, helper_spec, events, cancel).await?;
+                (m, h)
+            }
+        };
+
+        let gate: Arc<dyn PermissionGate> =
+            Arc::new(EventGate { inner: gate, events: events.clone(), ids: self.permission_ids.clone() });
+        let (text, completion_tokens, timings) = if team.mode == TeamMode::Team || cls.task == TaskKind::Research {
+            let task = agent_task(&req);
+            let answer = self
+                .run_agents(team.mode == TeamMode::Team, &task, team, main, helper, gate.as_ref(), events, cancel, pick.thinking)
+                .await?;
+            // Agent runs report no usage: estimate the answer's tokens.
+            let tokens = rules::estimate_tokens(&answer);
+            (answer, tokens, None)
+        } else {
+            let result = self.solo_chat(&req, pick, &main, events, cancel).await?;
+            (result.content, result.usage.completion_tokens, result.timings)
+        };
+
+        let (prompt_tps, decode_tps) = match timings {
+            Some(t) => (Some(t.prompt_per_second), Some(t.predicted_per_second)),
+            None => (None, None),
+        };
+        if let (Some(p), Some(d)) = (prompt_tps, decode_tps)
+            && completion_tokens >= MIN_SPEED_SAMPLE_TOKENS
+            && p > 0.0
+            && d > 0.0
+        {
+            let mut fb = self.feedback.lock().unwrap_or_else(|e| e.into_inner());
+            fb.data.speeds.record(&pick.model_id, &lead.quant, p, d);
+            if let Err(e) = fb.save() {
+                tracing::warn!("saving measured speed: {e:#}");
+            }
+        }
+        let reply = Reply {
+            text,
+            model_id: pick.model_id.clone(),
+            model_name: entry.name.clone(),
+            task: cls.task,
+            team: team.mode == TeamMode::Team,
+            prompt_tps,
+            decode_tps,
+            completion_tokens,
+            secs: started.elapsed().as_secs_f32(),
+        };
+        events(HarnessEvent::Done { reply: reply.clone() });
+        Ok(reply)
+    }
+
+    /// One model, streamed: system prompt, as much history as fits (newest
+    /// first), then the user's turn with files inlined and images as parts.
+    async fn solo_chat(
+        &self,
+        req: &RespondRequest,
+        pick: &Pick,
+        client: &ChatClient,
+        events: &EventSink,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<ChatResult> {
+        let context = pick.context_tokens;
+        let room = rules::answer_room(pick.task).max(MIN_ANSWER_ROOM) + if pick.thinking { THINKING_ROOM } else { 0 };
+        let room = room.min(context / 2);
+        let (messages, prompt_tokens) = chat_messages(req, context, room);
+        let opts = ChatOptions {
+            max_tokens: Some(context.saturating_sub(prompt_tokens).max(room)),
+            thinking: Some(pick.thinking),
+            ..Default::default()
+        };
+        let sink = events.clone();
+        let mut on_delta = move |d: Delta| match d {
+            Delta::Content(text) => sink(HarnessEvent::Delta { text }),
+            Delta::Reasoning(text) => sink(HarnessEvent::Reasoning { text }),
+        };
+        tokio::select! {
+            r = client.chat_stream(&messages, &opts, &mut on_delta) => r,
+            _ = cancel.cancelled() => Err(Cancelled.into()),
+        }
+    }
+
+    /// A solo agent with tools, or a full team. Agent events are forwarded:
+    /// `AnswerDelta` as `Delta`, everything else as `Agent`. When the answer was
+    /// not streamed, it is sent as one `Delta` just before the agent's `Done`.
+    #[allow(clippy::too_many_arguments)]
+    async fn run_agents(
+        &self,
+        team_mode: bool,
+        task: &str,
+        plan: &TeamPlan,
+        lead: ChatClient,
+        helper: ChatClient,
+        gate: &dyn PermissionGate,
+        events: &EventSink,
+        cancel: &CancellationToken,
+        thinking: bool,
+    ) -> anyhow::Result<String> {
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        let rt = TeamRuntime {
+            lead,
+            helper,
+            tools: &self.tools,
+            gate,
+            events: tx,
+            cancel: cancel.clone(),
+            thinking,
+            max_steps: AGENT_MAX_STEPS,
+        };
+        let mut streamed = false;
+        let mut forward = |event: AgentEvent| match event {
+            AgentEvent::AnswerDelta { text } => {
+                streamed = true;
+                events(HarnessEvent::Delta { text });
+            }
+            AgentEvent::Done { answer } => {
+                if !streamed {
+                    events(HarnessEvent::Delta { text: answer.clone() });
+                }
+                events(HarnessEvent::Agent { event: AgentEvent::Done { answer } });
+            }
+            other => events(HarnessEvent::Agent { event: other }),
+        };
+        let result = {
+            let run = async {
+                if team_mode {
+                    run_team(task, plan, &rt).await.map(|outcome| outcome.answer)
+                } else {
+                    run_solo_agent(task, &rt).await
+                }
+            };
+            tokio::pin!(run);
+            loop {
+                tokio::select! {
+                    r = &mut run => break r,
+                    Some(event) = rx.recv() => forward(event),
+                }
+            }
+        };
+        drop(rt);
+        while let Ok(event) = rx.try_recv() {
+            forward(event);
+        }
+        result
+    }
+
+    // -----------------------------------------------------------------------
+    // Files and engines
+
+    /// Local copy of `entry`: `quant` first, else any installed quant.
+    fn find_installed(&self, entry: &ModelEntry, quant: &str) -> Option<InstalledModel> {
+        self.store
+            .find(entry, quant)
+            .or_else(|| entry.files.iter().find_map(|f| self.store.find(entry, &f.quant)))
+    }
+
+    /// The model's files on disk, downloading the weights when missing and the
+    /// projector when `with_mmproj` and missing.
+    async fn ensure_files(
+        &self,
+        entry: &ModelEntry,
+        quant: &str,
+        with_mmproj: bool,
+        events: &EventSink,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<InstalledModel> {
+        match self.find_installed(entry, quant) {
+            Some(have) if !with_mmproj || have.mmproj_path.is_some() => Ok(have),
+            _ => self.download(&entry.id, with_mmproj, events.clone(), cancel.clone()).await,
+        }
+    }
+
+    /// Ensure a server for `role` runs `spec`. `EngineLoading` and
+    /// `EngineReady` are emitted only when a server is (re)started.
+    async fn ensure_engine(
+        &self,
+        role: EngineRole,
+        model_id: &str,
+        spec: EngineSpec,
+        events: &EventSink,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<ChatClient> {
+        if self.llama_server.is_none() {
+            bail!("{NO_LLAMA_SERVER}");
+        }
+        let before = self.engines.current_spec(role).await;
+        let restart = !before.as_ref().is_some_and(|s| s.satisfies(&spec));
+        let loading = HarnessEvent::EngineLoading {
+            model_id: model_id.to_string(),
+            context: spec.ctx_per_slot,
+            slots: spec.slots.max(1),
+        };
+        if restart {
+            events(loading.clone());
+        }
+        let started = Instant::now();
+        let client = tokio::select! {
+            r = self.engines.ensure(role, spec) => r?,
+            _ = cancel.cancelled() => return Err(Cancelled.into()),
+        };
+        let after = self.engines.current_spec(role).await;
+        if restart || after != before {
+            if !restart {
+                events(loading);
+            }
+            events(HarnessEvent::EngineReady { model_id: model_id.to_string(), secs: started.elapsed().as_secs_f32() });
+        }
+        Ok(client)
+    }
+
+    /// Stop a separate helper engine left from an earlier team, freeing its memory.
+    async fn free_helper_engine(&self) {
+        if self.engines.current_spec(EngineRole::Helper).await.is_some()
+            && let Err(e) = self.engines.stop(EngineRole::Helper).await
+        {
+            tracing::warn!("stopping the helper engine: {e:#}");
+        }
+    }
+
+    /// The installed model a role's server is running, if any.
+    async fn loaded(&self, role: EngineRole, installed: &[InstalledModel]) -> Option<InstalledModel> {
+        let spec = self.engines.current_spec(role).await?;
+        installed.iter().find(|m| m.path == spec.model_path).cloned()
+    }
+
+    fn feedback_snapshot(&self) -> FeedbackStore {
+        self.feedback.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// What to suggest when nothing installed can do the task.
+    fn needs_download(&self, suggestion: &Decision) -> anyhow::Result<NeedsDownload> {
+        let pick = &suggestion.pick;
+        let catalog = self.catalog();
+        let entry = catalog.get(&pick.model_id).ok_or_else(|| anyhow!("{} is not in the catalog", pick.model_id))?;
+        let have = self.find_installed(entry, &pick.quant);
+        let mut bytes = 0u64;
+        if have.is_none() {
+            bytes += entry.file(&pick.quant).unwrap_or(entry.default_file()).size_bytes;
+        }
+        let projector = pick.with_mmproj && have.as_ref().is_none_or(|m| m.mmproj_path.is_none());
+        if projector && let Some(mp) = &entry.mmproj {
+            bytes += mp.size_bytes;
+        }
+        let what = if have.is_some() { "its image projector" } else { "a download" };
+        Ok(NeedsDownload {
+            model_id: entry.id.clone(),
+            name: entry.name.clone(),
+            bytes,
+            license: entry.license.clone(),
+            reason: format!(
+                "No installed model can handle this {} request on this machine. {} is the best fit and needs {what}.",
+                task_noun(pick.task),
+                entry.name
+            ),
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+
+/// Forwards to the caller's gate after emitting `HarnessEvent::Permission`.
+struct EventGate {
+    inner: Arc<dyn PermissionGate>,
+    events: EventSink,
+    ids: Arc<AtomicU64>,
+}
+
+#[async_trait::async_trait]
+impl PermissionGate for EventGate {
+    async fn ask(&self, req: &PermissionRequest) -> PermissionDecision {
+        let request_id = self.ids.fetch_add(1, Ordering::Relaxed);
+        (self.events)(HarnessEvent::Permission { request_id, request: req.clone() });
+        self.inner.ask(req).await
+    }
+}
+
+async fn connect_mcp(config: McpServerConfig) -> anyhow::Result<(Arc<McpClient>, Vec<Arc<dyn agents::Tool>>)> {
+    let client = Arc::new(McpClient::connect(config).await?);
+    match client.clone().tools().await {
+        Ok(tools) => Ok((client, tools)),
+        Err(e) => {
+            let _ = client.close().await;
+            Err(e.context("listing MCP tools"))
+        }
+    }
+}
+
+/// The picker's view of a message: its text, attachments (files as code, PDF
+/// or text by extension; images) and the history's estimated tokens.
+pub fn user_request(req: &RespondRequest) -> UserRequest {
+    let mut attachments: Vec<Attachment> = req
+        .files
+        .iter()
+        .map(|f| Attachment {
+            name: f.name.clone(),
+            kind: file_kind(&f.name),
+            bytes: f.text.len() as u64,
+            text_chars: Some(f.text.chars().count() as u64),
+        })
+        .collect();
+    attachments.extend(req.images.iter().map(|i| Attachment {
+        name: i.name.clone(),
+        kind: AttachmentKind::Image,
+        bytes: i.bytes.len() as u64,
+        text_chars: None,
+    }));
+    let history_tokens = req
+        .history
+        .iter()
+        .map(|t| rules::estimate_tokens(&t.text).saturating_add(TURN_OVERHEAD_TOKENS))
+        .fold(0u32, u32::saturating_add);
+    UserRequest { text: req.text.clone(), attachments, history_tokens }
+}
+
+fn extension(name: &str) -> Option<String> {
+    Path::new(name).extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase())
+}
+
+fn file_kind(name: &str) -> AttachmentKind {
+    match extension(name).as_deref() {
+        Some("pdf") => AttachmentKind::Pdf,
+        Some(ext) if CODE_EXTENSIONS.contains(&ext) => AttachmentKind::Code,
+        _ => AttachmentKind::Text,
+    }
+}
+
+/// "File: <name>" and the contents in a fence longer than any backtick run inside.
+fn file_block(name: &str, text: &str) -> String {
+    let longest = text
+        .split(|c| c != '`')
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let lang = match extension(name) {
+        Some(ext) if CODE_EXTENSIONS.contains(&ext.as_str()) => ext,
+        _ => String::new(),
+    };
+    format!("File: {name}\n{fence}{lang}\n{}\n{fence}", text.trim_end_matches('\n'))
+}
+
+/// The user's text followed by each attached file as a named block.
+fn with_files(text: &str, files: &[FileInput]) -> String {
+    let mut out = text.to_string();
+    for f in files {
+        out.push_str("\n\n");
+        out.push_str(&file_block(&f.name, &f.text));
+    }
+    out
+}
+
+/// Messages for solo chat and the estimated prompt tokens. History is trimmed
+/// newest-first to fit `context` minus `answer_room`.
+fn chat_messages(req: &RespondRequest, context: u32, answer_room: u32) -> (Vec<ChatMessage>, u32) {
+    let system = if req.files.is_empty() { SYSTEM_PROMPT.to_string() } else { format!("{SYSTEM_PROMPT} {FILES_NOTE}") };
+    let user_text = with_files(&req.text, &req.files);
+    let fixed = rules::estimate_tokens(&system)
+        .saturating_add(rules::estimate_tokens(&user_text))
+        .saturating_add(rules::IMAGE_TOKENS.saturating_mul(req.images.len() as u32))
+        .saturating_add(2 * TURN_OVERHEAD_TOKENS);
+    let mut budget = context.saturating_sub(answer_room).saturating_sub(fixed);
+    let mut used = 0u32;
+    let mut kept: Vec<&Turn> = Vec::new();
+    for turn in req.history.iter().rev() {
+        let cost = rules::estimate_tokens(&turn.text).saturating_add(TURN_OVERHEAD_TOKENS);
+        if cost > budget {
+            break;
+        }
+        budget -= cost;
+        used += cost;
+        kept.push(turn);
+    }
+    kept.reverse();
+
+    let mut messages = vec![ChatMessage::system(system)];
+    messages.extend(kept.into_iter().map(|t| ChatMessage { role: t.role, content: Content::Text(t.text.clone()) }));
+    if req.images.is_empty() {
+        messages.push(ChatMessage::user(user_text));
+    } else {
+        use base64::Engine;
+        let mut parts = vec![serde_json::json!({"type": "text", "text": user_text})];
+        for img in &req.images {
+            let data = base64::engine::general_purpose::STANDARD.encode(&img.bytes);
+            parts.push(serde_json::json!({
+                "type": "image_url",
+                "image_url": {"url": format!("data:{};base64,{data}", img.mime)}
+            }));
+        }
+        messages.push(ChatMessage { role: MsgRole::User, content: Content::Parts(parts) });
+    }
+    (messages, fixed.saturating_add(used))
+}
+
+/// The task text for agents: recent conversation for context, the request,
+/// then attached files as named blocks.
+fn agent_task(req: &RespondRequest) -> String {
+    let mut budget = AGENT_HISTORY_TOKENS;
+    let mut recent: Vec<&Turn> = Vec::new();
+    for turn in req.history.iter().rev() {
+        let cost = rules::estimate_tokens(&turn.text).saturating_add(TURN_OVERHEAD_TOKENS);
+        if cost > budget {
+            break;
+        }
+        budget -= cost;
+        recent.push(turn);
+    }
+    recent.reverse();
+    let request = with_files(&req.text, &req.files);
+    if recent.is_empty() {
+        return request;
+    }
+    let mut out = String::from("Earlier conversation, for context:\n");
+    for t in recent {
+        let who = match t.role {
+            MsgRole::User => "user",
+            MsgRole::Assistant => "assistant",
+            MsgRole::System => "system",
+        };
+        out.push_str(&format!("[{who}] {}\n", t.text.trim()));
+    }
+    out.push_str("\nCurrent request:\n");
+    out.push_str(&request);
+    out
+}
+
+fn engine_spec(model_path: PathBuf, mmproj_path: Option<PathBuf>, ctx_per_slot: u32, slots: u32) -> EngineSpec {
+    EngineSpec { model_path, mmproj_path, ctx_per_slot, slots, gpu_layers: -1, extra_args: Vec::new() }
+}
+
+/// Model ids in `installed`, first occurrence order, no repeats.
+fn unique_ids(installed: &[InstalledModel]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    installed.iter().filter(|m| seen.insert(m.model_id.clone())).map(|m| m.model_id.clone()).collect()
+}
+
+/// Reclassify as a splittable research task (a team was asked for).
+fn as_team_task(mut cls: Classification) -> Classification {
+    if cls.task != TaskKind::Research {
+        let input = cls.context_tokens_needed.saturating_sub(rules::answer_room(cls.task));
+        cls.context_tokens_needed = input.saturating_add(rules::answer_room(TaskKind::Research));
+        cls.task = TaskKind::Research;
+    }
+    cls.splittable = true;
+    cls.needs_tools = true;
+    cls.signals.push("team requested".to_string());
+    cls
+}
+
+/// The loaded model's own pick when it is installed, capable, fits and scores
+/// at least `KEEP_LOADED_SHARE` of `best`. Its alternatives start with `best`.
+fn keep_loaded(cls: &Classification, ctx: &PickContext, best: &Pick, loaded_id: &str) -> Option<Pick> {
+    let entry = ctx.catalog.get(loaded_id)?;
+    if !ctx.installed.contains(loaded_id) {
+        return None;
+    }
+    let only = Catalog {
+        schema_version: ctx.catalog.schema_version,
+        updated: ctx.catalog.updated.clone(),
+        models: vec![entry.clone()],
+    };
+    let installed: HashSet<String> = [loaded_id.to_string()].into_iter().collect();
+    let sub = PickContext {
+        hardware: ctx.hardware,
+        catalog: &only,
+        installed: &installed,
+        feedback: ctx.feedback,
+        speeds: ctx.speeds,
+        allow_download: false,
+        curated_only: ctx.curated_only,
+    };
+    let mut kept = picker::pick(cls, &sub).ok()?;
+    if !kept.fit.fits() || kept.score.total < KEEP_LOADED_SHARE * best.score.total {
+        return None;
+    }
+    kept.reasons.push(KEPT_LOADED_REASON.to_string());
+    let mut alternatives = vec![Candidate {
+        model_id: best.model_id.clone(),
+        quant: best.quant.clone(),
+        fit: best.fit,
+        context_tokens: best.context_tokens,
+        est_tokens_per_sec: best.est_tokens_per_sec,
+        score: best.score,
+        rejected: None,
+    }];
+    alternatives.extend(best.alternatives.iter().filter(|c| c.model_id != kept.model_id).cloned());
+    alternatives.truncate(picker::score::MAX_ALTERNATIVES);
+    kept.alternatives = alternatives;
+    Some(kept)
+}
+
+/// When the plan names a separate helper model that is not installed and
+/// downloads are off: use the best installed Helper-role model that fits beside
+/// the lead, else let helpers share the lead model (as many as fit, at most the
+/// planned count), else go solo. Adds a reason either way.
+fn fix_helper_model(
+    team: &mut TeamPlan,
+    pick: &Pick,
+    hw: &HardwareSnapshot,
+    catalog: &Catalog,
+    installed: &HashSet<String>,
+    allow_download: bool,
+    curated_only: bool,
+) {
+    let Some(planned) = team.helper_model_id.clone() else { return };
+    if installed.contains(&planned) || allow_download {
+        return;
+    }
+    let Some(lead) = catalog.get(&pick.model_id) else { return };
+    let lead_file = lead.file(&pick.quant).unwrap_or(lead.default_file());
+    let planned_name = catalog.get(&planned).map_or(planned.clone(), |m| m.name.clone());
+    let cap = team.helpers_parallel.max(1);
+
+    let fits_beside = |helper: &ModelEntry, hfile: &ModelFile, hctx: u32, n: u32| {
+        let need = Need {
+            weights_bytes: memory::weights_bytes(lead, lead_file, pick.with_mmproj) + memory::weights_bytes(helper, hfile, false),
+            kv_bytes: memory::kv_bytes(&lead.kv, team.lead_ctx, 1) + memory::kv_bytes(&helper.kv, hctx, n),
+            overhead_bytes: memory::overhead_bytes(1) + memory::overhead_bytes(n),
+        };
+        memory::check_fit(hw, need).verdict.fits()
+    };
+    let mut best: Option<(&ModelEntry, u32, u32)> = None;
+    for helper in catalog.models.iter().filter(|m| {
+        m.has_role(Role::Helper) && m.id != lead.id && installed.contains(&m.id) && (!curated_only || m.curated)
+    }) {
+        let hfile = helper.default_file();
+        let hctx = agents::DEFAULT_HELPER_CONTEXT.min(helper.context_max);
+        if hctx < memory::MIN_CONTEXT {
+            continue;
+        }
+        let mut n = 0;
+        while n < cap && fits_beside(helper, hfile, hctx, n + 1) {
+            n += 1;
+        }
+        if n == 0 {
+            continue;
+        }
+        let better = best.is_none_or(|(b, bn, _)| {
+            helper
+                .quality
+                .tool_use
+                .total_cmp(&b.quality.tool_use)
+                .then(n.cmp(&bn))
+                .then(b.default_file().size_bytes.cmp(&hfile.size_bytes))
+                == std::cmp::Ordering::Greater
+        });
+        if better {
+            best = Some((helper, n, hctx));
+        }
+    }
+
+    if let Some((helper, n, hctx)) = best {
+        team.helper_model_id = Some(helper.id.clone());
+        team.helpers_parallel = n;
+        team.ctx_per_helper = hctx;
+        team.engine_slots = 1;
+        team.reasons.push(format!(
+            "{planned_name} is not downloaded: the installed {} runs the helpers ({n} at once)",
+            helper.name
+        ));
+    } else {
+        let ctx_per_helper = agents::DEFAULT_HELPER_CONTEXT.min(lead.context_max).max(memory::MIN_CONTEXT);
+        let ctx_per_slot = team.lead_ctx.max(ctx_per_helper);
+        let mut n = memory::max_parallel(hw, lead, lead_file, ctx_per_slot, cap);
+        while n > 0 && !memory::fit_model(hw, lead, lead_file, pick.with_mmproj, ctx_per_slot, n).verdict.fits() {
+            n -= 1;
+        }
+        if n == 0 {
+            *team = TeamPlan::solo(
+                pick.context_tokens,
+                &format!("{planned_name} is not downloaded and {} leaves no room for helpers: one model answers", lead.name),
+            );
+            return;
+        }
+        team.helper_model_id = None;
+        team.helpers_parallel = n;
+        team.ctx_per_helper = ctx_per_helper;
+        team.engine_slots = n;
+        team.reasons.push(format!(
+            "{planned_name} is not downloaded: {n} helper{} share {} instead",
+            if n == 1 { "" } else { "s" },
+            lead.name
+        ));
+    }
+    team.max_subtasks = agents::MAX_SUBTASKS.min((2 * team.helpers_parallel).max(3));
+}
+
+fn task_noun(task: TaskKind) -> &'static str {
+    match task {
+        TaskKind::Chat => "chat",
+        TaskKind::Code => "coding",
+        TaskKind::Vision => "image",
+        TaskKind::LongDocument => "long document",
+        TaskKind::Reasoning => "reasoning",
+        TaskKind::Research => "research",
+    }
+}
+
+fn store_error(e: StoreError) -> anyhow::Error {
+    match e {
+        StoreError::Cancelled => anyhow::Error::new(Cancelled),
+        other => anyhow::Error::new(other),
+    }
+}
+
+fn is_cancelled(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.is::<Cancelled>() || matches!(c.downcast_ref::<StoreError>(), Some(StoreError::Cancelled)))
 }
 
 /// Image bytes travel as base64 strings in JSON (Tauri IPC).
@@ -277,5 +1335,147 @@ mod serde_bytes_base64 {
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
         let s = String::deserialize(d)?;
         base64::engine::general_purpose::STANDARD.decode(s).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_become_attachments_by_extension() {
+        let req = RespondRequest {
+            text: "look".into(),
+            files: vec![
+                FileInput { name: "main.rs".into(), text: "fn main() {}".into() },
+                FileInput { name: "notes.txt".into(), text: "hello".into() },
+                FileInput { name: "paper.PDF".into(), text: "abstract".into() },
+            ],
+            images: vec![ImageInput { name: "a.png".into(), mime: "image/png".into(), bytes: vec![1, 2, 3] }],
+            history: vec![Turn { role: MsgRole::User, text: "hi".into() }],
+            ..Default::default()
+        };
+        let u = user_request(&req);
+        let kinds: Vec<AttachmentKind> = u.attachments.iter().map(|a| a.kind).collect();
+        assert_eq!(kinds, [AttachmentKind::Code, AttachmentKind::Text, AttachmentKind::Pdf, AttachmentKind::Image]);
+        assert_eq!(u.attachments[0].text_chars, Some(12));
+        assert_eq!(u.attachments[3].bytes, 3);
+        assert!(u.history_tokens >= TURN_OVERHEAD_TOKENS);
+    }
+
+    #[test]
+    fn file_fence_outlasts_backticks_inside() {
+        let block = file_block("a.md", "x ```` y");
+        assert!(block.starts_with("File: a.md\n`````\n"), "{block}");
+        assert!(block.ends_with("\n`````"));
+        assert!(file_block("b.py", "print(1)").contains("```py\nprint(1)\n```"));
+    }
+
+    #[test]
+    fn history_is_trimmed_newest_first() {
+        let history: Vec<Turn> = (0..50)
+            .map(|i| Turn {
+                role: if i % 2 == 0 { MsgRole::User } else { MsgRole::Assistant },
+                text: format!("turn {i} {}", "word ".repeat(200)),
+            })
+            .collect();
+        let req = RespondRequest { history, text: "latest question".into(), ..Default::default() };
+        let (messages, prompt) = chat_messages(&req, 4096, 1024);
+        assert!(prompt <= 4096 - 1024, "prompt {prompt}");
+        assert!(messages.len() > 2 && messages.len() < 52);
+        // The newest kept turn comes right before the user's turn.
+        let Content::Text(last_history) = &messages[messages.len() - 2].content else { panic!() };
+        assert!(last_history.starts_with("turn 49 "), "{last_history}");
+        let Content::Text(user) = &messages.last().unwrap().content else { panic!() };
+        assert_eq!(user, "latest question");
+    }
+
+    fn installed(ids: &[&str]) -> HashSet<String> {
+        ids.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn loaded_model_is_kept_only_when_nearly_as_good() {
+        let hw = hardware::simulate("mac-16gb").unwrap();
+        let catalog = Catalog::embedded();
+        let set = installed(&["qwen3.5-2b", "qwen3.5-9b"]);
+        let ctx = PickContext {
+            hardware: &hw,
+            catalog: &catalog,
+            installed: &set,
+            feedback: None,
+            speeds: None,
+            allow_download: false,
+            curated_only: true,
+        };
+        let cls = picker::classify_rules(&UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() });
+        let best = picker::pick(&cls, &ctx).unwrap();
+        assert_eq!(best.model_id, "qwen3.5-9b");
+        // The 2B's own score decides; whatever it is, the rule must hold both ways.
+        let only = Catalog { models: vec![catalog.get("qwen3.5-2b").unwrap().clone()], ..catalog.clone() };
+        let sub = PickContext { catalog: &only, ..ctx };
+        let small = picker::pick(&cls, &sub).unwrap();
+        let ctx = PickContext { catalog: &catalog, ..sub };
+        match keep_loaded(&cls, &ctx, &best, "qwen3.5-2b") {
+            Some(kept) => {
+                assert!(kept.score.total >= KEEP_LOADED_SHARE * best.score.total);
+                assert_eq!(kept.model_id, "qwen3.5-2b");
+                assert!(kept.reasons.iter().any(|r| r == KEPT_LOADED_REASON));
+                assert_eq!(kept.alternatives[0].model_id, "qwen3.5-9b");
+            }
+            None => assert!(small.score.total < KEEP_LOADED_SHARE * best.score.total),
+        }
+        // Keeping the best model itself never happens through this path, and an
+        // uninstalled model is never kept.
+        assert!(keep_loaded(&cls, &ctx, &best, "qwen3.5-4b").is_none());
+    }
+
+    #[test]
+    fn missing_helper_model_falls_back_to_sharing_the_lead() {
+        let hw = hardware::simulate("mac-64gb").unwrap();
+        let catalog = Catalog::embedded();
+        let set = installed(&["qwen3.5-2b"]);
+        let ctx = PickContext {
+            hardware: &hw,
+            catalog: &catalog,
+            installed: &set,
+            feedback: None,
+            speeds: None,
+            allow_download: false,
+            curated_only: true,
+        };
+        let cls = as_team_task(picker::classify_rules(&UserRequest {
+            text: "Compare the three cities described in the workspace files.".into(),
+            ..Default::default()
+        }));
+        let pick = picker::pick(&cls, &ctx).unwrap();
+        assert_eq!(pick.model_id, "qwen3.5-2b");
+        let mut team = agents::plan_team(&cls, &pick, &hw, &catalog);
+        assert_eq!(team.mode, TeamMode::Team);
+        let planned = team.helper_model_id.clone();
+        fix_helper_model(&mut team, &pick, &hw, &catalog, &set, false, true);
+        assert_eq!(team.mode, TeamMode::Team);
+        assert_eq!(team.helper_model_id, None);
+        assert!(team.helpers_parallel >= 2, "{team:?}");
+        assert_eq!(team.engine_slots, team.helpers_parallel);
+        if planned.is_some() {
+            assert!(team.reasons.last().unwrap().contains("share Qwen 3.5 2B"), "{:?}", team.reasons);
+        }
+        // With downloads allowed the planned helper model stays.
+        let mut allowed = agents::plan_team(&cls, &pick, &hw, &catalog);
+        fix_helper_model(&mut allowed, &pick, &hw, &catalog, &set, true, true);
+        assert_eq!(allowed.helper_model_id, planned);
+    }
+
+    #[test]
+    fn team_request_reclassifies_as_research() {
+        let cls = picker::classify_rules(&UserRequest { text: "hello".into(), ..Default::default() });
+        let team = as_team_task(cls.clone());
+        assert_eq!(team.task, TaskKind::Research);
+        assert!(team.splittable && team.needs_tools);
+        assert_eq!(
+            team.context_tokens_needed - rules::answer_room(TaskKind::Research),
+            cls.context_tokens_needed - rules::answer_room(cls.task)
+        );
     }
 }
