@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Hardened runtime entitlements for the app and the bundled llama-server (Tauri signs both with this file).
+  Intentionally empty, measured on build b11476:
+  - Metal inference needs no JIT or unsigned-memory exception: shaders compile in Apple's Metal compiler
+    service, and a hardened llama-server offloaded every layer to the GPU without any entitlement.
+  - com.apple.security.cs.disable-library-validation is not needed: release-mac.sh and Tauri sign the
+    sidecar and every dylib in Contents/Frameworks with the same Developer ID, so the Team IDs match.
+    Ad-hoc dylibs would fail under the hardened runtime ("different Team IDs"), which is why local
+    ad-hoc builds turn the hardened runtime off instead of weakening the release build.
+  - The engine only listens on 127.0.0.1 and the app is not sandboxed, so no network entitlement applies.
+  See docs/RELEASING.md.
+-->
+<plist version="1.0">
+<dict/>
+</plist>

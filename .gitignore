@@ -1,6 +1,7 @@
 /target
 **/node_modules
 /app/dist
+# llama-server sidecar, its dylibs and the stamp, staged by scripts/fetch-llama-server.sh
 /app/src-tauri/binaries/*
 !/app/src-tauri/binaries/.gitkeep
 /app/src-tauri/gen
