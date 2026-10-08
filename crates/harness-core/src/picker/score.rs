@@ -4,6 +4,8 @@
 //! quality is the catalog score for the task (0-100, scaled to 0..1). Battery
 //! and heat never pick a larger model than the plugged-in, cool pick: the
 //! unconstrained pick is computed first and caps the size of the constrained one.
+//! Models compete on their default (4-bit) file; plugged in and cool, the winner
+//! moves to its 8-bit file when that fits comfortably and stays fast enough.
 use super::rules::fmt_thousands;
 use super::{Candidate, Classification, ClassifierSource, Pick, PickContext, PickError, ScoreBreakdown};
 use crate::catalog::{ModelEntry, ModelFile, Role};
@@ -27,6 +29,8 @@ pub const HOT_SIZE_SHARE: f64 = 0.75;
 pub const MAX_ALTERNATIVES: usize = 6;
 /// Context a typical chat is set up with (used by `default_model`).
 pub const TYPICAL_CHAT_CONTEXT: u32 = 16_384;
+/// Higher-precision file the picker moves to when there is room and speed to spare.
+pub const HIGH_QUANT: &str = "Q8_0";
 
 /// Context to start the engine with when the model allows it, before capping.
 pub fn default_context(task: TaskKind, needed: u32) -> u32 {
@@ -83,11 +87,14 @@ fn can_see(m: &ModelEntry) -> bool {
 ///
 /// Delegates to `ModelEntry::quality_for` so the catalog owns the task
 /// formulas (Research included); Vision also needs a non-zero vision score.
+/// A non-finite score (an unvalidated catalog) counts as 0: NaN would sort as
+/// equal to everything and could win.
 pub fn task_quality(m: &ModelEntry, task: TaskKind) -> f32 {
     if matches!(task, TaskKind::Vision) && !can_see(m) {
         return 0.0;
     }
-    m.quality_for(task).clamp(0.0, 100.0)
+    let q = m.quality_for(task);
+    if q.is_finite() { q.clamp(0.0, 100.0) } else { 0.0 }
 }
 
 /// Quality for this classification: also 0 when the request has an image and
@@ -150,6 +157,8 @@ struct Scored<'a> {
     measured: bool,
     /// The model cannot hold the whole conversation.
     short_context: bool,
+    /// Busy-machine multiplier already folded into `score.fit` (1.0 = none).
+    busy: f32,
     score: ScoreBreakdown,
     status: Status,
     rejected: Option<String>,
@@ -301,6 +310,9 @@ fn evaluate<'a>(
         let exp = if task == TaskKind::LongDocument { 1.0 } else { 0.5 };
         fit *= (context as f32 / needed as f32).powf(exp);
     }
+    // Other apps holding memory make a squeeze worse; prefer a comfortable model.
+    let busy = memory::busy_factor(hw, &report);
+    fit *= busy;
     let (target_tps, power) = speed_target(task);
     let speed = match tps {
         Some(t) => (t / target_tps).min(1.0).powf(power).max(0.05),
@@ -320,6 +332,7 @@ fn evaluate<'a>(
         tps,
         measured,
         short_context,
+        busy,
         score: ScoreBreakdown {
             quality: quality / 100.0,
             fit,
@@ -336,6 +349,38 @@ fn evaluate<'a>(
         s.score.total = s.nominal_total();
     }
     s
+}
+
+/// Moves the chosen model to its `HIGH_QUANT` file when that is the better
+/// trade: the 8-bit file fits comfortably at the same context with no shortfall
+/// against the machine's current load, and its speed (measured or estimated)
+/// stays at or above the task's target. Not for splittable (team) requests. The
+/// model is chosen on its default file first, so this never changes which model
+/// wins. Callers skip it on battery or heat (more bytes per token costs energy).
+/// Returns true when it switched.
+fn upgrade_quant(best: &mut Scored, cls: &Classification, ctx: &PickContext, hw: &HardwareSnapshot) -> bool {
+    let m = best.entry;
+    let Some(file) = m.file(HIGH_QUANT) else { return false };
+    // A research team runs several helpers on this model at once: they share
+    // its speed, and every helper's memory comes on top.
+    if cls.splittable || best.status != Status::Viable || file.size_bytes <= best.file.size_bytes {
+        return false;
+    }
+    let report = memory::fit_model(hw, m, file, cls.needs_vision, best.context, 1);
+    if report.verdict != FitVerdict::Comfortable || memory::ram_shortfall(hw, &report.need) > 0 {
+        return false;
+    }
+    let (tps, measured) = speed_of(hw, ctx.speeds.or(ctx.feedback.map(|f| &f.data.speeds)), m, file, report.verdict);
+    let (target_tps, power) = speed_target(cls.task);
+    let Some(t) = tps.filter(|t| *t >= target_tps) else { return false };
+    best.file = file;
+    best.weights = memory::weights_bytes(m, file, cls.needs_vision);
+    best.report = report;
+    best.tps = tps;
+    best.measured = measured;
+    best.score.speed = (t / target_tps).min(1.0).powf(power).max(0.05);
+    best.score.total = best.nominal_total() * best.score.conditions;
+    true
 }
 
 fn pick_inner(
@@ -407,8 +452,17 @@ fn pick_inner(
             }
         })
     });
+    let upgraded = !constrained && upgrade_quant(&mut all[0], cls, ctx, hw);
     let best = &all[0];
-    let reasons = reasons(cls, best, &all, hw, constrained, &nominal_id, &nominal_name, switched_hot);
+    let mut reasons = reasons(cls, best, &all, hw, constrained, &nominal_id, &nominal_name, switched_hot);
+    if upgraded {
+        reasons.push(format!(
+            "Uses the 8-bit file ({}, {:.1} GB) instead of the default 4-bit one: it fits comfortably and stays fast enough, \
+             and loses less quality to compression.",
+            best.file.quant,
+            gb(best.file.size_bytes)
+        ));
+    }
     let alternatives = all.iter().skip(1).take(MAX_ALTERNATIVES).map(Scored::candidate).collect();
 
     Ok(Pick {
@@ -505,6 +559,12 @@ fn reasons(
         _ => mem.push('.'),
     }
     out.push(mem);
+    if all.iter().any(|c| c.status == Status::Viable && c.busy < 1.0) {
+        out.push(format!(
+            "Other apps hold a lot of memory right now (about {:.1} GB free), so models that would squeeze it were marked down.",
+            gb(hw.available_memory_bytes)
+        ));
+    }
 
     // Speed.
     match best.tps {
@@ -574,8 +634,9 @@ pub fn pick(cls: &Classification, ctx: &PickContext) -> Result<Pick, PickError> 
 /// should use). Ignores what is installed: this is what we download.
 ///
 /// Scored for a typical chat (16,384 tokens of context) with downloads allowed,
-/// no bonus for installed models, and as if plugged in and cool, so a first
-/// launch on battery does not download a smaller model than the machine deserves.
+/// no bonus for installed models, and as if plugged in, cool and idle, so a first
+/// launch on battery or next to busy apps does not download a smaller model than
+/// the machine deserves.
 pub fn default_model(ctx: &PickContext) -> Result<Pick, PickError> {
     let cls = Classification {
         task: TaskKind::Chat,
@@ -590,6 +651,8 @@ pub fn default_model(ctx: &PickContext) -> Result<Pick, PickError> {
     let mut hw = ctx.hardware.clone();
     hw.power = PowerSource::Ac;
     hw.thermal = ThermalState::Nominal;
+    // What the machine deserves, not what happens to be free at first launch.
+    hw.available_memory_bytes = hw.total_memory_bytes;
     pick_inner(&cls, ctx, &hw, true, false)
 }
 

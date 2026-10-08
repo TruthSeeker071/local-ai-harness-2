@@ -643,3 +643,151 @@ fn reasons_explain_task_model_memory_speed_and_download() {
     assert!(all.contains("one-time download of about 16.8 GB"), "{all}");
     no_em_dash(&p);
 }
+
+// ---------------------------------------------------------------------------
+// Busy machine and quant choice, on the real catalog and simulated profiles.
+
+fn sim(profile: &str) -> HardwareSnapshot {
+    harness_core::hardware::simulate(profile).unwrap()
+}
+
+/// A tight pick on a machine whose other apps hold most of the memory steers to
+/// a comfortable model; with the usual free memory the tight pick stays.
+#[test]
+fn busy_machine_prefers_a_comfortable_model_over_a_squeeze() {
+    let cat = Catalog::embedded();
+    let c = cls(TaskKind::Code);
+    let hw = sim("mac-24gb");
+    let calm = run(&hw, &cat, &c);
+    assert_eq!((calm.model_id.as_str(), calm.fit), ("qwen3.6-27b", FitVerdict::Tight));
+    assert!(!calm.reasons.join(" ").contains("Other apps hold"), "{:?}", calm.reasons);
+
+    let mut busy = hw.clone();
+    busy.available_memory_bytes = 4_000_000_000;
+    let p = run(&busy, &cat, &c);
+    assert_eq!(p.fit, FitVerdict::Comfortable, "{} {:?}", p.model_id, p.reasons);
+    assert!(p.reasons.join(" ").contains("Other apps hold a lot of memory right now (about 4.0 GB free)"), "{:?}", p.reasons);
+    no_em_dash(&p);
+}
+
+/// The penalty is soft: a modest shortfall (macOS reclaims caches) changes nothing.
+#[test]
+fn small_memory_gap_is_ignored() {
+    let cat = Catalog::embedded();
+    let c = cls(TaskKind::Code);
+    let mut hw = sim("mac-24gb");
+    let need = run(&hw, &cat, &c);
+    let m = cat.get(&need.model_id).unwrap();
+    let report = memory::fit_model(&hw, m, m.file(&need.quant).unwrap(), false, need.context_tokens, 1);
+    // Free memory a fifth of RAM short of the need: inside the slack.
+    hw.available_memory_bytes = report.need.total() - hw.total_memory_bytes / 5;
+    assert_eq!(memory::busy_factor(&hw, &report), 1.0);
+    assert_eq!(run(&hw, &cat, &c).model_id, "qwen3.6-27b");
+}
+
+/// Comfortable picks are never marked down, however busy the machine is.
+#[test]
+fn busy_machine_never_shrinks_a_comfortable_pick() {
+    let cat = Catalog::embedded();
+    let mut hw = sim("mac-16gb");
+    hw.available_memory_bytes = 500_000_000;
+    let p = run(&hw, &cat, &cls(TaskKind::Chat));
+    assert_eq!((p.model_id.as_str(), p.fit), ("qwen3.5-9b", FitVerdict::Comfortable));
+    assert_eq!(p.score.fit, 1.0);
+}
+
+/// Unknown available memory (0) is no penalty.
+#[test]
+fn unknown_available_memory_is_no_penalty() {
+    let cat = Catalog::embedded();
+    let mut hw = sim("mac-24gb");
+    hw.available_memory_bytes = 0;
+    assert_eq!(run(&hw, &cat, &cls(TaskKind::Code)).model_id, "qwen3.6-27b");
+}
+
+/// Plenty of memory and speed: the winner moves to its 8-bit file. Where the
+/// 8-bit file would be tight or too slow, the default file stays.
+#[test]
+fn q8_when_it_fits_comfortably_and_stays_fast() {
+    let cat = Catalog::embedded();
+    // 64 GB M4 Max: the MoE chat model at 8 bits is comfortable and fast.
+    let p = run(&sim("mac-64gb"), &cat, &cls(TaskKind::Chat));
+    assert_eq!((p.model_id.as_str(), p.quant.as_str()), ("qwen3.6-35b-a3b", "Q8_0"), "{:?}", p.reasons);
+    assert_eq!(p.fit, FitVerdict::Comfortable);
+    assert!(p.est_tokens_per_sec.unwrap() >= 20.0);
+    let m = cat.get(&p.model_id).unwrap();
+    let r = memory::fit_model(&sim("mac-64gb"), m, m.file("Q8_0").unwrap(), false, p.context_tokens, 1);
+    assert_eq!(r.verdict, FitVerdict::Comfortable);
+    assert!(p.reasons.join(" ").contains("8-bit file (Q8_0"), "{:?}", p.reasons);
+    assert!(p.reasons.join(" ").contains("one-time download of about 36.9 GB"), "{:?}", p.reasons);
+    no_em_dash(&p);
+
+    // 16 GB: 9B at 8 bits would fit but runs about 11 tok/s, under chat's 20.
+    let p = run(&sim("mac-16gb"), &cat, &cls(TaskKind::Chat));
+    assert_eq!((p.model_id.as_str(), p.quant.as_str()), ("qwen3.5-9b", "Q4_K_M"));
+    // 32 GB: the 35B MoE at 8 bits does not fit.
+    let p = run(&sim("mac-32gb"), &cat, &cls(TaskKind::Chat));
+    assert_eq!((p.model_id.as_str(), p.quant.as_str()), ("qwen3.6-35b-a3b", "Q4_K_M"));
+}
+
+/// Battery, heat, a busy machine and research teams keep the default file.
+#[test]
+fn q8_only_when_plugged_in_cool_idle_and_solo() {
+    let cat = Catalog::embedded();
+    let base = sim("mac-64gb");
+    let c = cls(TaskKind::Chat);
+    for (name, hw) in [
+        ("battery", HardwareSnapshot { power: PowerSource::Battery, battery_percent: Some(80), ..base.clone() }),
+        ("fair", HardwareSnapshot { thermal: ThermalState::Fair, ..base.clone() }),
+        ("busy", HardwareSnapshot { available_memory_bytes: 8_000_000_000, ..base.clone() }),
+    ] {
+        let p = run(&hw, &cat, &c);
+        assert_eq!(p.quant, "Q4_K_M", "{name}: {} {:?}", p.model_id, p.reasons);
+    }
+    let mut research = cls(TaskKind::Research);
+    research.context_tokens_needed = 8_400;
+    for profile in ["mac-24gb", "mac-64gb", "pc-rtx2080ti"] {
+        let p = run(&sim(profile), &cat, &research);
+        assert_eq!(p.quant, "Q4_K_M", "{profile}: {}", p.model_id);
+    }
+}
+
+/// The first-launch default ignores what other apps hold right now.
+#[test]
+fn default_model_ignores_a_busy_machine() {
+    let cat = Catalog::embedded();
+    let mut hw = sim("mac-24gb");
+    let installed = HashSet::new();
+    let pick_default = |hw: &HardwareSnapshot| {
+        let ctx = PickContext {
+            hardware: hw,
+            catalog: &cat,
+            installed: &installed,
+            feedback: None,
+            speeds: None,
+            allow_download: true,
+            curated_only: true,
+        };
+        default_model(&ctx).unwrap()
+    };
+    let calm = pick_default(&hw);
+    hw.available_memory_bytes = 1_000_000_000;
+    let busy = pick_default(&hw);
+    assert_eq!((calm.model_id, calm.quant), (busy.model_id, busy.quant));
+}
+
+/// A catalog built in code (or parsed without `Catalog::from_json`) is not
+/// validated: a NaN quality must not win the sort or reach the score.
+#[test]
+fn nan_quality_is_never_picked() {
+    let mut cat = Catalog::embedded();
+    for m in cat.models.iter_mut().filter(|m| m.id == "qwen3.5-2b" || m.id == "gemma-4-e2b") {
+        m.quality.general = f32::NAN;
+    }
+    for profile in ["mac-8gb", "mac-16gb", "mac-64gb", "pc-cpu-16gb"] {
+        let p = run(&sim(profile), &cat, &cls(TaskKind::Chat));
+        assert!(p.score.total.is_finite() && p.score.total > 0.0, "{profile}: {} {:?}", p.model_id, p.score);
+        assert!(!["qwen3.5-2b", "gemma-4-e2b"].contains(&p.model_id.as_str()), "{profile}: {}", p.model_id);
+        assert!(p.alternatives.iter().all(|c| c.score.total.is_finite()), "{profile}: {:?}", p.alternatives);
+    }
+}

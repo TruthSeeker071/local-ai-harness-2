@@ -56,8 +56,11 @@ static CODE_SYNTAX: LazyLock<Regex> = LazyLock::new(|| {
     ))
 });
 
+/// Words that lean toward code. Ones with everyday meanings (a function of the
+/// liver, bugs on plants, compiling a list, a pip in forex, yarn for knitting)
+/// count only in programming phrases.
 static WEAK_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(functions?|bugs?|buggy|compil(?:e|er|es|ed|ing|ation)|regex(?:es)?|regular expressions?|sql|debug(?:ging)?|refactor(?:ing)?|api|endpoints?|programming|syntax|unit tests?|git|github|repo(?:sitory)?|json|html|css|javascript|typescript|python|segfault|null pointer|(?:my|this|the|write|source|some|following)\s+code|fix (?:this|my) (?:error|crash|exception)s?|cannot find module|module not found|command not found|npm|pip3?|yarn|node\.?js|docker|div|flexbox|reactjs|react\.js|react (?:apps?|components?|hooks?|native))\b")
+    re(r"(?i)\b((?:write|writing|define|defining|call|calling|this|my|recursive|helper|lambda|async|arrow) (?:an? |the )?functions?|functions? (?:that|which|returns?|called|named)|(?:fix|fixing|find|finding|found|this|that) (?:a |the )?bugs?|bugs? in (?:my|the|this) (?:code|function|script|program|app)|buggy|compil(?:e|es|ed|ing|ation) (?:errors?|fails?|failed|time|warnings?)|(?:won'?t|will not|doesn'?t|does not|cannot|can'?t|fails? to|failed to) compile|compilers?|regex(?:es)?|regular expressions?|sql|debug(?:ging)?|refactor(?:ing)?|api|endpoints?|programming|syntax|unit tests?|git|github|repo(?:sitory)?|json|html|css|javascript|typescript|python|segfault|null pointer|(?:my|this|the|write|source|some|following)\s+code|fix (?:this|my) (?:error|crash|exception)s?|cannot find module|module not found|command not found|npm|pip3? install|yarn (?:add|install|run|build|dev|start)|node\.?js|docker|div|flexbox|reactjs|react\.js|react (?:apps?|components?|hooks?|native))\b")
 });
 
 static RESEARCH: LazyLock<Regex> = LazyLock::new(|| {

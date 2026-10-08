@@ -243,11 +243,14 @@ pub(super) fn interpret_power_supplies(supplies: &[PowerSupply]) -> (PowerSource
     };
     let mains_online = external.iter().any(|s| s.online == Some(true));
     let mains_offline = !external.is_empty() && external.iter().all(|s| s.online == Some(false));
-    let source = if mains_online || status_is("charging") || status_is("full") || status_is("not charging")
-    {
+    // External supplies that report their state are believed first: a battery
+    // can still say "Full" for a while after the charger is unplugged.
+    let source = if mains_online {
         PowerSource::Ac
-    } else if status_is("discharging") || mains_offline {
+    } else if mains_offline || status_is("discharging") {
         PowerSource::Battery
+    } else if status_is("charging") || status_is("full") || status_is("not charging") {
+        PowerSource::Ac
     } else {
         PowerSource::Unknown
     };
@@ -423,6 +426,28 @@ mod tests {
             interpret_power_supplies(&supplies("power_supply/desktop-mouse")),
             (PowerSource::Ac, None)
         );
+    }
+
+    /// Unplugged at full charge, some firmware keeps reporting the battery as
+    /// "Full" (or "Not charging") for a while. Mains that say they are offline
+    /// win: the machine runs on its battery.
+    #[test]
+    fn mains_offline_beats_a_full_battery_status() {
+        let battery = |status: &str| PowerSupply {
+            kind: "Battery".into(),
+            status: Some(status.into()),
+            capacity: Some(100),
+            ..Default::default()
+        };
+        let mains = |online: bool| PowerSupply { kind: "Mains".into(), online: Some(online), ..Default::default() };
+        for status in ["Full", "Not charging", "Charging"] {
+            assert_eq!(
+                interpret_power_supplies(&[mains(false), battery(status)]),
+                (PowerSource::Battery, Some(100)),
+                "{status}"
+            );
+            assert_eq!(interpret_power_supplies(&[mains(true), battery(status)]), (PowerSource::Ac, Some(100)), "{status}");
+        }
     }
 
     #[test]

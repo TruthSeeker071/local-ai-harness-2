@@ -21,7 +21,7 @@ pub mod orchestrator;
 pub mod permission;
 pub mod tools;
 
-pub use orchestrator::{run_solo_agent, run_team, AgentEvent, SubTask, TeamOutcome, TeamRuntime};
+pub use orchestrator::{run_solo_agent, run_solo_agent_with_context, run_team, AgentEvent, SubTask, TeamOutcome, TeamRuntime};
 pub use permission::{PermissionDecision, PermissionGate, PermissionRequest};
 pub use tools::{Risk, Tool, ToolRegistry, ToolSpec};
 

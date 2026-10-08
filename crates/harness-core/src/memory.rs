@@ -32,6 +32,12 @@ pub const DECODE_EFFICIENCY: f32 = 0.55;
 pub const LLAMA_UBATCH: u32 = 512;
 /// llama.cpp pads per-sequence context and sliding-window cells to this.
 pub const KV_PAD: u32 = 256;
+/// Share of RAM, beyond what the OS reports as available, that a new model may
+/// take before the machine counts as too busy for it (caches and compression
+/// macOS gives back under pressure).
+pub const BUSY_SLACK_SHARE: f64 = 0.25;
+/// Lowest fit multiplier the busy-machine penalty applies.
+pub const BUSY_MIN_FACTOR: f32 = 0.5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Need {
@@ -239,6 +245,43 @@ pub fn max_parallel(
         n += 1;
     }
     n
+}
+
+/// Bytes by which `need` exceeds what this machine can hand over right now: the
+/// memory free at the last scan (`available_memory_bytes`) plus `BUSY_SLACK_SHARE`
+/// of RAM that macOS can usually reclaim from caches and compression. On a
+/// discrete GPU only the part that spills out of VRAM into RAM counts. 0 when it
+/// fits, or when available memory is unknown (0).
+pub fn ram_shortfall(hw: &HardwareSnapshot, need: &Need) -> u64 {
+    if hw.available_memory_bytes == 0 {
+        return 0;
+    }
+    let in_ram = if has_discrete_gpu(hw) { need.total().saturating_sub(hw.ai_budget_bytes) } else { need.total() };
+    let slack = (hw.total_memory_bytes as f64 * BUSY_SLACK_SHARE) as u64;
+    in_ram.saturating_sub(hw.available_memory_bytes.saturating_add(slack))
+}
+
+/// Fit multiplier, `BUSY_MIN_FACTOR..=1`, for a tight or split model on a busy
+/// machine: what can be handed over (available plus slack) over what the model
+/// needs, when the model needs more. Comfortable models are never marked down,
+/// so a busy machine only steers a squeeze toward a comfortable choice. The
+/// snapshot's available memory must count the harness's own engines as free
+/// (see `HardwareSnapshot::available_memory_bytes`).
+pub fn busy_factor(hw: &HardwareSnapshot, report: &FitReport) -> f32 {
+    if !matches!(report.verdict, FitVerdict::Tight | FitVerdict::Split) {
+        return 1.0;
+    }
+    let short = ram_shortfall(hw, &report.need);
+    if short == 0 {
+        return 1.0;
+    }
+    let in_ram = if has_discrete_gpu(hw) {
+        report.need.total().saturating_sub(hw.ai_budget_bytes)
+    } else {
+        report.need.total()
+    };
+    let room = in_ram.saturating_sub(short);
+    ((room as f64 / in_ram.max(1) as f64) as f32).clamp(BUSY_MIN_FACTOR, 1.0)
 }
 
 /// Estimated decode speed, tokens/second: memory bandwidth times efficiency over

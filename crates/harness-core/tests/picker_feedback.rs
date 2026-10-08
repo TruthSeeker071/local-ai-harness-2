@@ -108,6 +108,23 @@ fn speeds_keep_a_running_average() {
     assert_eq!(t.get("m", "Q4_K_M").unwrap().samples, 3);
 }
 
+/// A run that decoded nothing (cancelled at once, or an engine reporting 0
+/// tok/s) measures no speed: it must not drag the average down, or the picker
+/// would think the model got slower.
+#[test]
+fn a_sample_with_no_decoded_tokens_is_ignored() {
+    let mut t = SpeedTable::default();
+    t.record("m", "Q4_K_M", 100.0, 40.0);
+    t.record("m", "Q4_K_M", 100.0, 0.0);
+    let s = t.get("m", "Q4_K_M").unwrap();
+    assert_eq!((s.samples, s.decode_tps), (1, 40.0));
+    t.record("n", "Q4_K_M", 100.0, 0.0);
+    assert!(t.get("n", "Q4_K_M").is_none());
+    // A cached prompt (0 tok/s of prompt work) still counts.
+    t.record("m", "Q4_K_M", 0.0, 20.0);
+    assert_eq!(t.get("m", "Q4_K_M").unwrap().samples, 2);
+}
+
 #[test]
 fn save_and_load_round_trip() {
     let dir = tempfile::tempdir().unwrap();

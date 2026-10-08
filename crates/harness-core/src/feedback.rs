@@ -65,10 +65,11 @@ impl SpeedTable {
         self.models.get(&speed_key(model_id, quant)).copied()
     }
 
-    /// Running average with existing samples.
+    /// Running average with existing samples. A sample that decoded nothing
+    /// (`decode_tps` 0) measures no speed and is ignored.
     pub fn record(&mut self, model_id: &str, quant: &str, prompt_tps: f32, decode_tps: f32) {
         let valid = |v: f32| v.is_finite() && v >= 0.0;
-        if !valid(prompt_tps) || !valid(decode_tps) {
+        if !valid(prompt_tps) || !valid(decode_tps) || decode_tps == 0.0 {
             tracing::warn!("ignoring invalid speed sample for {model_id}/{quant}: {prompt_tps} / {decode_tps}");
             return;
         }

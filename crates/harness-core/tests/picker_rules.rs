@@ -347,6 +347,20 @@ fn everyday_requests_classify_sensibly() {
         (req("make a weekly meal plan for a vegetarian"), TaskKind::Reasoning),
         (req("solve 2x + 5 = 13"), TaskKind::Reasoning),
         (req("calculate the monthly payment on a $300,000 mortgage at 6% over 30 years"), TaskKind::Reasoning),
+        // Words with an everyday meaning are not code on their own.
+        (req("what is the function of the liver"), TaskKind::Chat),
+        (req("how do I get rid of bugs on my tomato plants"), TaskKind::Chat),
+        (req("I think I have a stomach bug, what should I eat"), TaskKind::Chat),
+        (req("compile a list of fun things to do in Chicago"), TaskKind::Chat),
+        (req("how much yarn do I need to knit a scarf"), TaskKind::Chat),
+        (req("what is a pip in forex trading"), TaskKind::Chat),
+        // ... but they are in programming phrases.
+        (req("fix this bug"), TaskKind::Code),
+        (req("write a function that reverses a string"), TaskKind::Code),
+        (req("yarn add react fails with a peer dependency warning"), TaskKind::Code),
+        (req("pip install numpy says permission denied"), TaskKind::Code),
+        (req("how do I set up a docker container for postgres"), TaskKind::Code),
+        (req("I need a regex that matches email addresses"), TaskKind::Code),
     ];
     let failures: Vec<String> = cases
         .iter()
