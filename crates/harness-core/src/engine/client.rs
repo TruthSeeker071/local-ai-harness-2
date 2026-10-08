@@ -2,7 +2,19 @@
 //! schema-forced JSON chat. Schema-forced output uses llama.cpp's grammar
 //! support (`response_format: json_schema`), so even tiny models emit valid JSON.
 
+use std::time::Duration;
+
+use anyhow::{Context, anyhow, bail};
+use base64::Engine as _;
+use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// Longest piece of a server body or model output quoted in an error.
+const SNIPPET_CHARS: usize = 400;
+
+/// `/health` must answer within this.
+const HEALTH_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -39,8 +51,14 @@ impl ChatMessage {
     }
     /// User message with an image (bytes are base64-encoded into a data URI).
     pub fn user_with_image(text: impl Into<String>, mime: &str, bytes: &[u8]) -> Self {
-        let _ = (text.into(), mime, bytes);
-        todo!("ChatMessage::user_with_image")
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        ChatMessage {
+            role: MsgRole::User,
+            content: Content::Parts(vec![
+                json!({"type": "text", "text": text.into()}),
+                json!({"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{data}")}}),
+            ]),
+        }
     }
 }
 
@@ -106,13 +124,31 @@ impl ChatClient {
 
     /// GET /health is 200.
     pub async fn health(&self) -> bool {
-        let _ = &self.http;
-        todo!("ChatClient::health")
+        let url = format!("{}/health", self.base_url);
+        match self.http.get(url).timeout(HEALTH_TIMEOUT).send().await {
+            Ok(resp) => resp.status() == reqwest::StatusCode::OK,
+            Err(_) => false,
+        }
     }
 
     pub async fn chat(&self, messages: &[ChatMessage], opts: &ChatOptions) -> anyhow::Result<ChatResult> {
-        let _ = (messages, opts);
-        todo!("ChatClient::chat")
+        let body = request_body(messages, opts, false)?;
+        let resp = self.post_chat(&body).await?;
+        let text = resp.text().await.context("reading the llama-server response")?;
+        let parsed: RawResponse = serde_json::from_str(&text)
+            .with_context(|| format!("unexpected llama-server response: {}", snippet(&text)))?;
+        let choice = parsed
+            .choices
+            .into_iter()
+            .next()
+            .ok_or_else(|| anyhow!("llama-server response has no choices: {}", snippet(&text)))?;
+        Ok(ChatResult {
+            content: choice.message.content.unwrap_or_default(),
+            reasoning: choice.message.reasoning_content.filter(|r| !r.is_empty()),
+            finish_reason: choice.finish_reason,
+            usage: parsed.usage.map(RawUsage::into_usage).unwrap_or_default(),
+            timings: parsed.timings.map(RawTimings::into_timings),
+        })
     }
 
     /// Streams deltas to `on_delta` and returns the assembled result.
@@ -122,18 +158,414 @@ impl ChatClient {
         opts: &ChatOptions,
         on_delta: &mut (dyn FnMut(Delta) + Send),
     ) -> anyhow::Result<ChatResult> {
-        let _ = (messages, opts, on_delta);
-        todo!("ChatClient::chat_stream")
+        let body = request_body(messages, opts, true)?;
+        let resp = self.post_chat(&body).await?;
+        let mut stream = resp.bytes_stream();
+        let mut parser = SseParser::default();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.context("reading the llama-server stream")?;
+            if parser.push(&chunk, on_delta)? {
+                break;
+            }
+        }
+        parser.finish(on_delta)
     }
 
     /// Schema-forced JSON, parsed. Retries once on a parse failure.
+    ///
+    /// The retry runs at temperature 0. `opts.grammar` is ignored (the schema
+    /// becomes the grammar).
     pub async fn chat_json(
         &self,
         messages: &[ChatMessage],
         schema: &serde_json::Value,
         opts: &ChatOptions,
     ) -> anyhow::Result<serde_json::Value> {
-        let _ = (messages, schema, opts);
-        todo!("ChatClient::chat_json")
+        let mut opts = ChatOptions { json_schema: Some(schema.clone()), grammar: None, ..opts.clone() };
+        let first = self.chat(messages, &opts).await?;
+        match parse_json(&first.content) {
+            Ok(v) => return Ok(v),
+            Err(e) => tracing::warn!("model output was not valid JSON ({e}), retrying at temperature 0"),
+        }
+        opts.temperature = Some(0.0);
+        let second = self.chat(messages, &opts).await?;
+        parse_json(&second.content).map_err(|e| {
+            anyhow!(
+                "model output was not valid JSON after a retry ({e}, finish reason {:?}): {}",
+                second.finish_reason,
+                snippet(&second.content)
+            )
+        })
+    }
+
+    /// POST /v1/chat/completions; non-2xx statuses become errors with a body snippet.
+    async fn post_chat(&self, body: &Value) -> anyhow::Result<reqwest::Response> {
+        let url = format!("{}/v1/chat/completions", self.base_url);
+        let resp = self
+            .http
+            .post(&url)
+            .json(body)
+            .send()
+            .await
+            .with_context(|| format!("sending a chat request to {url}"))?;
+        let status = resp.status();
+        if !status.is_success() {
+            let text = resp.text().await.unwrap_or_default();
+            bail!("llama-server returned {status}: {}", snippet(&text));
+        }
+        Ok(resp)
+    }
+}
+
+/// JSON body for /v1/chat/completions.
+fn request_body(messages: &[ChatMessage], opts: &ChatOptions, stream: bool) -> anyhow::Result<Value> {
+    if opts.json_schema.is_some() && opts.grammar.is_some() {
+        bail!("ChatOptions: json_schema and grammar cannot both be set");
+    }
+    let mut body = Map::new();
+    body.insert("messages".into(), serde_json::to_value(messages)?);
+    body.insert("stream".into(), json!(stream));
+    body.insert("cache_prompt".into(), json!(true));
+    if stream {
+        body.insert("stream_options".into(), json!({"include_usage": true}));
+    }
+    if let Some(n) = opts.max_tokens {
+        body.insert("max_tokens".into(), json!(n));
+    }
+    if let Some(t) = opts.temperature {
+        body.insert("temperature".into(), json!(t));
+    }
+    if !opts.stop.is_empty() {
+        body.insert("stop".into(), json!(opts.stop));
+    }
+    if let Some(schema) = &opts.json_schema {
+        body.insert(
+            "response_format".into(),
+            json!({"type": "json_schema", "json_schema": {"name": "output", "strict": true, "schema": schema}}),
+        );
+    }
+    if let Some(grammar) = &opts.grammar {
+        body.insert("grammar".into(), json!(grammar));
+    }
+    if let Some(thinking) = opts.thinking {
+        body.insert("chat_template_kwargs".into(), json!({"enable_thinking": thinking}));
+    }
+    if let Some(slot) = opts.slot {
+        body.insert("id_slot".into(), json!(slot));
+    }
+    Ok(Value::Object(body))
+}
+
+fn parse_json(text: &str) -> Result<Value, serde_json::Error> {
+    serde_json::from_str(text.trim())
+}
+
+/// First `SNIPPET_CHARS` characters of `text`, for error messages.
+fn snippet(text: &str) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(SNIPPET_CHARS) {
+        Some((cut, _)) => format!("{}...", &text[..cut]),
+        None => text.to_string(),
+    }
+}
+
+#[derive(Deserialize)]
+struct RawResponse {
+    #[serde(default)]
+    choices: Vec<RawChoice>,
+    #[serde(default)]
+    usage: Option<RawUsage>,
+    #[serde(default)]
+    timings: Option<RawTimings>,
+}
+
+#[derive(Deserialize)]
+struct RawChoice {
+    message: RawMessage,
+    #[serde(default)]
+    finish_reason: Option<String>,
+}
+
+/// A full message (`message`) or a streamed piece (`delta`).
+#[derive(Deserialize, Default)]
+struct RawMessage {
+    #[serde(default)]
+    content: Option<String>,
+    #[serde(default)]
+    reasoning_content: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawUsage {
+    #[serde(default)]
+    prompt_tokens: u32,
+    #[serde(default)]
+    completion_tokens: u32,
+}
+
+impl RawUsage {
+    fn into_usage(self) -> Usage {
+        Usage { prompt_tokens: self.prompt_tokens, completion_tokens: self.completion_tokens }
+    }
+}
+
+/// llama.cpp's `timings` extension. Rates can be null (0 tokens in 0 ms).
+#[derive(Deserialize)]
+struct RawTimings {
+    #[serde(default)]
+    prompt_per_second: Option<f64>,
+    #[serde(default)]
+    predicted_per_second: Option<f64>,
+}
+
+impl RawTimings {
+    fn into_timings(self) -> Timings {
+        Timings {
+            prompt_per_second: self.prompt_per_second.unwrap_or(0.0) as f32,
+            predicted_per_second: self.predicted_per_second.unwrap_or(0.0) as f32,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct RawChunk {
+    #[serde(default)]
+    choices: Vec<RawStreamChoice>,
+    #[serde(default)]
+    usage: Option<RawUsage>,
+    #[serde(default)]
+    timings: Option<RawTimings>,
+    #[serde(default)]
+    error: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct RawStreamChoice {
+    #[serde(default)]
+    delta: Option<RawMessage>,
+    #[serde(default)]
+    finish_reason: Option<String>,
+}
+
+/// Incremental parser for llama-server's server-sent events. Bytes are buffered
+/// until a full line arrives, so events and UTF-8 characters split across
+/// network chunks are handled.
+#[derive(Default)]
+struct SseParser {
+    buf: Vec<u8>,
+    result: ChatResult,
+    reasoning: String,
+    done: bool,
+}
+
+impl SseParser {
+    /// Feed raw bytes. Returns true once `data: [DONE]` has been seen.
+    fn push(&mut self, bytes: &[u8], on_delta: &mut (dyn FnMut(Delta) + Send)) -> anyhow::Result<bool> {
+        self.buf.extend_from_slice(bytes);
+        while !self.done {
+            let Some(end) = self.buf.iter().position(|&b| b == b'\n') else {
+                break;
+            };
+            let line: Vec<u8> = self.buf.drain(..=end).collect();
+            self.line(&String::from_utf8_lossy(&line), on_delta)?;
+        }
+        Ok(self.done)
+    }
+
+    /// End of stream: handle a last line without a newline and return the result.
+    fn finish(mut self, on_delta: &mut (dyn FnMut(Delta) + Send)) -> anyhow::Result<ChatResult> {
+        if !self.done && !self.buf.is_empty() {
+            let rest = std::mem::take(&mut self.buf);
+            self.line(&String::from_utf8_lossy(&rest), on_delta)?;
+        }
+        if !self.done && self.result.finish_reason.is_none() {
+            bail!("llama-server stream ended early (no finish reason, no [DONE])");
+        }
+        if !self.reasoning.is_empty() {
+            self.result.reasoning = Some(self.reasoning);
+        }
+        Ok(self.result)
+    }
+
+    fn line(&mut self, line: &str, on_delta: &mut (dyn FnMut(Delta) + Send)) -> anyhow::Result<()> {
+        let line = line.trim();
+        if let Some(err) = line.strip_prefix("error:") {
+            bail!("llama-server stream error: {}", snippet(err));
+        }
+        let Some(data) = line.strip_prefix("data:") else {
+            // Blank separators, comments (":") and other SSE fields.
+            return Ok(());
+        };
+        let data = data.trim();
+        if data == "[DONE]" {
+            self.done = true;
+            return Ok(());
+        }
+        let chunk: RawChunk =
+            serde_json::from_str(data).with_context(|| format!("bad stream event from llama-server: {}", snippet(data)))?;
+        if let Some(err) = chunk.error {
+            bail!("llama-server stream error: {}", snippet(&err.to_string()));
+        }
+        for choice in chunk.choices {
+            if let Some(delta) = choice.delta {
+                if let Some(r) = delta.reasoning_content.filter(|r| !r.is_empty()) {
+                    self.reasoning.push_str(&r);
+                    on_delta(Delta::Reasoning(r));
+                }
+                if let Some(c) = delta.content.filter(|c| !c.is_empty()) {
+                    self.result.content.push_str(&c);
+                    on_delta(Delta::Content(c));
+                }
+            }
+            if choice.finish_reason.is_some() {
+                self.result.finish_reason = choice.finish_reason;
+            }
+        }
+        if let Some(usage) = chunk.usage {
+            self.result.usage = usage.into_usage();
+        }
+        if let Some(timings) = chunk.timings {
+            self.result.timings = Some(timings.into_timings());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn collect(stream: &[u8], split_every: usize) -> (Vec<Delta>, anyhow::Result<ChatResult>) {
+        let mut deltas = Vec::new();
+        let mut on_delta = |d: Delta| deltas.push(d);
+        let mut parser = SseParser::default();
+        let mut result = Ok(());
+        for piece in stream.chunks(split_every) {
+            match parser.push(piece, &mut on_delta) {
+                Ok(true) => break,
+                Ok(false) => {}
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        }
+        let out = result.and_then(|_| parser.finish(&mut on_delta));
+        (deltas, out)
+    }
+
+    const STREAM: &str = concat!(
+        "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null},\"index\":0,\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"hmm \"},\"index\":0,\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Héllo\"},\"index\":0,\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\", wörld 🌍\"},\"index\":0,\"finish_reason\":null}]}\n\n",
+        "data: {\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":\"stop\"}],",
+        "\"timings\":{\"prompt_n\":5,\"prompt_per_second\":70.5,\"predicted_per_second\":50.25}}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":4,\"total_tokens\":9}}\n\n",
+        "data: [DONE]\n\n",
+    );
+
+    #[test]
+    fn sse_parses_across_any_chunk_boundary() {
+        for split in [1, 2, 3, 7, 64, STREAM.len()] {
+            let (deltas, result) = collect(STREAM.as_bytes(), split);
+            let result = result.unwrap_or_else(|e| panic!("split {split}: {e:#}"));
+            assert_eq!(
+                deltas,
+                vec![
+                    Delta::Reasoning("hmm ".into()),
+                    Delta::Content("Héllo".into()),
+                    Delta::Content(", wörld 🌍".into()),
+                ],
+                "split {split}"
+            );
+            assert_eq!(result.content, "Héllo, wörld 🌍");
+            assert_eq!(result.reasoning.as_deref(), Some("hmm "));
+            assert_eq!(result.finish_reason.as_deref(), Some("stop"));
+            assert_eq!(result.usage, Usage { prompt_tokens: 5, completion_tokens: 4 });
+            assert_eq!(result.timings, Some(Timings { prompt_per_second: 70.5, predicted_per_second: 50.25 }));
+        }
+    }
+
+    #[test]
+    fn sse_handles_crlf_and_null_rates() {
+        let stream = "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\r\n\r\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}],\"timings\":{\"prompt_per_second\":null,\"predicted_per_second\":12.0}}\r\n\r\ndata: [DONE]";
+        let (deltas, result) = collect(stream.as_bytes(), 5);
+        let result = result.unwrap();
+        assert_eq!(deltas, vec![Delta::Content("a".into())]);
+        assert_eq!(result.finish_reason.as_deref(), Some("length"));
+        assert_eq!(result.reasoning, None);
+        assert_eq!(result.timings, Some(Timings { prompt_per_second: 0.0, predicted_per_second: 12.0 }));
+    }
+
+    #[test]
+    fn sse_reports_errors_and_truncation() {
+        let (_, result) = collect(b"error: {\"code\":500,\"message\":\"boom\"}\n\n", 4);
+        assert!(result.unwrap_err().to_string().contains("boom"));
+        let (_, result) = collect(b"data: {\"error\":{\"message\":\"context full\"}}\n\n", 100);
+        assert!(result.unwrap_err().to_string().contains("context full"));
+        let (_, result) = collect(b"data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n", 100);
+        assert!(result.unwrap_err().to_string().contains("ended early"));
+    }
+
+    #[test]
+    fn body_from_options() {
+        let schema = json!({"type": "object"});
+        let opts = ChatOptions {
+            max_tokens: Some(64),
+            temperature: Some(0.5),
+            json_schema: Some(schema.clone()),
+            stop: vec!["END".into()],
+            thinking: Some(false),
+            slot: Some(1),
+            ..Default::default()
+        };
+        let body = request_body(&[ChatMessage::user("hi")], &opts, false).unwrap();
+        assert_eq!(body["stream"], json!(false));
+        assert_eq!(body["cache_prompt"], json!(true));
+        assert_eq!(body["max_tokens"], json!(64));
+        assert_eq!(body["temperature"], json!(0.5));
+        assert_eq!(body["stop"], json!(["END"]));
+        assert_eq!(body["response_format"]["type"], json!("json_schema"));
+        assert_eq!(body["response_format"]["json_schema"]["name"], json!("output"));
+        assert_eq!(body["response_format"]["json_schema"]["strict"], json!(true));
+        assert_eq!(body["response_format"]["json_schema"]["schema"], schema);
+        assert_eq!(body["chat_template_kwargs"], json!({"enable_thinking": false}));
+        assert_eq!(body["id_slot"], json!(1));
+        assert_eq!(body["messages"], json!([{"role": "user", "content": "hi"}]));
+        assert!(body.get("grammar").is_none());
+        assert!(body.get("stream_options").is_none());
+
+        let plain = request_body(&[ChatMessage::system("s")], &ChatOptions::default(), true).unwrap();
+        let keys: Vec<&String> = plain.as_object().unwrap().keys().collect();
+        assert_eq!(keys.len(), 4, "only messages, stream, cache_prompt, stream_options: {keys:?}");
+        assert_eq!(plain["stream"], json!(true));
+
+        let both = ChatOptions { json_schema: Some(schema), grammar: Some("root ::= \"a\"".into()), ..Default::default() };
+        assert!(request_body(&[], &both, false).is_err());
+    }
+
+    #[test]
+    fn image_message_is_a_data_uri() {
+        let msg = ChatMessage::user_with_image("what is this?", "image/png", b"\x89PNG");
+        assert_eq!(msg.role, MsgRole::User);
+        let Content::Parts(parts) = &msg.content else { panic!("expected parts") };
+        assert_eq!(parts[0], json!({"type": "text", "text": "what is this?"}));
+        assert_eq!(parts[1], json!({"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw=="}}));
+    }
+
+    #[test]
+    fn snippet_is_bounded_and_char_safe() {
+        let long = "é".repeat(SNIPPET_CHARS + 50);
+        let s = snippet(&long);
+        assert!(s.ends_with("..."));
+        assert_eq!(s.chars().count(), SNIPPET_CHARS + 3);
+        assert_eq!(snippet("  short  "), "short");
+    }
+
+    #[tokio::test]
+    async fn health_is_false_when_nothing_listens() {
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        assert!(!ChatClient::new(&format!("http://127.0.0.1:{port}/")).health().await);
     }
 }
