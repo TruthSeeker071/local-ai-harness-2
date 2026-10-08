@@ -14,6 +14,7 @@ pub mod catalog;
 pub mod engine;
 pub mod feedback;
 pub mod hardware;
+pub mod harness;
 pub mod memory;
 pub mod paths;
 pub mod picker;
