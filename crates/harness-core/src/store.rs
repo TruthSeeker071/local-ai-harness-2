@@ -300,6 +300,11 @@ impl ModelStore {
         let part = part_path(&final_path);
         let url = self.url_for(file);
         let total = file.size_bytes;
+        // The `.part` must be our own plain file: resuming into a link planted
+        // in its place would write model bytes into whatever it points at.
+        if tokio::fs::symlink_metadata(&part).await.is_ok_and(|m| !m.is_file()) {
+            tokio::fs::remove_file(&part).await?;
+        }
 
         let mut restarted = false;
         let (resp, start) = loop {
@@ -379,12 +384,12 @@ impl ModelStore {
             hash_prefix(&part, start, h, cancel).await?;
         }
 
-        let mut out = tokio::fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(&part)
-            .await?;
+        let mut options = tokio::fs::OpenOptions::new();
+        options.create(true).write(true).truncate(false);
+        // Never follow a link that appeared since the check above.
+        #[cfg(unix)]
+        options.custom_flags(libc::O_NOFOLLOW);
+        let mut out = options.open(&part).await?;
         // Drops anything past `start`; a 200 restart truncates to zero.
         out.set_len(start).await?;
         out.seek(SeekFrom::Start(start)).await?;

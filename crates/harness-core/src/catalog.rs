@@ -17,6 +17,20 @@ pub const DEFAULT_CATALOG_URL: &str =
 
 pub const SCHEMA_VERSION: u32 = 1;
 
+/// Largest hosted catalog `refresh` accepts (the real one is about 50 KB).
+pub const MAX_CATALOG_BYTES: usize = 4 * 1024 * 1024;
+/// Largest model file a catalog may list (4 TiB).
+const MAX_FILE_BYTES: u64 = 1 << 42;
+/// KV cost per token above this is not believable (real models: under 1 MB).
+/// With `MAX_CONTEXT` it keeps the memory math far from u64 overflow.
+const MAX_KV_BYTES_PER_TOKEN: u64 = 1 << 30;
+/// Fixed recurrent state per sequence above this is not believable.
+const MAX_STATE_BYTES: u64 = 1 << 40;
+/// Longest context a catalog may claim, tokens.
+const MAX_CONTEXT: u32 = 1 << 24;
+/// Most parameters a catalog may claim, billions.
+const MAX_PARAMS_B: f32 = 100_000.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Capability {
@@ -202,7 +216,10 @@ impl ModelEntry {
 }
 
 impl Catalog {
-    /// Parse and validate (schema version, unique ids, non-empty files, sizes > 0).
+    /// Parse and validate (schema version, unique plain ids, non-empty files,
+    /// believable sizes and KV numbers, Hugging Face repo and file names that
+    /// cannot leave the models folder, sha256 format, an https license link). The hosted
+    /// copy comes from the network, so it is checked like any outside data.
     /// Every problem found is reported in one error.
     pub fn from_json(json: &str) -> anyhow::Result<Catalog> {
         let catalog: Catalog = serde_json::from_str(json)
@@ -236,6 +253,8 @@ impl Catalog {
                 out.push("a model has an empty id".to_string());
             } else if !seen.insert(m.id.as_str()) {
                 out.push(format!("duplicate id {}", m.id));
+            } else if !is_plain_segment(&m.id) {
+                out.push(format!("id {:?} is not a plain name (letters, digits, '.', '_', '-')", m.id));
             }
             if m.files.is_empty() {
                 out.push(format!("{}: no weight files", m.id));
@@ -243,10 +262,46 @@ impl Catalog {
             for f in m.files.iter().chain(m.mmproj.as_ref()) {
                 if f.size_bytes == 0 {
                     out.push(format!("{}: {} has size 0", m.id, f.hf_file));
+                } else if f.size_bytes > MAX_FILE_BYTES {
+                    out.push(format!("{}: {} has an unbelievable size {}", m.id, f.hf_file, f.size_bytes));
+                }
+                let mut repo = f.hf_repo.split('/');
+                if !(repo.clone().count() == 2 && repo.all(is_plain_segment)) {
+                    out.push(format!("{}: hf_repo {:?} is not \"owner/name\"", m.id, f.hf_repo));
+                }
+                if !f.hf_file.split('/').all(is_plain_segment) {
+                    out.push(format!("{}: hf_file {:?} is not a plain relative path", m.id, f.hf_file));
+                }
+                if let Some(sha) = &f.sha256
+                    && !(sha.len() == 64 && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+                {
+                    out.push(format!("{}: {} sha256 is not 64 hex digits", m.id, f.hf_file));
+                }
+                if !(f.bits.is_finite() && f.bits > 0.0 && f.bits <= 64.0) {
+                    out.push(format!("{}: {} bits {} is outside 0-64", m.id, f.hf_file, f.bits));
                 }
             }
             if m.context_max == 0 {
                 out.push(format!("{}: context_max is 0", m.id));
+            } else if m.context_max > MAX_CONTEXT {
+                out.push(format!("{}: context_max {} is over {MAX_CONTEXT}", m.id, m.context_max));
+            }
+            let kv = &m.kv;
+            if kv.bytes_per_token.max(kv.swa_bytes_per_token) > MAX_KV_BYTES_PER_TOKEN
+                || kv.state_bytes_per_seq > MAX_STATE_BYTES
+            {
+                out.push(format!("{}: kv sizes are not believable", m.id));
+            }
+            for (name, v) in [("params_b", Some(m.params_b)), ("active_params_b", m.active_params_b)] {
+                if let Some(v) = v
+                    && !(v.is_finite() && v > 0.0 && v <= MAX_PARAMS_B)
+                {
+                    out.push(format!("{}: {name} {v} is outside 0-{MAX_PARAMS_B}", m.id));
+                }
+            }
+            // Shown as a link before download; `sources` are notes, not links.
+            if !is_https_url(&m.license.url) {
+                out.push(format!("{}: license url {:?} is not an https URL", m.id, m.license.url));
             }
             let q = &m.quality;
             for (name, v) in [
@@ -334,10 +389,23 @@ impl Catalog {
             .get(ETAG)
             .and_then(|v| v.to_str().ok())
             .map(str::to_string);
-        let body = resp
-            .text()
+        let too_big = || anyhow::anyhow!("catalog from {url} is larger than {MAX_CATALOG_BYTES} bytes");
+        if resp.content_length().is_some_and(|n| n > MAX_CATALOG_BYTES as u64) {
+            return Err(too_big());
+        }
+        let mut resp = resp;
+        let mut body = Vec::new();
+        while let Some(chunk) = resp
+            .chunk()
             .await
-            .with_context(|| format!("reading catalog body from {url}"))?;
+            .with_context(|| format!("reading catalog body from {url}"))?
+        {
+            if body.len() + chunk.len() > MAX_CATALOG_BYTES {
+                return Err(too_big());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let body = String::from_utf8(body).with_context(|| format!("catalog from {url} is not UTF-8"))?;
         let catalog = Catalog::from_json(&body).with_context(|| format!("catalog from {url} rejected"))?;
 
         write_atomic(cache_path, body.as_bytes())?;
@@ -370,6 +438,21 @@ impl Catalog {
     pub fn curated(&self) -> impl Iterator<Item = &ModelEntry> {
         self.models.iter().filter(|m| m.curated)
     }
+}
+
+/// A file or folder name: ASCII letters, digits, '.', '_', '-' or '+', not
+/// starting with '.', so it can never be "..", hidden, absolute, or carry a
+/// URL escape like "%2e%2e".
+fn is_plain_segment(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 255
+        && !s.starts_with('.')
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'+'))
+}
+
+/// An absolute https URL with a host (no `javascript:` or `file:` links in the UI).
+fn is_https_url(s: &str) -> bool {
+    url::Url::parse(s).is_ok_and(|u| u.scheme() == "https" && u.host_str().is_some_and(|h| !h.is_empty()))
 }
 
 /// `YYYY-MM-DD` with plausible month and day.

@@ -31,6 +31,16 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 /// Log lines quoted in a start error.
 const LOG_TAIL_LINES: usize = 20;
 
+/// Shell script of the parent-death watchdog (see `spawn_watchdog`). `$1` is
+/// the llama-server pid; its start time is checked again before the kill so a
+/// pid reused after the server already exited is never touched. `ps` comes
+/// from the system folders only.
+const WATCHDOG_SCRIPT: &str = r#"PATH=/bin:/usr/bin
+start=$(ps -o lstart= -p "$1") || exit 0
+read -r _
+[ -n "$start" ] && [ "$(ps -o lstart= -p "$1")" = "$start" ] && kill -9 "$1"
+exit 0"#;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct EngineSpec {
     pub model_path: PathBuf,
@@ -98,11 +108,21 @@ impl EngineSpec {
     }
 }
 
-/// A running llama-server child process. Killed on drop.
+/// A running llama-server child process. Killed on drop, and by its watchdog
+/// if this process dies without dropping it (crash, SIGKILL).
+///
+/// Each launch gets a random API key, passed in the environment so it does
+/// not show in `ps` (only processes of the same user can read another's
+/// environment). Requests without it get 401, so other local users cannot
+/// use the server; clients from `client()` send it. `/health` stays open.
 pub struct LlamaServer {
     pub spec: EngineSpec,
     pub port: u16,
     pub base_url: String,
+    api_key: String,
+    // Declared before `child`: dropped (killed) first, so it never fires on
+    // a normal drop.
+    _watchdog: Option<tokio::process::Child>,
     child: tokio::process::Child,
 }
 
@@ -131,18 +151,21 @@ impl LlamaServer {
             writeln!(log, "\n--- starting {} {}", binary.display(), args.join(" "))?;
         }
         let log_err = log.try_clone()?;
+        let api_key = random_key().context("making an API key for llama-server")?;
 
         let mut child = tokio::process::Command::new(binary)
             .args(&args)
+            .env("LLAMA_API_KEY", &api_key)
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(log_err))
             .kill_on_drop(true)
             .spawn()
             .with_context(|| format!("starting {}", binary.display()))?;
+        let watchdog = child.id().and_then(spawn_watchdog);
 
         let base_url = format!("http://127.0.0.1:{port}");
-        let client = ChatClient::new(&base_url);
+        let client = ChatClient::new(&base_url).with_api_key(&api_key);
         let deadline = Instant::now() + timeout;
         loop {
             if let Some(status) = child.try_wait()? {
@@ -154,7 +177,7 @@ impl LlamaServer {
             }
             if client.health().await {
                 tracing::info!(port, model = %spec.model_path.display(), "llama-server ready");
-                return Ok(LlamaServer { spec, port, base_url, child });
+                return Ok(LlamaServer { spec, port, base_url, api_key, _watchdog: watchdog, child });
             }
             if Instant::now() >= deadline {
                 let _ = child.start_kill();
@@ -170,8 +193,9 @@ impl LlamaServer {
         }
     }
 
+    /// A client that carries this launch's API key.
     pub fn client(&self) -> ChatClient {
-        ChatClient::new(&self.base_url)
+        ChatClient::new(&self.base_url).with_api_key(&self.api_key)
     }
 
     pub fn pid(&self) -> Option<u32> {
@@ -363,6 +387,52 @@ fn is_executable(p: &Path) -> bool {
     }
 }
 
+/// 32 random bytes from the OS, hex-encoded.
+#[cfg(unix)]
+fn random_key() -> std::io::Result<String> {
+    let mut bytes = [0u8; 32];
+    std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    Ok(hex::encode(bytes))
+}
+
+/// 256 bits from std's randomly keyed SipHash (seeded by the OS), hex-encoded.
+#[cfg(not(unix))]
+fn random_key() -> std::io::Result<String> {
+    use std::hash::{BuildHasher, Hasher};
+    let state = std::collections::hash_map::RandomState::new();
+    let words: Vec<u64> = (0u8..4)
+        .map(|i| {
+            let mut h = state.build_hasher();
+            h.write_u8(i);
+            h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos());
+            h.finish()
+        })
+        .collect();
+    Ok(words.iter().map(|w| format!("{w:016x}")).collect())
+}
+
+/// Starts a small `/bin/sh` that kills llama-server (`pid`) when this process
+/// dies, however it dies. llama-server cannot watch its parent itself, so the
+/// shell blocks reading a pipe whose only writer is this process; the kernel
+/// closes it on exit (crash and SIGKILL included), `read` returns and the
+/// shell kills the server. None, with a warning, when the shell cannot start.
+fn spawn_watchdog(pid: u32) -> Option<tokio::process::Child> {
+    let spawned = tokio::process::Command::new("/bin/sh")
+        .args(["-c", WATCHDOG_SCRIPT, "lah-watchdog", &pid.to_string()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn();
+    match spawned {
+        Ok(watchdog) => Some(watchdog),
+        Err(e) => {
+            tracing::warn!(pid, "no watchdog for llama-server, it may outlive a crash: {e}");
+            None
+        }
+    }
+}
+
 /// Ask the OS for a free local port. Another process could take it before
 /// llama-server binds it; that shows up as a fast start failure.
 fn free_port() -> anyhow::Result<u16> {
@@ -467,6 +537,28 @@ mod tests {
         assert_eq!(EngineRole::Main.as_str(), "main");
         assert_eq!(EngineRole::Helper.as_str(), "helper");
         assert_eq!(EngineRole::Router.as_str(), "router");
+    }
+
+    #[test]
+    fn api_keys_are_long_and_fresh() {
+        let a = random_key().unwrap();
+        assert_eq!(a.len(), 64);
+        assert!(a.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_ne!(a, random_key().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn watchdog_kills_the_server_only_once_its_pipe_closes() {
+        let mut server = tokio::process::Command::new("sleep").arg("60").kill_on_drop(true).spawn().unwrap();
+        let mut watchdog = spawn_watchdog(server.id().unwrap()).expect("/bin/sh starts");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        assert!(server.try_wait().unwrap().is_none(), "killed while this process is alive");
+        // What the kernel does to the pipe when this process dies.
+        drop(watchdog.stdin.take());
+        let status = tokio::time::timeout(Duration::from_secs(5), server.wait()).await.expect("killed in time").unwrap();
+        assert!(!status.success());
+        let _ = watchdog.wait().await;
     }
 
     #[test]

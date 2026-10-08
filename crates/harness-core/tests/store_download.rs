@@ -526,3 +526,36 @@ async fn real_hugging_face_download_and_resume() {
     let again = store.download(&e, &file, false, &no_progress, CancellationToken::new()).await.unwrap();
     assert_eq!(std::fs::read(&again.path).unwrap(), full);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_part_file_swapped_for_a_link_is_replaced_not_followed() {
+    let weights = blob(1_500_000, 11);
+    let server = TestServer::start(&[(WEIGHTS, weights.clone())]).await;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = store(&tmp.path().join("models"), &server);
+    let file = model_file(WEIGHTS, &weights, Some(sha256_hex(&weights)));
+    let e = entry("linked-part", file.clone(), None);
+    let final_path = store.path_for(&e, &file);
+    std::fs::create_dir_all(final_path.parent().unwrap()).unwrap();
+
+    // Someone plants `<file>.part` as a link to a file the user cares about.
+    let victim = tmp.path().join("victim.txt");
+    std::fs::write(&victim, "precious settings\n").unwrap();
+    std::os::unix::fs::symlink(&victim, part_of(&final_path)).unwrap();
+
+    let got = store.download(&e, &file, false, &no_progress, CancellationToken::new()).await;
+    let victim_now = std::fs::read(&victim).unwrap();
+    assert!(victim_now == b"precious settings\n", "the link target was written ({} bytes now)", victim_now.len());
+    let got = got.unwrap();
+    assert_eq!(std::fs::read(&got.path).unwrap(), *weights);
+    assert!(!std::fs::symlink_metadata(&got.path).unwrap().file_type().is_symlink());
+}
+
+#[test]
+fn disk_check_math_cannot_overflow() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = ModelStore::new(tmp.path().to_path_buf()).without_external();
+    assert!(matches!(store.check_disk(u64::MAX), Err(StoreError::DiskFull { .. })));
+    assert!(matches!(store.check_disk(u64::MAX - 1), Err(StoreError::DiskFull { .. })));
+}

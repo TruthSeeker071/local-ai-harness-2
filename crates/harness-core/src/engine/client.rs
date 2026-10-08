@@ -106,16 +106,39 @@ pub enum Delta {
     Reasoning(String),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ChatClient {
     base_url: String,
     http: reqwest::Client,
+    /// Bearer key the server was started with (`LLAMA_API_KEY`), if any.
+    api_key: Option<std::sync::Arc<str>>,
+}
+
+impl std::fmt::Debug for ChatClient {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ChatClient")
+            .field("base_url", &self.base_url)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<hidden>"))
+            .finish()
+    }
 }
 
 impl ChatClient {
     /// `base_url` like "http://127.0.0.1:18080" (no trailing /v1).
+    ///
+    /// Never uses a proxy from the environment (`HTTP_PROXY`, `ALL_PROXY`):
+    /// prompts, file contents and the key are for the local server only.
     pub fn new(base_url: &str) -> ChatClient {
-        ChatClient { base_url: base_url.trim_end_matches('/').to_string(), http: reqwest::Client::new() }
+        // Same failure mode as `reqwest::Client::new()`, which panics there too.
+        let http = reqwest::Client::builder().no_proxy().build().expect("building the HTTP client");
+        ChatClient { base_url: base_url.trim_end_matches('/').to_string(), http, api_key: None }
+    }
+
+    /// Send `key` as `Authorization: Bearer` on every request (llama-server
+    /// started with `LLAMA_API_KEY` refuses requests without it).
+    pub fn with_api_key(mut self, key: &str) -> ChatClient {
+        self.api_key = Some(key.into());
+        self
     }
 
     pub fn base_url(&self) -> &str {
@@ -125,7 +148,7 @@ impl ChatClient {
     /// GET /health is 200.
     pub async fn health(&self) -> bool {
         let url = format!("{}/health", self.base_url);
-        match self.http.get(url).timeout(HEALTH_TIMEOUT).send().await {
+        match self.authed(self.http.get(url)).timeout(HEALTH_TIMEOUT).send().await {
             Ok(resp) => resp.status() == reqwest::StatusCode::OK,
             Err(_) => false,
         }
@@ -198,12 +221,19 @@ impl ChatClient {
         })
     }
 
+    /// `req` with the bearer key when there is one.
+    fn authed(&self, req: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        match &self.api_key {
+            Some(key) => req.bearer_auth(key),
+            None => req,
+        }
+    }
+
     /// POST /v1/chat/completions; non-2xx statuses become errors with a body snippet.
     async fn post_chat(&self, body: &Value) -> anyhow::Result<reqwest::Response> {
         let url = format!("{}/v1/chat/completions", self.base_url);
         let resp = self
-            .http
-            .post(&url)
+            .authed(self.http.post(&url))
             .json(body)
             .send()
             .await
