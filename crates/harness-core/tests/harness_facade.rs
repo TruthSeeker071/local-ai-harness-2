@@ -91,8 +91,7 @@ async fn image_with_no_installed_projector_asks_to_download() {
     let err = h
         .respond(req, Arc::new(DenyAll), rec.sink(), CancellationToken::new())
         .await
-        .err()
-        .expect("nothing installed can read images");
+        .expect_err("nothing installed can read images");
     let need = err.downcast_ref::<NeedsDownload>().expect("a NeedsDownload error");
     assert_ne!(need.model_id, DEV_MODEL_ID);
     assert!(need.bytes > 0);

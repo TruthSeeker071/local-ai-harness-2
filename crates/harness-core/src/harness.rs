@@ -157,6 +157,9 @@ pub struct Reply {
     pub decode_tps: Option<f32>,
     pub completion_tokens: u32,
     pub secs: f32,
+    /// Most helper agents seen running at the same moment (0 without a team).
+    #[serde(default)]
+    pub max_concurrency: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -575,7 +578,12 @@ impl Harness {
         allow_download: bool,
         force: Force,
     ) -> anyhow::Result<Decision> {
-        let mut cls = picker::classify(req, self.router.as_deref(), self.cfg.router_threshold).await;
+        // The loaded-model router has nothing to ask until a model is loaded.
+        let router = match self.cfg.router {
+            RouterChoice::LoadedModel if self.engines.client(EngineRole::Main).await.is_none() => None,
+            _ => self.router.as_deref(),
+        };
+        let mut cls = picker::classify(req, router, self.cfg.router_threshold).await;
         if force.team && !force.solo {
             cls = as_team_task(cls);
         }
@@ -723,18 +731,19 @@ impl Harness {
 
         let gate: Arc<dyn PermissionGate> =
             Arc::new(EventGate { inner: gate, events: events.clone(), ids: self.permission_ids.clone() });
-        let (text, completion_tokens, timings) = if team.mode == TeamMode::Team || cls.task == TaskKind::Research {
-            let task = agent_task(&req);
-            let answer = self
-                .run_agents(team.mode == TeamMode::Team, &task, team, main, helper, gate.as_ref(), events, cancel, pick.thinking)
-                .await?;
-            // Agent runs report no usage: estimate the answer's tokens.
-            let tokens = rules::estimate_tokens(&answer);
-            (answer, tokens, None)
-        } else {
-            let result = self.solo_chat(&req, pick, &main, events, cancel).await?;
-            (result.content, result.usage.completion_tokens, result.timings)
-        };
+        let (text, completion_tokens, timings, max_concurrency) =
+            if team.mode == TeamMode::Team || cls.task == TaskKind::Research {
+                let task = agent_task(&req);
+                let (answer, concurrency) = self
+                    .run_agents(team.mode == TeamMode::Team, &task, team, main, helper, gate.as_ref(), events, cancel, pick.thinking)
+                    .await?;
+                // Agent runs report no usage: estimate the answer's tokens.
+                let tokens = rules::estimate_tokens(&answer);
+                (answer, tokens, None, concurrency)
+            } else {
+                let result = self.solo_chat(&req, pick, &main, events, cancel).await?;
+                (result.content, result.usage.completion_tokens, result.timings, 0)
+            };
 
         let (prompt_tps, decode_tps) = match timings {
             Some(t) => (Some(t.prompt_per_second), Some(t.predicted_per_second)),
@@ -761,6 +770,7 @@ impl Harness {
             decode_tps,
             completion_tokens,
             secs: started.elapsed().as_secs_f32(),
+            max_concurrency,
         };
         events(HarnessEvent::Done { reply: reply.clone() });
         Ok(reply)
@@ -799,6 +809,7 @@ impl Harness {
     /// A solo agent with tools, or a full team. Agent events are forwarded:
     /// `AnswerDelta` as `Delta`, everything else as `Agent`. When the answer was
     /// not streamed, it is sent as one `Delta` just before the agent's `Done`.
+    /// Returns the answer and the most helpers that ran at once (0 when solo).
     #[allow(clippy::too_many_arguments)]
     async fn run_agents(
         &self,
@@ -811,7 +822,7 @@ impl Harness {
         events: &EventSink,
         cancel: &CancellationToken,
         thinking: bool,
-    ) -> anyhow::Result<String> {
+    ) -> anyhow::Result<(String, u32)> {
         let (tx, mut rx) = mpsc::unbounded_channel();
         let rt = TeamRuntime {
             lead,
@@ -840,9 +851,9 @@ impl Harness {
         let result = {
             let run = async {
                 if team_mode {
-                    run_team(task, plan, &rt).await.map(|outcome| outcome.answer)
+                    run_team(task, plan, &rt).await.map(|outcome| (outcome.answer, outcome.max_concurrency))
                 } else {
-                    run_solo_agent(task, &rt).await
+                    run_solo_agent(task, &rt).await.map(|answer| (answer, 0))
                 }
             };
             tokio::pin!(run);
@@ -1170,6 +1181,10 @@ fn keep_loaded(cls: &Classification, ctx: &PickContext, best: &Pick, loaded_id: 
     if !ctx.installed.contains(loaded_id) {
         return None;
     }
+    // Set aside by the full pick (battery or heat limits, for example): not a choice.
+    if best.alternatives.iter().any(|c| c.model_id == loaded_id && c.rejected.is_some()) {
+        return None;
+    }
     let only = Catalog {
         schema_version: ctx.catalog.schema_version,
         updated: ctx.catalog.updated.clone(),
@@ -1428,6 +1443,28 @@ mod tests {
         // Keeping the best model itself never happens through this path, and an
         // uninstalled model is never kept.
         assert!(keep_loaded(&cls, &ctx, &best, "qwen3.5-4b").is_none());
+    }
+
+    #[test]
+    fn loaded_model_set_aside_by_heat_is_not_kept() {
+        let mut hw = hardware::simulate("mac-16gb").unwrap();
+        hw.power = hardware::PowerSource::Battery;
+        hw.thermal = hardware::ThermalState::Serious;
+        let catalog = Catalog::embedded();
+        let set = installed(&["qwen3.5-4b", "qwen3.5-9b"]);
+        let ctx = PickContext {
+            hardware: &hw,
+            catalog: &catalog,
+            installed: &set,
+            feedback: None,
+            speeds: None,
+            allow_download: false,
+            curated_only: true,
+        };
+        let cls = picker::classify_rules(&UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() });
+        let best = picker::pick(&cls, &ctx).unwrap();
+        assert_ne!(best.model_id, "qwen3.5-9b", "hot and on battery: the 9B is set aside");
+        assert!(keep_loaded(&cls, &ctx, &best, "qwen3.5-9b").is_none());
     }
 
     #[test]
