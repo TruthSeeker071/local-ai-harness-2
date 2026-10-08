@@ -47,7 +47,13 @@ pub fn default_context(task: TaskKind, needed: u32) -> u32 {
 fn speed_target(task: TaskKind) -> (f32, f32) {
     match task {
         TaskKind::Chat => (20.0, 0.5),
-        TaskKind::Code => (15.0, 0.25),
+        // Code is read as it streams, so reading speed (~8 tok/s) is enough. A
+        // 15 tok/s target let a weaker MoE beat the plan's 24 GB coding pick
+        // (qwen3.6-27b, ~9 tok/s on an M4 Pro) by 11 points of coding score.
+        // Below reading speed every line is a wait, so the cost is as steep as
+        // chat's; a milder 0.25 kept a 6.5 tok/s dense model on 24 GB that a
+        // faster MoE displaced on 32 GB at the same chip speed (rule 7).
+        TaskKind::Code => (8.0, 0.5),
         TaskKind::Vision => (12.0, 0.4),
         TaskKind::LongDocument => (12.0, 0.4),
         TaskKind::Reasoning => (15.0, 0.35),
@@ -75,34 +81,13 @@ fn can_see(m: &ModelEntry) -> bool {
 /// The picker's quality for a task, 0-100; 0 means the model cannot do it.
 /// Router-only models score 0 everywhere; Vision needs a projector.
 ///
-/// Mirrors the contract of `ModelEntry::quality_for` (Part B, built in
-/// parallel) so the picker can be tested on its own.
+/// Delegates to `ModelEntry::quality_for` so the catalog owns the task
+/// formulas (Research included); Vision also needs a non-zero vision score.
 pub fn task_quality(m: &ModelEntry, task: TaskKind) -> f32 {
-    if router_only(m) {
+    if matches!(task, TaskKind::Vision) && !can_see(m) {
         return 0.0;
     }
-    let q = &m.quality;
-    match task {
-        TaskKind::Chat => q.general,
-        TaskKind::Code => q.coding,
-        TaskKind::Vision => {
-            if can_see(m) {
-                q.vision
-            } else {
-                0.0
-            }
-        }
-        TaskKind::LongDocument => q.long_context,
-        TaskKind::Reasoning => q.reasoning,
-        TaskKind::Research => {
-            if q.general > 0.0 && q.tool_use > 0.0 {
-                0.6 * q.general + 0.4 * q.tool_use
-            } else {
-                0.0
-            }
-        }
-    }
-    .clamp(0.0, 100.0)
+    m.quality_for(task).clamp(0.0, 100.0)
 }
 
 /// Quality for this classification: also 0 when the request has an image and

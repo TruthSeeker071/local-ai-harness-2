@@ -61,8 +61,11 @@ impl EngineSpec {
     /// 127.0.0.1 on `port`, no web UI.
     ///
     /// `--reasoning-format deepseek` makes the server return thinking text in
-    /// `reasoning_content` instead of mixing it into `content`. A slot count of 0
-    /// is treated as 1.
+    /// `reasoning_content` instead of mixing it into `content`. `--cache-ram 0`
+    /// turns off llama-server's host-RAM prompt cache (8 GiB by default), which
+    /// the memory math does not count and which shares unified memory on a Mac.
+    /// `extra_args` come last, so a caller can set a cache size. A slot count of
+    /// 0 is treated as 1.
     pub fn args(&self, port: u16) -> Vec<String> {
         let slots = self.slots.max(1);
         let total_ctx = u64::from(self.ctx_per_slot) * u64::from(slots);
@@ -81,6 +84,8 @@ impl EngineSpec {
             "-ngl".to_string(),
             gpu_layers.to_string(),
             "--no-webui".to_string(),
+            "--cache-ram".to_string(),
+            "0".to_string(),
         ];
         if let Some(mmproj) = &self.mmproj_path {
             args.push("--mmproj".to_string());
@@ -416,6 +421,7 @@ mod tests {
         assert_eq!(value(&args, "-ngl"), Some("999"), "-1 means all layers");
         assert_eq!(value(&args, "--reasoning-format"), Some("deepseek"));
         assert!(args.contains(&"--no-webui".to_string()));
+        assert_eq!(value(&args, "--cache-ram"), Some("0"));
         assert!(!args.contains(&"--mmproj".to_string()));
     }
 
