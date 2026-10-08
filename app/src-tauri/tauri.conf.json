@@ -28,8 +28,24 @@
     "active": true,
     "targets": ["app", "dmg"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "externalBin": ["binaries/llama-server"],
     "macOS": {
-      "minimumSystemVersion": "13.0"
+      "minimumSystemVersion": "13.3",
+      "frameworks": [
+        "binaries/lib/libggml-base.0.dylib",
+        "binaries/lib/libggml-blas.0.dylib",
+        "binaries/lib/libggml-cpu.0.dylib",
+        "binaries/lib/libggml-metal.0.dylib",
+        "binaries/lib/libggml-rpc.0.dylib",
+        "binaries/lib/libggml.0.dylib",
+        "binaries/lib/libllama-common.0.dylib",
+        "binaries/lib/libllama-server-impl.dylib",
+        "binaries/lib/libllama.0.dylib",
+        "binaries/lib/libmtmd.0.dylib"
+      ],
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.plist",
+      "signingIdentity": null
     }
   }
 }
