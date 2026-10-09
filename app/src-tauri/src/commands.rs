@@ -18,6 +18,7 @@ use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{AppHandle, Manager, State};
 use tokio_util::sync::CancellationToken;
 
@@ -58,7 +59,7 @@ pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> Cm
 pub async fn start_setup(app: AppHandle, state: State<'_, AppState>, stream_id: String) -> CmdResult<()> {
     let h = state.harness().await?;
     let cancel = state.open_stream(&stream_id, StreamKind::Download)?;
-    let sink = stream_sink(&app, &stream_id);
+    let sink = setup_snapshots(&app, stream_sink(&app, &stream_id));
     tauri::async_runtime::spawn(async move {
         let result = h.setup_default(sink, cancel.clone()).await;
         app.state::<AppState>().close_stream(&stream_id);
@@ -68,6 +69,38 @@ pub async fn start_setup(app: AppHandle, state: State<'_, AppState>, stream_id: 
         }
     });
     Ok(())
+}
+
+/// Testing aid: with `LAH_E2E_SNAPSHOT` set, `sink` also saves the window as
+/// `<stem>-setup-<percent>.png` when the download first reaches each of
+/// `snapshot::SETUP_SNAPSHOT_PERCENTS`. Without it, `sink` is returned as is.
+fn setup_snapshots(app: &AppHandle, sink: EventSink) -> EventSink {
+    let Some(base) = snapshot::snapshot_path() else { return sink };
+    let app = app.clone();
+    let next = AtomicUsize::new(0);
+    Arc::new(move |event: HarnessEvent| {
+        let percent = match &event {
+            HarnessEvent::Download { progress } => {
+                progress.downloaded_bytes.saturating_mul(100).checked_div(progress.total_bytes)
+            }
+            _ => None,
+        };
+        sink(event);
+        let Some(percent) = percent else { return };
+        let i = next.load(Ordering::Relaxed);
+        let Some(&target) = snapshot::SETUP_SNAPSHOT_PERCENTS.get(i) else { return };
+        if percent < target || next.compare_exchange(i, i + 1, Ordering::Relaxed, Ordering::Relaxed).is_err() {
+            return;
+        }
+        let (app, path) = (app.clone(), snapshot::sibling_path(&base, &format!("setup-{target}")));
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SNAPSHOT_SETTLE).await;
+            match snapshot::snapshot_main_window(&app, &path).await {
+                Ok(()) => tracing::info!(path = %path.display(), "setup snapshot saved"),
+                Err(e) => tracing::warn!("setup snapshot: {e:#}"),
+            }
+        });
+    })
 }
 
 /// Answer one message in the background. The harness ends the stream with
@@ -305,10 +338,9 @@ pub fn get_e2e_config() -> E2eConfig {
 /// Async, so the snapshot's main-thread work never waits on this command.
 #[tauri::command]
 pub async fn write_e2e_result(app: AppHandle, state: State<'_, AppState>, result: Value) -> CmdResult<()> {
-    if let Some(path) = std::env::var_os(snapshot::SNAPSHOT_ENV).filter(|p| !p.is_empty()) {
+    if let Some(path) = snapshot::snapshot_path() {
         // Let the UI paint the finished answer first.
         tokio::time::sleep(SNAPSHOT_SETTLE).await;
-        let path = PathBuf::from(path);
         match snapshot::snapshot_main_window(&app, &path).await {
             Ok(()) => tracing::info!(path = %path.display(), "window snapshot saved"),
             Err(e) => tracing::warn!("window snapshot: {e:#}"),
@@ -317,8 +349,9 @@ pub async fn write_e2e_result(app: AppHandle, state: State<'_, AppState>, result
     files::write_json(&state.data_dir.join("e2e-result.json"), &result).map_err(plain)
 }
 
-/// Wait before the E2E window snapshot, so the last frame is on screen.
-const SNAPSHOT_SETTLE: std::time::Duration = std::time::Duration::from_millis(800);
+/// Wait before the E2E window snapshot, so the last frame is on screen. Longer
+/// than a second: a hidden window renders on throttled timers, not frames.
+const SNAPSHOT_SETTLE: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// Quit; the exit handler shuts the harness down so no engine is left running.
 #[tauri::command]

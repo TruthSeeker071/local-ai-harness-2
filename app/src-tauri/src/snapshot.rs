@@ -3,11 +3,26 @@
 //! showed without the Screen Recording permission `screencapture` needs.
 //! Used only when `LAH_E2E_SNAPSHOT` names an output file.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tauri::AppHandle;
 
 /// Environment variable naming the PNG file `write_e2e_result` also writes.
 pub const SNAPSHOT_ENV: &str = "LAH_E2E_SNAPSHOT";
+
+/// Download percentages at which `start_setup` also saves the window, as
+/// `<stem>-setup-<percent>.png` next to the `LAH_E2E_SNAPSHOT` file.
+pub const SETUP_SNAPSHOT_PERCENTS: [u64; 2] = [10, 60];
+
+/// The `LAH_E2E_SNAPSHOT` file, when set.
+pub fn snapshot_path() -> Option<PathBuf> {
+    std::env::var_os(SNAPSHOT_ENV).filter(|p| !p.is_empty()).map(PathBuf::from)
+}
+
+/// `<dir>/<stem>-<suffix>.png`, a snapshot file next to `base`.
+pub fn sibling_path(base: &Path, suffix: &str) -> PathBuf {
+    let stem = base.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "snapshot".to_string());
+    base.with_file_name(format!("{stem}-{suffix}.png"))
+}
 
 /// Snapshot the main window's web content into `path` (PNG).
 #[cfg(target_os = "macos")]
@@ -70,4 +85,15 @@ fn png_bytes(image: &objc2_app_kit::NSImage) -> Result<Vec<u8>, String> {
 #[cfg(not(target_os = "macos"))]
 pub async fn snapshot_main_window(_app: &AppHandle, _path: &Path) -> anyhow::Result<()> {
     anyhow::bail!("window snapshots are only implemented on macOS")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sibling_path_keeps_the_folder_and_stem() {
+        let base = Path::new("/tmp/shots/app-e2e-answer.png");
+        assert_eq!(sibling_path(base, "setup-10"), PathBuf::from("/tmp/shots/app-e2e-answer-setup-10.png"));
+    }
 }

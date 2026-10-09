@@ -17,7 +17,8 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+use regex::Regex;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tokio::sync::{oneshot, Semaphore};
@@ -131,6 +132,11 @@ pub struct Cancelled;
 /// slot's, see `TeamPlan`): output budgets shrink to what the prompt leaves,
 /// tool results and history are trimmed to fit, and helper reports are cut so
 /// that all of them fit the merge prompt with room for the answer.
+///
+/// The lead plans with a listing of the shared folder's top (when helpers can
+/// list it). When the task asks to save something to a file, the lead gets one
+/// `write_file` step after the merge (asked through `rt.gate`), and its one
+/// sentence about the outcome is streamed after the answer.
 pub async fn run_team(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>) -> anyhow::Result<TeamOutcome> {
     let started = Instant::now();
     let (lead_ctx, helper_ctx) = team_contexts(plan);
@@ -145,7 +151,12 @@ pub async fn run_team(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>) -> anyh
         return Err(Cancelled.into());
     }
     emit(&rt.events, AgentEvent::Merging);
-    let answer = merge(task, &subtasks, &results, rt, lead_ctx).await?;
+    let mut answer = merge(task, &subtasks, &results, rt, lead_ctx).await?;
+    if let Some(note) = save_if_asked(task, &answer, rt, lead_ctx).await? {
+        let addition = format!("\n\n{note}");
+        emit(&rt.events, AgentEvent::AnswerDelta { text: addition.clone() });
+        answer.push_str(&addition);
+    }
     emit(&rt.events, AgentEvent::Done { answer: answer.clone() });
 
     Ok(TeamOutcome {
@@ -200,7 +211,7 @@ pub async fn run_solo_agent_with_context(task: &str, context_tokens: u32, rt: &T
 async fn plan_subtasks(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>, ctx: u32) -> anyhow::Result<Vec<SubTask>> {
     let max = plan.max_subtasks.clamp(1, MAX_SUBTASKS);
     let schema = plan_schema(max);
-    let messages = [ChatMessage::system(plan_prompt(max, &rt.tools.specs())), ChatMessage::user(task)];
+    let messages = [ChatMessage::system(plan_prompt(max, &rt.tools.specs())), ChatMessage::user(plan_input(task, rt).await)];
     let opts = |thinking: bool| ChatOptions {
         max_tokens: Some(output_tokens(&messages, ctx, if thinking { THINKING_MAX_TOKENS } else { STEP_MAX_TOKENS })),
         temperature: temperature(thinking, PLAN_TEMPERATURE),
@@ -220,6 +231,23 @@ async fn plan_subtasks(task: &str, plan: &TeamPlan, rt: &TeamRuntime<'_>, ctx: u
         Err(e) => return Err(e.context("the lead could not plan the task")),
     };
     Ok(parse_plan(&value, task, max))
+}
+
+/// Longest shared-folder listing shown to the lead while planning (about 1,000 tokens).
+const PLAN_LISTING_CHARS: usize = 3_000;
+
+/// The task, plus the top of the shared folder when helpers can list it, so
+/// the lead can name the real files in each part (it cannot call tools while
+/// planning). Unchanged when no folder is shared or the listing is too long.
+async fn plan_input(task: &str, rt: &TeamRuntime<'_>) -> String {
+    if rt.tools.get("list_dir").is_none() {
+        return task.to_string();
+    }
+    let out = rt.tools.call_checked("lead", "list_dir", json!({"path": "."}), rt.gate).await;
+    if !out.ok || out.text.len() > PLAN_LISTING_CHARS {
+        return task.to_string();
+    }
+    format!("{task}\n\nThe shared folder the helpers can read (\".\") holds:\n{}", out.text)
 }
 
 /// `{"subtasks": [{"title", "instructions"}]}` with 1 to `max` items.
@@ -525,6 +553,57 @@ async fn merge(
     Ok(result.content.trim().to_string())
 }
 
+/// A save verb in the task (checked together with `FILE_WORD`).
+static SAVE_VERB: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(save|write|store|export|create)\b").expect("valid regex"));
+/// "file", "folder" or a file name with an extension, such as summary.txt.
+static FILE_WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(files?|folder|document)\b|\w\.[a-z][a-z0-9]{0,4}\b").expect("valid regex"));
+
+/// Reply that means the task asked for no file.
+const NOTHING_TO_SAVE: &str = "nothing to save";
+
+/// After the merge, which streams text and calls no tools: when the task asks
+/// for something to be saved to a file and `write_file` is available, the lead
+/// gets one write step. The write is a risky call, so the gate asks first.
+/// Returns a one-sentence note for the user, or `None` when nothing was to be
+/// saved. A failed step becomes a note; only cancellation is an error.
+async fn save_if_asked(task: &str, answer: &str, rt: &TeamRuntime<'_>, ctx: u32) -> anyhow::Result<Option<String>> {
+    let Some(write) = rt.tools.get("write_file") else { return Ok(None) };
+    if !SAVE_VERB.is_match(task) || !FILE_WORD.is_match(task) {
+        return Ok(None);
+    }
+    let mut tools = ToolRegistry::new();
+    tools.register(write);
+    let agent = AgentCtx {
+        name: "lead".to_string(),
+        client: &rt.lead,
+        tools: &tools,
+        gate: rt.gate,
+        events: &rt.events,
+        cancel: &rt.cancel,
+        max_steps: 1,
+        thinking: false,
+        ctx_tokens: ctx,
+    };
+    let system = format!(
+        "You are the lead of a small team of AI agents. The final answer below has already been shown to the user. \
+         Your only job now is the user's request to save something to a file.\n\n{}\n\n\
+         If the user's task asks to save, write or create a file, call write_file once with the file name and the content \
+         the user asked for (usually the final answer). Then answer with one short sentence that tells the user what was saved \
+         where, or that it was not saved and why. If the task does not ask for a file, answer with exactly: {NOTHING_TO_SAVE}\n\n\
+         {SAFETY_RULES}",
+        step_instructions(&tools.specs(), 1)
+    );
+    let user = format!("The user's task:\n{task}\n\nThe final answer already given:\n{answer}");
+    match agent_loop(&agent, system, user).await {
+        Ok(reply) if reply.trim().trim_end_matches('.').eq_ignore_ascii_case(NOTHING_TO_SAVE) => Ok(None),
+        Ok(reply) => Ok(Some(reply)),
+        Err(e) if e.is::<Cancelled>() => Err(e),
+        Err(e) => Ok(Some(format!("The answer was not saved to a file ({e:#})."))),
+    }
+}
+
 fn merge_max_tokens(thinking: bool) -> u32 {
     if thinking { THINKING_MAX_TOKENS } else { MERGE_MAX_TOKENS }
 }
@@ -539,7 +618,8 @@ fn merge_messages(
         "You are the lead of a small team of AI agents. Helpers worked on parts of the user's task, and their reports follow. \
          Write the final answer to the user's task by combining the reports. Use the facts in the reports and do not invent facts. \
          If a part failed or a report is missing, say clearly which part is missing. Write for the user; do not describe the team \
-         or this process.\n\n{SAFETY_RULES}"
+         or this process. If the task asks to save or write a file, write only its content here: saving is a separate step after \
+         your answer, so do not say whether a file was or can be written.\n\n{SAFETY_RULES}"
     );
     [ChatMessage::system(system), ChatMessage::user(merge_input(task, subtasks, results))]
 }

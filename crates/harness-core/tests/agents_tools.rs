@@ -130,6 +130,18 @@ async fn path_traversal_is_refused() {
 }
 
 #[tokio::test]
+async fn a_leading_slash_means_the_shared_folder_top() {
+    let s = setup();
+    let out = call(&s.reg, "list_dir", json!({"path": "/"})).await;
+    assert!(out.ok && out.text.contains("notes.txt") && out.text.starts_with(".:"), "{}", out.text);
+    let out = call(&s.reg, "read_file", json!({"path": "/notes.txt"})).await;
+    assert!(out.ok && out.text.contains("hello notes"), "{}", out.text);
+    // Still confined: a path that only exists outside stays refused.
+    let out = call(&s.reg, "read_file", json!({"path": "/../secret/passwords.txt"})).await;
+    assert!(!out.ok && !out.text.contains("hunter2"), "{}", out.text);
+}
+
+#[tokio::test]
 async fn list_dir_lists_entries() {
     let s = setup();
     let out = call(&s.reg, "list_dir", json!({"path": "."})).await;

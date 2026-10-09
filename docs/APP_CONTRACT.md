@@ -133,12 +133,18 @@ Both sides implement it.
 - `LAH_DEFAULT_MODEL=<catalog id>`: replaces the picker's first-launch default in `Status` and `setup_default`, so a smoke test can use a small model already on disk instead of downloading the machine's real default. Not a user setting.
 - `LAH_LLAMA_SERVER`: llama-server binary to use instead of the bundled sidecar.
 - `RUST_LOG`: backend log level (logs go to stderr).
-- `LAH_E2E_SNAPSHOT=<absolute path of a .png>`: `write_e2e_result` first saves a PNG of the main window's web content there, rendered by WebKit (`WKWebView takeSnapshot`, macOS only). It needs no Screen Recording permission, unlike `screencapture -l`. A failed snapshot is only logged.
+- `LAH_E2E_SNAPSHOT=<absolute path of a .png>`: `write_e2e_result` first saves a PNG of the main window's web content there, rendered by WebKit (`WKWebView takeSnapshot`, macOS only). It needs no Screen Recording permission, unlike `screencapture -l`. A failed snapshot is only logged. During `start_setup` the window is also saved as `<stem>-setup-10.png` and `<stem>-setup-60.png` next to that file when the download first reaches 10% and 60%. The snapshot waits 1.5 s first: a hidden or covered window renders on throttled timers instead of animation frames.
 
 Example smoke run from `app/` with the dev model hard-linked into `T/models/qwen3.5-2b/`:
 
 ```
 LAH_DATA_DIR=T LAH_DEFAULT_MODEL=qwen3.5-2b LAH_E2E_AUTOSEND="Say hello in five words." LAH_E2E_EXIT=1 LAH_E2E_SNAPSHOT="$PWD/../docs/screenshots/app-e2e-answer.png" npm run tauri dev
+```
+
+Fresh-user run of the built bundle (no `LAH_DEFAULT_MODEL`, so setup downloads this Mac's real default), from the repo root after `npm run tauri build -- --bundles app` in `app/`:
+
+```
+LAH_DATA_DIR="$HOME/Library/Application Support/com.localaiharness.app-e2e" LAH_E2E_AUTOSEND="Hi! In two sentences, what can you help me with?" LAH_E2E_EXIT=1 LAH_E2E_SNAPSHOT="$PWD/docs/screenshots/app-first-run-9b-answer.png" "target/release/bundle/macos/Local AI Harness.app/Contents/MacOS/local-ai-harness-app"
 ```
 
 ## Lifecycle

@@ -235,9 +235,23 @@ impl Roots {
         self.0.iter().any(|r| real.starts_with(r))
     }
 
-    /// An existing path, symlinks resolved, that must lie inside a root.
+    /// An existing path, symlinks resolved, that must lie inside a root. An
+    /// absolute path that fails is tried once more relative to the first root,
+    /// because models often write the shared folder's top as "/" (or a file in
+    /// it as "/notes.txt"). The result is checked the same way either time.
     fn existing(&self, path: &str) -> anyhow::Result<PathBuf> {
-        let real = std::fs::canonicalize(self.join(path)?).map_err(|e| anyhow!("{path}: {e}"))?;
+        let first = self.existing_at(self.join(path)?, path);
+        if first.is_ok() || !Path::new(path.trim()).is_absolute() {
+            return first;
+        }
+        let relative = path.trim().trim_start_matches('/');
+        let relative = if relative.is_empty() { "." } else { relative };
+        self.existing_at(self.join(relative)?, path).or(first)
+    }
+
+    /// `joined` with symlinks resolved, when it exists inside a root.
+    fn existing_at(&self, joined: PathBuf, path: &str) -> anyhow::Result<PathBuf> {
+        let real = std::fs::canonicalize(joined).map_err(|e| anyhow!("{path}: {e}"))?;
         if !self.contains(&real) {
             bail!("{path} is outside the shared folders");
         }

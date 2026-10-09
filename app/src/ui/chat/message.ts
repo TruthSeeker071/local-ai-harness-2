@@ -31,6 +31,9 @@ export type Part = "status" | "team" | "thinking" | "body" | "needs" | "foot";
 
 const ALL_PARTS: Part[] = ["status", "team", "thinking", "body", "needs", "foot"];
 
+/** Render delay when no animation frame comes (the window is hidden or covered). */
+const HIDDEN_FLUSH_MS = 250;
+
 /** Builds the view for any message. */
 export function messageView(msg: ChatMessage, actions: MessageActions): UserMessageView | AssistantMessageView {
   return msg.role === "user" ? new UserMessageView(msg) : new AssistantMessageView(msg, actions);
@@ -103,6 +106,7 @@ export class AssistantMessageView {
   private footEl = h("div", { class: "msg-foot" });
   private dirty = new Set<Part>();
   private frame = 0;
+  private timer = 0;
 
   constructor(
     readonly msg: AssistantMessage,
@@ -118,12 +122,18 @@ export class AssistantMessageView {
   update(...parts: Part[]): void {
     for (const p of parts.length ? parts : ALL_PARTS) this.dirty.add(p);
     if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
+    const flush = (): void => {
+      cancelAnimationFrame(this.frame);
+      clearTimeout(this.timer);
       this.frame = 0;
       const todo = [...this.dirty];
       this.dirty.clear();
       this.renderParts(todo);
-    });
+    };
+    this.frame = requestAnimationFrame(flush);
+    // A hidden or covered window gets no animation frames, so the timer keeps the
+    // page current anyway (screen readers, the E2E window snapshot).
+    this.timer = window.setTimeout(flush, HIDDEN_FLUSH_MS);
   }
 
   private renderParts(parts: Part[]): void {

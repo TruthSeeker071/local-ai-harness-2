@@ -360,6 +360,10 @@ async fn team_runs_helpers_in_parallel_and_merges() {
     let plan_req = reqs.iter().find(|r| is_plan(r)).unwrap();
     assert_eq!(thinking(plan_req), Some(true));
     assert_eq!(plan_req.pointer("/response_format/json_schema/schema/properties/subtasks/maxItems"), Some(&json!(4)));
+    // The lead plans knowing what the shared folder holds, with names wrapped as data.
+    let plan_input = first_user(plan_req);
+    assert!(plan_input.starts_with("Report on Alpha, Beta and Gamma.") && plan_input.contains("a.txt"), "{plan_input}");
+    assert!(plan_input.contains("<untrusted-data source=\"names in folder .\">"), "{plan_input}");
     let merge_req = reqs.iter().find(|r| is_merge(r)).unwrap();
     assert_eq!(thinking(merge_req), Some(true));
     let merge_input = last_message(merge_req);
@@ -814,4 +818,78 @@ async fn solo_agent_fits_a_small_context() {
     assert_eq!(reqs.len(), 3);
     assert!(reqs.iter().all(|r| fits(r, 4_096)));
     assert!(reqs.iter().all(|r| r["max_tokens"].as_u64().unwrap() >= 1_024), "steps keep room to answer");
+}
+
+/// Two quick helper parts, a one-piece merge, and the lead's save step: a
+/// write of summary.txt, then a sentence about the outcome.
+fn save_handler(req: &Value) -> (Reply, Duration) {
+    if is_plan(req) {
+        let plan = json!({"subtasks": [
+            {"title": "Alpha", "instructions": "Report on Alpha."},
+            {"title": "Beta", "instructions": "Report on Beta."}
+        ]});
+        return (Reply::Content(plan.to_string()), Duration::ZERO);
+    }
+    if is_merge(req) {
+        return (Reply::Stream(vec!["Alpha and Beta compared.".to_string()]), Duration::ZERO);
+    }
+    let content = if system_prompt(req).contains("Your only job now") {
+        if steps_taken(req) == 0 {
+            json!({"action": "tool", "tool": "write_file", "args": {"path": "summary.txt", "content": "Alpha and Beta compared."}, "text": ""})
+        } else {
+            json!({"action": "answer", "tool": "", "args": {}, "text": "summary.txt was not saved: permission was denied."})
+        }
+    } else {
+        json!({"action": "answer", "tool": "", "args": {}, "text": "A report."})
+    };
+    (Reply::Content(content.to_string()), Duration::ZERO)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn team_saves_a_file_only_when_asked_and_only_through_the_gate() {
+    let server = fake_server(save_handler).await;
+    let dir = workspace();
+    let tools = ToolRegistry::with_builtins(vec![dir.path().to_path_buf()]);
+    let gate = CountingDeny::default();
+    let (tx, mut rx) = unbounded_channel();
+    let client = ChatClient::new(&server.url);
+    let rt = TeamRuntime {
+        lead: client.clone(),
+        helper: client,
+        tools: &tools,
+        gate: &gate,
+        events: tx,
+        cancel: CancellationToken::new(),
+        thinking: false,
+        max_steps: 3,
+    };
+
+    // No save asked: no save step, no question.
+    let out = run_team("Compare Alpha and Beta.", &team_plan(2, 4), &rt).await.expect("team run");
+    assert_eq!(out.answer, "Alpha and Beta compared.");
+    assert!(!server.requests().iter().any(|r| system_prompt(r).contains("Your only job now")));
+    assert!(gate.asked.lock().unwrap().is_empty());
+    drain(&mut rx);
+
+    // Save asked: the lead's write goes through the gate, is denied, and the note ends the answer.
+    let out = run_team("Compare Alpha and Beta and save the comparison to summary.txt.", &team_plan(2, 4), &rt)
+        .await
+        .expect("team run");
+    let asked = gate.asked.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    assert_eq!((asked[0].agent.as_str(), asked[0].tool.as_str()), ("lead", "write_file"));
+    assert!(!dir.path().join("summary.txt").exists(), "a denied write must not create the file");
+    assert_eq!(out.answer, "Alpha and Beta compared.\n\nsummary.txt was not saved: permission was denied.");
+    let events = drain(&mut rx);
+    let streamed: String = events
+        .iter()
+        .filter_map(|e| match e {
+            AgentEvent::AnswerDelta { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(streamed, out.answer);
+    assert_eq!(events.last(), Some(&AgentEvent::Done { answer: out.answer.clone() }));
+    assert!(events.iter().any(|e| matches!(e,
+        AgentEvent::ToolResult { agent, tool, ok: false, .. } if agent == "lead" && tool == "write_file")));
 }
