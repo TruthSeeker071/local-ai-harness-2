@@ -237,6 +237,12 @@ pub const KEEP_LOADED_SHARE: f32 = 0.92;
 pub const KEPT_LOADED_REASON: &str = "kept the loaded model to avoid a reload";
 /// Tool-use steps each agent may take before it must answer.
 pub const AGENT_MAX_STEPS: u32 = 6;
+/// Testing aid, not a user setting: names a catalog model id that replaces the
+/// picker's first-launch default in `status` and `setup_default`, e.g.
+/// `LAH_DEFAULT_MODEL=qwen3.5-2b` to smoke-test the app with a small model
+/// already on disk instead of downloading this machine's real default.
+/// Unknown ids are ignored with a warning.
+pub const DEFAULT_MODEL_ENV: &str = "LAH_DEFAULT_MODEL";
 /// Tokens a history turn costs beyond its text (role markers, separators).
 const TURN_OVERHEAD_TOKENS: u32 = 8;
 /// Least room kept for the answer in solo chat.
@@ -575,6 +581,23 @@ impl Harness {
         Ok(outcome)
     }
 
+    /// Delete the harness's own copy of a model (never LM Studio or Hugging
+    /// Face cache files), first stopping any engine that runs one of its files.
+    pub async fn remove_model(&self, model_id: &str) -> anyhow::Result<()> {
+        let catalog = self.catalog();
+        let entry = catalog.get(model_id).ok_or_else(|| anyhow!("unknown model {model_id:?}"))?;
+        let files: Vec<PathBuf> =
+            self.store.installed(&catalog).into_iter().filter(|m| m.model_id == entry.id).map(|m| m.path).collect();
+        for role in [EngineRole::Main, EngineRole::Helper] {
+            if let Some(spec) = self.engines.current_spec(role).await
+                && files.contains(&spec.model_path)
+            {
+                self.engines.stop(role).await.with_context(|| format!("stopping the engine running {}", entry.name))?;
+            }
+        }
+        self.store.remove(entry).with_context(|| format!("removing {}", entry.name))
+    }
+
     /// Stop every engine and MCP server.
     pub async fn shutdown(&self) {
         if let Err(e) = self.engines.shutdown().await {
@@ -642,6 +665,14 @@ impl Harness {
     }
 
     fn default_pick(&self, hw: &HardwareSnapshot, catalog: &Catalog, installed: &HashSet<String>) -> anyhow::Result<Pick> {
+        let only;
+        let catalog = match default_model_override(catalog) {
+            Some(c) => {
+                only = c;
+                &only
+            }
+            None => catalog,
+        };
         let fb = self.feedback_snapshot();
         let ctx = PickContext {
             hardware: hw,
@@ -1005,6 +1036,21 @@ impl Harness {
 // ---------------------------------------------------------------------------
 // Helpers
 
+/// The catalog cut down to the one model `DEFAULT_MODEL_ENV` names, when it is
+/// set to a known id; the picker then sizes that model's context for this machine.
+fn default_model_override(catalog: &Catalog) -> Option<Catalog> {
+    let id = std::env::var(DEFAULT_MODEL_ENV).ok()?;
+    let id = id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let Some(entry) = catalog.get(id) else {
+        tracing::warn!("{DEFAULT_MODEL_ENV}={id:?} is not in the catalog, ignoring it");
+        return None;
+    };
+    Some(Catalog { models: vec![entry.clone()], ..catalog.clone() })
+}
+
 /// Forwards to the caller's gate after emitting `HarnessEvent::Permission`.
 struct EventGate {
     inner: Arc<dyn PermissionGate>,
@@ -1017,7 +1063,7 @@ impl PermissionGate for EventGate {
     async fn ask(&self, req: &PermissionRequest) -> PermissionDecision {
         let request_id = self.ids.fetch_add(1, Ordering::Relaxed);
         (self.events)(HarnessEvent::Permission { request_id, request: req.clone() });
-        self.inner.ask(req).await
+        self.inner.ask_with_id(request_id, req).await
     }
 }
 

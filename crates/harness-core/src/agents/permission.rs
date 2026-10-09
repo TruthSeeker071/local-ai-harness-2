@@ -26,6 +26,14 @@ pub enum PermissionDecision {
 #[async_trait::async_trait]
 pub trait PermissionGate: Send + Sync {
     async fn ask(&self, req: &PermissionRequest) -> PermissionDecision;
+
+    /// `ask`, with the id the harness put on the `HarnessEvent::Permission` it
+    /// emitted for this request, so a UI gate can match the user's answer to
+    /// the waiting call. The default ignores the id.
+    async fn ask_with_id(&self, request_id: u64, req: &PermissionRequest) -> PermissionDecision {
+        let _ = request_id;
+        self.ask(req).await
+    }
 }
 
 /// Denies everything risky. Default when no one can be asked.
@@ -67,6 +75,17 @@ impl<G: PermissionGate> PermissionGate for SessionGate<G> {
             return PermissionDecision::Allow;
         }
         let d = self.inner.ask(req).await;
+        if d == PermissionDecision::AllowSession {
+            self.allowed.lock().unwrap().insert(req.tool.clone());
+        }
+        d
+    }
+
+    async fn ask_with_id(&self, request_id: u64, req: &PermissionRequest) -> PermissionDecision {
+        if self.allowed.lock().unwrap().contains(&req.tool) {
+            return PermissionDecision::Allow;
+        }
+        let d = self.inner.ask_with_id(request_id, req).await;
         if d == PermissionDecision::AllowSession {
             self.allowed.lock().unwrap().insert(req.tool.clone());
         }

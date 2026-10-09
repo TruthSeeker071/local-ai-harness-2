@@ -1,0 +1,312 @@
+//! Tauri commands, one per entry of the app contract (docs/APP_CONTRACT.md).
+//! Errors reach the UI as plain strings. Long work (setup, downloads, answers)
+//! runs in the background and reports on its stream through `harness://event`.
+
+use crate::events::{emit, emit_error, AppOnlyEvent};
+use crate::files::{self, Attachment, ConversationSummary};
+use crate::gate::{AppGate, StreamPermissions};
+use crate::state::{AppState, Settings, StreamKind};
+use harness_core::agents::orchestrator::Cancelled;
+use harness_core::agents::PermissionDecision;
+use harness_core::catalog::{Capability, License, Role};
+use harness_core::feedback::{Signal, SpeedSample};
+use harness_core::harness::{EventSink, HarnessEvent, NeedsDownload, RespondRequest, Status};
+use harness_core::memory::{self, FitVerdict};
+use harness_core::task::TaskKind;
+use serde::Serialize;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::{AppHandle, Manager, State};
+use tokio_util::sync::CancellationToken;
+
+type CmdResult<T> = Result<T, String>;
+
+fn plain(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+/// Event sink that forwards every harness event on `stream_id` unchanged.
+fn stream_sink(app: &AppHandle, stream_id: &str) -> EventSink {
+    let (app, stream_id) = (app.clone(), stream_id.to_string());
+    Arc::new(move |event: HarnessEvent| emit(&app, &stream_id, event))
+}
+
+/// "cancelled" for a stopped stream, the error chain otherwise.
+fn error_message(e: &anyhow::Error, cancel: &CancellationToken) -> String {
+    if cancel.is_cancelled() || e.chain().any(|c| c.is::<Cancelled>()) { "cancelled".to_string() } else { format!("{e:#}") }
+}
+
+#[tauri::command]
+pub async fn get_status(state: State<'_, AppState>) -> CmdResult<Status> {
+    Ok(state.harness().await?.status().await)
+}
+
+#[tauri::command]
+pub fn get_settings(state: State<'_, AppState>) -> Settings {
+    state.settings()
+}
+
+#[tauri::command]
+pub async fn save_settings(state: State<'_, AppState>, settings: Settings) -> CmdResult<()> {
+    state.apply_settings(settings).await.map_err(plain)
+}
+
+/// Download the default model when missing. Ends with `setup_done` or `error`.
+#[tauri::command]
+pub async fn start_setup(app: AppHandle, state: State<'_, AppState>, stream_id: String) -> CmdResult<()> {
+    let h = state.harness().await?;
+    let cancel = state.open_stream(&stream_id, StreamKind::Download)?;
+    let sink = stream_sink(&app, &stream_id);
+    tauri::async_runtime::spawn(async move {
+        let result = h.setup_default(sink, cancel.clone()).await;
+        app.state::<AppState>().close_stream(&stream_id);
+        match result {
+            Ok(installed) => emit(&app, &stream_id, AppOnlyEvent::SetupDone { installed }),
+            Err(e) => emit_error(&app, &stream_id, error_message(&e, &cancel)),
+        }
+    });
+    Ok(())
+}
+
+/// Answer one message in the background. The harness ends the stream with
+/// `done` or `error`; a needed download ends it with `needs_download` then
+/// `error`.
+#[tauri::command]
+pub async fn send_message(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    stream_id: String,
+    request: RespondRequest,
+) -> CmdResult<()> {
+    let h = state.harness().await?;
+    let cancel = state.open_stream(&stream_id, StreamKind::Message)?;
+    let stream = Arc::new(StreamPermissions::default());
+    let gate = Arc::new(AppGate::new(state.permissions.clone(), stream.clone(), cancel.clone()));
+    let wants_vision = !request.images.is_empty();
+    let sink: EventSink = {
+        let (app, stream_id, permissions) = (app.clone(), stream_id.clone(), state.permissions.clone());
+        Arc::new(move |event: HarnessEvent| match event {
+            HarnessEvent::Permission { request_id, request } => {
+                // Show the UI an app-wide id; skip the question for tools allowed this session.
+                if let Some(app_id) = permissions.register(&stream, request_id, &request) {
+                    emit(&app, &stream_id, HarnessEvent::Permission { request_id: app_id, request });
+                }
+            }
+            HarnessEvent::NeedsDownload { ref model_id, .. } => {
+                if wants_vision {
+                    app.state::<AppState>().note_vision_wanted(model_id);
+                }
+                emit(&app, &stream_id, event);
+            }
+            other => emit(&app, &stream_id, other),
+        })
+    };
+    tauri::async_runtime::spawn(async move {
+        let result = h.respond(request, gate, sink, cancel.clone()).await;
+        app.state::<AppState>().close_stream(&stream_id);
+        // `respond` emits `done` or `error` itself, except for a needed download.
+        if let Err(e) = result
+            && let Some(nd) = e.downcast_ref::<NeedsDownload>()
+        {
+            emit_error(&app, &stream_id, nd.to_string());
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn cancel_stream(state: State<'_, AppState>, stream_id: String) {
+    state.cancel_stream(&stream_id);
+}
+
+/// The user's answer to a permission question. Answers to questions that are
+/// no longer waiting (stream stopped, timed out) are ignored.
+#[tauri::command]
+pub fn answer_permission(state: State<'_, AppState>, request_id: u64, decision: PermissionDecision) {
+    if !state.permissions.answer(request_id, decision) {
+        tracing::info!(request_id, "permission answer for a question that is no longer waiting");
+    }
+}
+
+#[tauri::command]
+pub async fn record_feedback(
+    state: State<'_, AppState>,
+    model_id: String,
+    task: TaskKind,
+    signal: Signal,
+) -> CmdResult<()> {
+    state.harness().await?.record_feedback(&model_id, task, signal).map_err(plain)
+}
+
+/// Download one catalog model. Ends with `download_done` or `error`. The
+/// vision projector comes too when the download was suggested for an image.
+#[tauri::command]
+pub async fn download_model(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    stream_id: String,
+    model_id: String,
+) -> CmdResult<()> {
+    let h = state.harness().await?;
+    let catalog = h.catalog();
+    let entry = catalog.get(&model_id).ok_or_else(|| format!("unknown model {model_id:?}"))?;
+    let with_mmproj = state.take_vision_wanted(&model_id) && entry.mmproj.is_some();
+    let cancel = state.open_stream(&stream_id, StreamKind::Download)?;
+    let sink = stream_sink(&app, &stream_id);
+    tauri::async_runtime::spawn(async move {
+        let result = h.download(&model_id, with_mmproj, sink, cancel.clone()).await;
+        let st = app.state::<AppState>();
+        st.close_stream(&stream_id);
+        match result {
+            Ok(installed) => emit(&app, &stream_id, AppOnlyEvent::DownloadDone { installed }),
+            Err(e) => {
+                if with_mmproj {
+                    st.note_vision_wanted(&model_id);
+                }
+                emit_error(&app, &stream_id, error_message(&e, &cancel));
+            }
+        }
+    });
+    Ok(())
+}
+
+/// One row of `list_models`.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelRow {
+    pub id: String,
+    pub name: String,
+    pub vendor: String,
+    pub params_b: f32,
+    /// Size of the default file (or of the installed copy's quant).
+    pub size_bytes: u64,
+    pub license: License,
+    pub installed: bool,
+    /// Fit of the default file at the minimum context, one sequence.
+    pub fit: FitVerdict,
+    /// Measured speed when known, else the estimate (None when it does not fit).
+    pub est_tokens_per_sec: Option<f32>,
+    pub curated: bool,
+    pub capabilities: Vec<Capability>,
+    pub roles: Vec<Role>,
+    /// The first-launch default for this machine.
+    pub is_default: bool,
+}
+
+/// Curated catalog models plus anything installed, in catalog order.
+#[tauri::command]
+pub async fn list_models(state: State<'_, AppState>) -> CmdResult<Vec<ModelRow>> {
+    let h = state.harness().await?;
+    let status = h.status().await;
+    let hw = &status.hardware;
+    let catalog = h.catalog();
+    let installed = h.installed();
+    let speeds = h.speed_table();
+    let default_id = status.default_model.as_ref().map(|p| p.model_id.as_str());
+    let mut rows = Vec::new();
+    for m in &catalog.models {
+        let mine: Vec<_> = installed.iter().filter(|i| i.model_id == m.id).collect();
+        if !m.curated && mine.is_empty() {
+            continue;
+        }
+        let file = mine.iter().find_map(|i| m.file(&i.quant)).unwrap_or(m.default_file());
+        let fit = memory::fit_model(hw, m, file, false, memory::MIN_CONTEXT, 1).verdict;
+        let measured = mine.iter().find_map(|i| speeds.get(&m.id, &i.quant)).or_else(|| speeds.get(&m.id, &file.quant));
+        let est_tokens_per_sec = match measured {
+            Some(s) => Some(s.decode_tps),
+            None => memory::est_decode_tps(hw, m, file).filter(|_| fit.fits()),
+        };
+        rows.push(ModelRow {
+            id: m.id.clone(),
+            name: m.name.clone(),
+            vendor: m.vendor.clone(),
+            params_b: m.params_b,
+            size_bytes: file.size_bytes,
+            license: m.license.clone(),
+            installed: !mine.is_empty(),
+            fit,
+            est_tokens_per_sec,
+            curated: m.curated,
+            capabilities: m.capabilities.clone(),
+            roles: m.roles.clone(),
+            is_default: default_id == Some(m.id.as_str()),
+        });
+    }
+    Ok(rows)
+}
+
+#[tauri::command]
+pub async fn remove_model(state: State<'_, AppState>, model_id: String) -> CmdResult<()> {
+    state.harness().await?.remove_model(&model_id).await.map_err(plain)
+}
+
+/// Short fixed benchmark on the default (or best installed) model.
+#[tauri::command]
+pub async fn run_speed_test(state: State<'_, AppState>) -> CmdResult<SpeedSample> {
+    let h = state.harness().await?;
+    h.speed_test(None, Arc::new(|_| {})).await.map_err(plain)
+}
+
+#[tauri::command]
+pub fn list_conversations(state: State<'_, AppState>) -> CmdResult<Vec<ConversationSummary>> {
+    state.conversations.list().map_err(plain)
+}
+
+#[tauri::command]
+pub fn load_conversation(state: State<'_, AppState>, id: String) -> CmdResult<Option<Value>> {
+    state.conversations.load(&id).map_err(plain)
+}
+
+#[tauri::command]
+pub fn save_conversation(state: State<'_, AppState>, id: String, data: Value) -> CmdResult<()> {
+    state.conversations.save(&id, &data).map_err(plain)
+}
+
+#[tauri::command]
+pub fn delete_conversation(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    state.conversations.delete(&id).map_err(plain)
+}
+
+#[tauri::command]
+pub async fn read_attachment(path: String) -> CmdResult<Attachment> {
+    let path = PathBuf::from(path);
+    tokio::task::spawn_blocking(move || files::read_attachment(&path))
+        .await
+        .map_err(|e| format!("reading the file failed: {e}"))?
+        .map_err(plain)
+}
+
+/// End-to-end test switches from the environment.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct E2eConfig {
+    /// `LAH_E2E_AUTOSEND`: text the UI sends on launch.
+    pub autosend: Option<String>,
+    /// `LAH_E2E_EXIT=1`: quit after writing the result.
+    pub exit_after: bool,
+}
+
+impl E2eConfig {
+    pub fn from_env() -> E2eConfig {
+        E2eConfig {
+            autosend: std::env::var("LAH_E2E_AUTOSEND").ok().filter(|s| !s.trim().is_empty()),
+            exit_after: std::env::var("LAH_E2E_EXIT").is_ok_and(|v| v.trim() == "1"),
+        }
+    }
+}
+
+#[tauri::command]
+pub fn get_e2e_config() -> E2eConfig {
+    E2eConfig::from_env()
+}
+
+/// Writes `<data_dir>/e2e-result.json`.
+#[tauri::command]
+pub fn write_e2e_result(state: State<'_, AppState>, result: Value) -> CmdResult<()> {
+    files::write_json(&state.data_dir.join("e2e-result.json"), &result).map_err(plain)
+}
+
+/// Quit; the exit handler shuts the harness down so no engine is left running.
+#[tauri::command]
+pub fn quit_app(app: AppHandle) {
+    app.exit(0);
+}
