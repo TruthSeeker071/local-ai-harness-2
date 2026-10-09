@@ -7,3 +7,4 @@
 /app/src-tauri/gen
 *.part
 .DS_Store
+/dist
