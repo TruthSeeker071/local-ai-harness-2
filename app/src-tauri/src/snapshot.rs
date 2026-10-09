@@ -12,10 +12,10 @@ pub const SNAPSHOT_ENV: &str = "LAH_E2E_SNAPSHOT";
 /// Snapshot the main window's web content into `path` (PNG).
 #[cfg(target_os = "macos")]
 pub async fn snapshot_main_window(app: &AppHandle, path: &Path) -> anyhow::Result<()> {
-    use anyhow::{anyhow, Context};
+    use anyhow::{Context, anyhow};
     use block2::RcBlock;
-    use objc2_app_kit::{NSBitmapImageFileType, NSBitmapImageRep, NSImage};
-    use objc2_foundation::{NSDictionary, NSError};
+    use objc2_app_kit::NSImage;
+    use objc2_foundation::NSError;
     use objc2_web_kit::WKWebView;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -51,7 +51,6 @@ pub async fn snapshot_main_window(app: &AppHandle, path: &Path) -> anyhow::Resul
         .context("the snapshot was dropped")?
         .map_err(|e| anyhow!("snapshot failed: {e}"))?;
     crate::files::write_atomic(path, &png)
-
 }
 
 /// PNG encoding of an AppKit image.

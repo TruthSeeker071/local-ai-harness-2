@@ -7,6 +7,7 @@ mod commands;
 mod events;
 mod files;
 mod gate;
+mod snapshot;
 mod state;
 
 use state::AppState;

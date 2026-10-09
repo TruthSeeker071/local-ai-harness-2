@@ -5,6 +5,7 @@
 use crate::events::{emit, emit_error, AppOnlyEvent};
 use crate::files::{self, Attachment, ConversationSummary};
 use crate::gate::{AppGate, StreamPermissions};
+use crate::snapshot;
 use crate::state::{AppState, Settings, StreamKind};
 use harness_core::agents::orchestrator::Cancelled;
 use harness_core::agents::PermissionDecision;
@@ -299,11 +300,25 @@ pub fn get_e2e_config() -> E2eConfig {
     E2eConfig::from_env()
 }
 
-/// Writes `<data_dir>/e2e-result.json`.
+/// Writes `<data_dir>/e2e-result.json`. When `LAH_E2E_SNAPSHOT` names a file,
+/// first saves a PNG of the window there (a failed snapshot is only logged).
+/// Async, so the snapshot's main-thread work never waits on this command.
 #[tauri::command]
-pub fn write_e2e_result(state: State<'_, AppState>, result: Value) -> CmdResult<()> {
+pub async fn write_e2e_result(app: AppHandle, state: State<'_, AppState>, result: Value) -> CmdResult<()> {
+    if let Some(path) = std::env::var_os(snapshot::SNAPSHOT_ENV).filter(|p| !p.is_empty()) {
+        // Let the UI paint the finished answer first.
+        tokio::time::sleep(SNAPSHOT_SETTLE).await;
+        let path = PathBuf::from(path);
+        match snapshot::snapshot_main_window(&app, &path).await {
+            Ok(()) => tracing::info!(path = %path.display(), "window snapshot saved"),
+            Err(e) => tracing::warn!("window snapshot: {e:#}"),
+        }
+    }
     files::write_json(&state.data_dir.join("e2e-result.json"), &result).map_err(plain)
 }
+
+/// Wait before the E2E window snapshot, so the last frame is on screen.
+const SNAPSHOT_SETTLE: std::time::Duration = std::time::Duration::from_millis(800);
 
 /// Quit; the exit handler shuts the harness down so no engine is left running.
 #[tauri::command]

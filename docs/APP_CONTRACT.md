@@ -133,11 +133,12 @@ Both sides implement it.
 - `LAH_DEFAULT_MODEL=<catalog id>`: replaces the picker's first-launch default in `Status` and `setup_default`, so a smoke test can use a small model already on disk instead of downloading the machine's real default. Not a user setting.
 - `LAH_LLAMA_SERVER`: llama-server binary to use instead of the bundled sidecar.
 - `RUST_LOG`: backend log level (logs go to stderr).
+- `LAH_E2E_SNAPSHOT=<absolute path of a .png>`: `write_e2e_result` first saves a PNG of the main window's web content there, rendered by WebKit (`WKWebView takeSnapshot`, macOS only). It needs no Screen Recording permission, unlike `screencapture -l`. A failed snapshot is only logged.
 
 Example smoke run from `app/` with the dev model hard-linked into `T/models/qwen3.5-2b/`:
 
 ```
-LAH_DATA_DIR=T LAH_DEFAULT_MODEL=qwen3.5-2b LAH_E2E_AUTOSEND="Say hello in five words." LAH_E2E_EXIT=1 npm run tauri dev
+LAH_DATA_DIR=T LAH_DEFAULT_MODEL=qwen3.5-2b LAH_E2E_AUTOSEND="Say hello in five words." LAH_E2E_EXIT=1 LAH_E2E_SNAPSHOT="$PWD/../docs/screenshots/app-e2e-answer.png" npm run tauri dev
 ```
 
 ## Lifecycle
