@@ -43,6 +43,7 @@ The web UI (`app/src`) talks to the Rust backend (`app/src-tauri`) through Tauri
 | `list_models` | | `ModelRow[]` |
 | `remove_model` | `model_id: string` | `null` |
 | `run_speed_test` | | `SpeedSample` |
+| `get_router_status` | | `RouterStatus` |
 | `list_conversations` | | `{id, title, updated}[]`, newest first |
 | `load_conversation` | `id: string` | `object \| null` |
 | `save_conversation` | `id: string, data: object` | `null` |
@@ -74,17 +75,28 @@ Stored at `<data_dir>/settings.json`. Missing fields take their defaults (agents
 
 ### Messages
 
-`send_message` runs `Harness::respond` in the background. The stream ends with `{"type": "done", reply}` or `{"type": "error", message}` (`message` is `"cancelled"` when stopped). When no installed model can do the task, the stream carries `{"type": "needs_download", ...}` and then ends with `{"type": "error", message}`; the UI keeps its download card for that turn.
+`send_message` runs `Harness::respond` in the background. The stream ends with `{"type": "done", reply}` or `{"type": "error", message}` (`message` is `"cancelled"` when stopped). A panic inside `respond` is caught and also ends the stream with `error` (`"the answer stopped because of an internal error (...)"`). When no installed model can do the task, the stream carries `{"type": "needs_download", ...}` and then ends with `{"type": "error", message}`; the UI keeps its download card for that turn.
 
 ### Models
 
 ```
 ModelRow = {id, name, vendor, params_b, size_bytes, license: License, installed: boolean,
-            fit: FitVerdict, est_tokens_per_sec: number | null, curated: boolean,
-            capabilities: Capability[], roles: Role[], is_default: boolean}
+            fit: FitVerdict, est_tokens_per_sec: number | null, speed_measured: boolean,
+            curated: boolean, capabilities: Capability[], roles: Role[], is_default: boolean}
 ```
 
-Rows are the curated catalog models plus anything installed, in catalog order. `fit` is the default file at the minimum context with one sequence; `est_tokens_per_sec` is the measured speed when there is one, else the estimate (null when the model does not fit). `remove_model` deletes only the app's own copy (never LM Studio or Hugging Face cache files) and first stops an engine that runs it.
+Rows are the curated catalog models plus anything installed, in catalog order. `fit` is the default file at the minimum context with one sequence; `est_tokens_per_sec` is the measured speed when there is one (`speed_measured` true), else the estimate (null when the model does not fit).
+
+Speed: right after `setup_done` the UI runs `run_speed_test` once, in the background when no answer or download is running (it never blocks the chat). The machine card shows "Measuring..." meanwhile, then the measured speed of the loaded (or default) model. Every solo answer with timings also records its measured speed, so a model's first real use measures it too.
+
+### Routers
+
+```
+RouterStatus = {apple: {available: boolean, reason: string},
+                arch_router: {installed: boolean, license: License | null}}
+```
+
+`apple` comes from the helper `lah-apple-router --check` (next to the app's executable, or `LAH_APPLE_ROUTER`), with a 10 s limit. The helper may print `{"available": bool, "reason": string}`; otherwise exit status 0 means available and its first output line is the reason. Without the helper: `{available: false, reason: "helper not built"}`. `arch_router` is the catalog's router-role model: installed (any quant, any location) and its license (null when the catalog has none). The settings router section shows both under their choices. `remove_model` deletes only the app's own copy (never LM Studio or Hugging Face cache files) and first stops an engine that runs it.
 
 ### Conversations
 
@@ -132,6 +144,7 @@ Both sides implement it.
 - `LAH_DATA_DIR`: data folder (default `~/Library/Application Support/com.localaiharness.app`).
 - `LAH_DEFAULT_MODEL=<catalog id>`: replaces the picker's first-launch default in `Status` and `setup_default`, so a smoke test can use a small model already on disk instead of downloading the machine's real default. Not a user setting.
 - `LAH_LLAMA_SERVER`: llama-server binary to use instead of the bundled sidecar.
+- `LAH_APPLE_ROUTER`: Apple router helper to use for `get_router_status` instead of the one next to the executable.
 - `RUST_LOG`: backend log level (logs go to stderr).
 - `LAH_E2E_SNAPSHOT=<absolute path of a .png>`: `write_e2e_result` first saves a PNG of the main window's web content there, rendered by WebKit (`WKWebView takeSnapshot`, macOS only). It needs no Screen Recording permission, unlike `screencapture -l`. A failed snapshot is only logged. During `start_setup` the window is also saved as `<stem>-setup-10.png` and `<stem>-setup-60.png` next to that file when the download first reaches 10% and 60%. The snapshot waits 1.5 s first: a hidden or covered window renders on throttled timers instead of animation frames.
 
@@ -151,5 +164,5 @@ LAH_DATA_DIR="$HOME/Library/Application Support/com.localaiharness.app-e2e" LAH_
 
 - The Harness opens in the background at launch; commands wait for it.
 - llama-server is found with `engine::find_llama_server()`: `LAH_LLAMA_SERVER`, then the bundled sidecar next to the executable (`Contents/MacOS/llama-server` in the app bundle, `target/debug/llama-server` in dev), then `PATH`.
-- On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it.
-- Capabilities: `core:default` (includes event listening), `dialog:default` and `dialog:allow-open`. The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.
+- On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it. llama-server and its watchdog run in their own process groups, so a terminal Ctrl-C meant for the CLI (which cancels the turn) does not stop the engine.
+- Capabilities: `core:default` (includes event listening), `dialog:default`, `dialog:allow-open`, and `opener:allow-open-url` scoped to `http://*` and `https://*` only (tauri-plugin-opener; Markdown links and license links open in the default browser, anything else is refused and the link is copied instead). The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.

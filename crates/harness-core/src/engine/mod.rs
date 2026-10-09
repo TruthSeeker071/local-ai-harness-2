@@ -153,15 +153,19 @@ impl LlamaServer {
         let log_err = log.try_clone()?;
         let api_key = random_key().context("making an API key for llama-server")?;
 
-        let mut child = tokio::process::Command::new(binary)
+        let mut command = tokio::process::Command::new(binary);
+        command
             .args(&args)
             .env("LLAMA_API_KEY", &api_key)
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(log_err))
-            .kill_on_drop(true)
-            .spawn()
-            .with_context(|| format!("starting {}", binary.display()))?;
+            .kill_on_drop(true);
+        // Its own process group: a terminal Ctrl-C (SIGINT to the foreground
+        // group) is for the CLI, which cancels the turn; the engine keeps running.
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = command.spawn().with_context(|| format!("starting {}", binary.display()))?;
         let watchdog = child.id().and_then(spawn_watchdog);
 
         let base_url = format!("http://127.0.0.1:{port}");
@@ -425,13 +429,18 @@ fn random_key() -> std::io::Result<String> {
 /// closes it on exit (crash and SIGKILL included), `read` returns and the
 /// shell kills the server. None, with a warning, when the shell cannot start.
 fn spawn_watchdog(pid: u32) -> Option<tokio::process::Child> {
-    let spawned = tokio::process::Command::new("/bin/sh")
+    let mut command = tokio::process::Command::new("/bin/sh");
+    command
         .args(["-c", WATCHDOG_SCRIPT, "lah-watchdog", &pid.to_string()])
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .kill_on_drop(true)
-        .spawn();
+        .kill_on_drop(true);
+    // Out of the terminal's process group too, so a Ctrl-C does not end the
+    // watchdog and leave the server without one.
+    #[cfg(unix)]
+    command.process_group(0);
+    let spawned = command.spawn();
     match spawned {
         Ok(watchdog) => Some(watchdog),
         Err(e) => {

@@ -139,8 +139,8 @@ export function mockModel(id: string): MockModel | undefined {
   return MOCK_MODELS.find((m) => m.id === id);
 }
 
-/** Catalog rows for list_models. */
-export function modelRows(installed: Set<string>): ModelRow[] {
+/** Catalog rows for list_models; `measured` holds speed-test results by model id. */
+export function modelRows(installed: Set<string>, measured: Record<string, number> = {}): ModelRow[] {
   return MOCK_MODELS.map((m) => ({
     id: m.id,
     name: m.name,
@@ -150,7 +150,8 @@ export function modelRows(installed: Set<string>): ModelRow[] {
     license: m.license,
     installed: installed.has(m.id),
     fit: m.fit,
-    est_tokens_per_sec: m.tps,
+    est_tokens_per_sec: measured[m.id] ?? m.tps,
+    speed_measured: m.id in measured,
     curated: true,
     capabilities: m.capabilities,
     roles: m.roles,

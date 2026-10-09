@@ -9,6 +9,7 @@ import type {
   ModelRow,
   PermissionDecision,
   RespondRequest,
+  RouterStatus,
   Settings,
   Signal,
   SpeedSample,
@@ -50,6 +51,8 @@ export interface Backend {
   listModels(): Promise<ModelRow[]>;
   removeModel(modelId: string): Promise<void>;
   runSpeedTest(): Promise<SpeedSample>;
+  /** Whether Apple's on-device model and the Arch-Router model can be used. */
+  getRouterStatus(): Promise<RouterStatus>;
 
   listConversations(): Promise<ConversationSummary[]>;
   loadConversation(id: string): Promise<unknown | null>;

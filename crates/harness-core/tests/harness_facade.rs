@@ -1,11 +1,13 @@
 //! Facade without an engine: open and status on a simulated Mac, installed-only
-//! decisions, and `NeedsDownload` when nothing installed can read an image.
-//! Uses a temp data dir with the dev model symlinked in (skips parts that need
-//! it when it is missing). Never downloads.
+//! decisions, `NeedsDownload` when nothing installed can read an image, picks
+//! that learn from feedback, and the installed quant standing in for a missing
+//! one. Uses a temp data dir with the dev model symlinked in (skips parts that
+//! need it when it is missing) or sparse stand-in files. Never downloads.
 
 mod harness_support;
 
 use harness_core::agents::permission::DenyAll;
+use harness_core::feedback::Signal;
 use harness_core::harness::{Harness, HarnessEvent, ImageInput, NeedsDownload, RespondRequest};
 use harness_core::picker::UserRequest;
 use harness_core::task::TaskKind;
@@ -111,5 +113,135 @@ async fn image_with_no_installed_projector_asks_to_download() {
         }
         other => panic!("expected NeedsDownload, got {other:?}"),
     }
+    h.shutdown().await;
+}
+
+/// A sparse stand-in for one catalog file at `models/<id>/<file>`: the right
+/// size (so the store counts it as installed) without using disk space.
+fn fake_install(dir: &tempfile::TempDir, model_id: &str, quant: &str) {
+    let catalog = harness_core::catalog::Catalog::embedded();
+    let entry = catalog.get(model_id).unwrap_or_else(|| panic!("{model_id} is in the catalog"));
+    let file = entry.file(quant).unwrap_or_else(|| panic!("{model_id} has {quant}"));
+    let path = dir.path().join("models").join(model_id).join(&file.hf_file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::File::create(&path).unwrap().set_len(file.size_bytes).unwrap();
+}
+
+/// Thumbs down (and retries) for the picked model on one task lower its score
+/// until a close decision goes to the runner-up, never to an installed model
+/// that does not fit. The tallies persist: a re-opened harness picks the same.
+#[tokio::test]
+async fn thumbs_down_flips_a_close_pick_to_the_runner_up() {
+    let dir = data_dir(false).unwrap();
+    for id in ["qwen3.5-9b", "qwen3.5-4b", "qwen3.6-27b"] {
+        fake_install(&dir, id, "Q4_K_M");
+    }
+    let h = Harness::open(config(&dir, Some("mac-16gb"))).await.expect("open");
+    let req = UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() };
+    let first = h.decide(&req, false).await.expect("decision");
+    let task = first.pick.task;
+    assert_eq!(first.pick.model_id, "qwen3.5-9b");
+    let fits = |id: &str| first.pick.alternatives.iter().find(|c| c.model_id == id).is_some_and(|c| c.fit.fits() && c.rejected.is_none());
+    assert!(!fits("qwen3.6-27b"), "the 27B does not fit 16 GB: {:?}", first.pick.alternatives);
+    let runner_up = first.pick.alternatives.iter().find(|c| c.rejected.is_none()).expect("a runner-up").clone();
+    assert!(runner_up.fit.fits());
+    println!(
+        "start: {} {:.3} vs runner-up {} {:.3}",
+        first.pick.model_id, first.pick.score.total, runner_up.model_id, runner_up.score.total
+    );
+
+    // The 27B is rated up as hard as possible: it never wins, since it does not fit.
+    for _ in 0..50 {
+        h.record_feedback("qwen3.6-27b", task, Signal::ThumbsUp).unwrap();
+    }
+    let mut flipped = None;
+    for n in 1..=60 {
+        h.record_feedback("qwen3.5-9b", task, Signal::ThumbsDown).unwrap();
+        let d = h.decide(&req, false).await.unwrap();
+        assert_ne!(d.pick.model_id, "qwen3.6-27b", "a model that does not fit was picked");
+        if d.pick.model_id != "qwen3.5-9b" {
+            flipped = Some((n, d));
+            break;
+        }
+    }
+    let (n, d) = flipped.expect("enough thumbs down move the pick off the 9B");
+    assert_eq!(d.pick.model_id, runner_up.model_id, "the runner-up takes over");
+    let nine = d.pick.alternatives.iter().find(|c| c.model_id == "qwen3.5-9b").expect("the 9B is still a candidate");
+    assert!(nine.score.feedback < 1.0 && nine.rejected.is_none(), "{nine:?}");
+    println!("flipped to {} after {n} thumbs down", d.pick.model_id);
+
+    // Every model that fits rated down to the floor: still never the 27B.
+    for _ in 0..60 {
+        h.record_feedback(&runner_up.model_id, task, Signal::ThumbsDown).unwrap();
+    }
+    let floor = h.decide(&req, false).await.unwrap();
+    assert!(floor.pick.fit.fits() && floor.pick.model_id != "qwen3.6-27b", "{}", floor.pick.model_id);
+    for _ in 0..60 {
+        h.record_feedback("qwen3.5-9b", task, Signal::ThumbsUp).unwrap();
+    }
+    let back = h.decide(&req, false).await.unwrap();
+    assert_eq!(back.pick.model_id, "qwen3.5-9b", "thumbs up bring it back");
+    assert!(back.pick.score.feedback > 1.0, "{:?}", back.pick.score);
+
+    // Retry is a mild negative on its own task; other tasks are untouched.
+    let code = UserRequest { text: "Write a Rust function that reverses a string.".into(), ..Default::default() };
+    let before = h.decide(&code, false).await.unwrap();
+    assert_eq!(before.pick.score.feedback, 1.0, "{:?}", before.pick.score);
+    h.record_feedback(&before.pick.model_id, before.pick.task, Signal::Retry).unwrap();
+    let after = h.decide(&code, false).await.unwrap();
+    let score = if after.pick.model_id == before.pick.model_id {
+        after.pick.score
+    } else {
+        after.pick.alternatives.iter().find(|c| c.model_id == before.pick.model_id).unwrap().score
+    };
+    assert!(score.feedback < 1.0, "{score:?}");
+    h.shutdown().await;
+
+    let reopened = Harness::open(config(&dir, Some("mac-16gb"))).await.expect("re-open");
+    let again = reopened.decide(&req, false).await.unwrap();
+    assert_eq!((again.pick.model_id, again.pick.score.feedback), (back.pick.model_id, back.pick.score.feedback), "feedback is kept on disk");
+    reopened.shutdown().await;
+}
+
+/// The picker may prefer a model's 8-bit file while only its 4-bit file is on
+/// disk. Without downloads, the installed file is used (not `NeedsDownload`),
+/// with a reason, in `decide` and in `respond`.
+#[tokio::test]
+async fn installed_quant_stands_in_for_a_missing_preferred_one() {
+    let both = data_dir(false).unwrap();
+    fake_install(&both, "qwen3.5-2b", "Q4_K_M");
+    fake_install(&both, "qwen3.5-2b", "Q8_0");
+    let req = UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() };
+    let h = Harness::open(config(&both, Some("mac-16gb"))).await.expect("open");
+    let preferred = h.decide(&req, false).await.unwrap();
+    assert_eq!(preferred.pick.model_id, "qwen3.5-2b");
+    assert_eq!(preferred.pick.quant, "Q8_0", "plugged in with room to spare, the 8-bit file is preferred");
+    h.shutdown().await;
+
+    let dir = data_dir(false).unwrap();
+    fake_install(&dir, "qwen3.5-2b", "Q4_K_M");
+    let mut cfg = config(&dir, Some("mac-16gb"));
+    // An engine that cannot start: `respond` stops right after deciding.
+    cfg.llama_server = Some(dir.path().join("no-such-llama-server"));
+    let h = Harness::open(cfg).await.expect("open");
+    let d = h.decide(&req, false).await.expect("installed-only decision");
+    assert_eq!(d.pick.model_id, "qwen3.5-2b");
+    assert_eq!(d.pick.quant, "Q4_K_M", "{:?}", d.pick.reasons);
+    assert!(!d.pick.needs_download);
+    assert!(d.pick.fit.fits());
+    assert!(d.pick.reasons.iter().any(|r| r.contains("Q4_K_M") && r.contains("Q8_0")), "{:?}", d.pick.reasons);
+    assert!(!d.pick.reasons.iter().any(|r| r.starts_with("Uses the 8-bit file")), "{:?}", d.pick.reasons);
+
+    let rec = Recorder::default();
+    let r = RespondRequest { text: req.text.clone(), allow_download: false, ..Default::default() };
+    let err = h.respond(r, Arc::new(DenyAll), rec.sink(), CancellationToken::new()).await.expect_err("no engine");
+    assert!(err.downcast_ref::<NeedsDownload>().is_none(), "{err:#}");
+    let events = rec.all();
+    assert!(!events.iter().any(|e| matches!(e, HarnessEvent::NeedsDownload { .. })), "{events:?}");
+    let decided = events.iter().find_map(|e| match e {
+        HarnessEvent::Decided { decision } => Some(decision.pick.quant.clone()),
+        _ => None,
+    });
+    assert_eq!(decided.as_deref(), Some("Q4_K_M"), "{events:?}");
     h.shutdown().await;
 }

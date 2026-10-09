@@ -17,6 +17,7 @@ import type {
   PermissionDecision,
   Reply,
   RespondRequest,
+  RouterStatus,
   Settings,
   Signal,
   SpeedSample,
@@ -48,6 +49,8 @@ interface MockState {
   settings: Settings;
   /** Bytes already downloaded per model, so a paused download resumes. */
   partial: Record<string, number>;
+  /** Speed-test results (tokens/second) per model id. */
+  speeds: Record<string, number>;
 }
 
 class Cancelled extends Error {
@@ -139,6 +142,7 @@ export class MockBackend implements Backend {
       projectors: saved.projectors ?? [],
       settings: { ...defaultSettings(), ...(saved.settings ?? {}) },
       partial: saved.partial ?? {},
+      speeds: saved.speeds ?? {},
     };
   }
 
@@ -439,7 +443,7 @@ export class MockBackend implements Backend {
 
   async listModels(): Promise<ModelRow[]> {
     await sleep(150);
-    return modelRows(this.installedSet());
+    return modelRows(this.installedSet(), this.state.speeds);
   }
 
   async removeModel(modelId: string): Promise<void> {
@@ -452,9 +456,21 @@ export class MockBackend implements Backend {
 
   async runSpeedTest(): Promise<SpeedSample> {
     await sleep(1800);
-    const m = mockModel(this.loaded ?? DEFAULT_MODEL_ID);
-    const base = m?.tps ?? 21;
-    return { prompt_tps: 300 + Math.random() * 60, decode_tps: base * (0.95 + Math.random() * 0.1), samples: 3 };
+    const id = this.loaded ?? DEFAULT_MODEL_ID;
+    const base = mockModel(id)?.tps ?? 21;
+    const sample = { prompt_tps: 300 + Math.random() * 60, decode_tps: base * (0.95 + Math.random() * 0.1), samples: 1 };
+    this.state.speeds[id] = sample.decode_tps;
+    this.persist();
+    return sample;
+  }
+
+  async getRouterStatus(): Promise<RouterStatus> {
+    await sleep(120);
+    const arch = mockModel("arch-router-1.5b");
+    return {
+      apple: { available: false, reason: "helper not built" },
+      arch_router: { installed: this.installedSet().has("arch-router-1.5b"), license: arch?.license ?? null },
+    };
   }
 
   async listConversations(): Promise<ConversationSummary[]> {

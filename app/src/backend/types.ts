@@ -320,10 +320,18 @@ export interface ModelRow {
   installed: boolean;
   fit: FitVerdict;
   est_tokens_per_sec: number | null;
+  /** True when est_tokens_per_sec was measured on this Mac (speed test or answers). */
+  speed_measured: boolean;
   curated: boolean;
   capabilities: Capability[];
   roles: Role[];
   is_default: boolean;
+}
+
+/** get_router_status: whether the optional task routers can run. */
+export interface RouterStatus {
+  apple: { available: boolean; reason: string };
+  arch_router: { installed: boolean; license: License | null };
 }
 
 /** One row of list_conversations. `updated` is whatever the UI stored (milliseconds since epoch). */

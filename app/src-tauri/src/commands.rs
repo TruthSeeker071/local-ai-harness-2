@@ -5,6 +5,7 @@
 use crate::events::{emit, emit_error, AppOnlyEvent};
 use crate::files::{self, Attachment, ConversationSummary};
 use crate::gate::{AppGate, StreamPermissions};
+use crate::router_status::{self, RouterStatus};
 use crate::snapshot;
 use crate::state::{AppState, Settings, StreamKind};
 use harness_core::agents::orchestrator::Cancelled;
@@ -16,6 +17,7 @@ use harness_core::memory::{self, FitVerdict};
 use harness_core::task::TaskKind;
 use serde::Serialize;
 use serde_json::Value;
+use std::future::Future;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -103,9 +105,25 @@ fn setup_snapshots(app: &AppHandle, sink: EventSink) -> EventSink {
     })
 }
 
+/// Runs `fut` as its own task, so a panic in it comes back as a plain-language
+/// error instead of ending the caller silently.
+async fn catch_panic<T: Send + 'static>(fut: impl Future<Output = T> + Send + 'static) -> Result<T, String> {
+    tokio::spawn(fut).await.map_err(|e| {
+        let detail = match e.try_into_panic() {
+            Ok(p) => p
+                .downcast_ref::<&str>()
+                .map(|s| s.to_string())
+                .or_else(|| p.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "no details".to_string()),
+            Err(e) => e.to_string(),
+        };
+        format!("the answer stopped because of an internal error ({detail})")
+    })
+}
+
 /// Answer one message in the background. The harness ends the stream with
 /// `done` or `error`; a needed download ends it with `needs_download` then
-/// `error`.
+/// `error`; a panic in the harness ends it with `error`.
 #[tauri::command]
 pub async fn send_message(
     app: AppHandle,
@@ -137,13 +155,22 @@ pub async fn send_message(
         })
     };
     tauri::async_runtime::spawn(async move {
-        let result = h.respond(request, gate, sink, cancel.clone()).await;
+        let respond_cancel = cancel.clone();
+        let result = catch_panic(async move { h.respond(request, gate, sink, respond_cancel).await }).await;
         app.state::<AppState>().close_stream(&stream_id);
-        // `respond` emits `done` or `error` itself, except for a needed download.
-        if let Err(e) = result
-            && let Some(nd) = e.downcast_ref::<NeedsDownload>()
-        {
-            emit_error(&app, &stream_id, nd.to_string());
+        match result {
+            // `respond` emits `done` or `error` itself, except for a needed download.
+            Ok(Err(e)) => {
+                if let Some(nd) = e.downcast_ref::<NeedsDownload>() {
+                    emit_error(&app, &stream_id, nd.to_string());
+                }
+            }
+            Ok(Ok(_)) => {}
+            Err(panicked) => {
+                tracing::error!(stream_id, "{panicked}");
+                let message = if cancel.is_cancelled() { "cancelled".to_string() } else { panicked };
+                emit_error(&app, &stream_id, message);
+            }
         }
     });
     Ok(())
@@ -220,6 +247,8 @@ pub struct ModelRow {
     pub fit: FitVerdict,
     /// Measured speed when known, else the estimate (None when it does not fit).
     pub est_tokens_per_sec: Option<f32>,
+    /// True when `est_tokens_per_sec` was measured on this Mac (speed test or answers).
+    pub speed_measured: bool,
     pub curated: bool,
     pub capabilities: Vec<Capability>,
     pub roles: Vec<Role>,
@@ -260,6 +289,7 @@ pub async fn list_models(state: State<'_, AppState>) -> CmdResult<Vec<ModelRow>>
             installed: !mine.is_empty(),
             fit,
             est_tokens_per_sec,
+            speed_measured: measured.is_some(),
             curated: m.curated,
             capabilities: m.capabilities.clone(),
             roles: m.roles.clone(),
@@ -279,6 +309,16 @@ pub async fn remove_model(state: State<'_, AppState>, model_id: String) -> CmdRe
 pub async fn run_speed_test(state: State<'_, AppState>) -> CmdResult<SpeedSample> {
     let h = state.harness().await?;
     h.speed_test(None, Arc::new(|_| {})).await.map_err(plain)
+}
+
+/// Whether the optional task routers can run: Apple's on-device model (through
+/// its helper) and the Arch-Router model (installed, and its license).
+#[tauri::command]
+pub async fn get_router_status(state: State<'_, AppState>) -> CmdResult<RouterStatus> {
+    let h = state.harness().await?;
+    let arch_router = router_status::arch_router_status(&h.catalog(), &h.installed());
+    let apple = router_status::apple_status(router_status::find_apple_helper().as_deref()).await;
+    Ok(RouterStatus { apple, arch_router })
 }
 
 #[tauri::command]
@@ -357,4 +397,24 @@ const SNAPSHOT_SETTLE: std::time::Duration = std::time::Duration::from_millis(15
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
     app.exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_panic_comes_back_as_an_error_message() {
+        assert_eq!(catch_panic(async { 7 }).await, Ok(7));
+        let err = catch_panic(async {
+            if std::hint::black_box(true) {
+                panic!("engine table is gone");
+            }
+        })
+        .await
+        .unwrap_err();
+        assert!(err.contains("internal error") && err.contains("engine table is gone"), "{err}");
+        let err = catch_panic(async { panic!("{} slots", 3) }).await.unwrap_err();
+        assert!(err.contains("3 slots"), "{err}");
+    }
 }

@@ -156,3 +156,87 @@ async fn llama_server_dies_when_the_parent_is_killed() {
     }
     assert!(!survived, "llama-server (pid {pid}) outlived its crashed parent");
 }
+
+/// True while the process runs: exists and is not a zombie (an exited child
+/// its parent has not reaped yet still answers `kill(pid, 0)`).
+fn running(pid: i32) -> bool {
+    std::process::Command::new("/bin/ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .is_ok_and(|o| o.status.success() && !String::from_utf8_lossy(&o.stdout).trim_start().starts_with('Z'))
+}
+
+/// Polls until `path` exists, at most `limit`.
+async fn wait_for_file(path: &Path, limit: Duration) -> bool {
+    let t0 = Instant::now();
+    while !path.exists() && t0.elapsed() < limit {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    path.exists()
+}
+
+/// A terminal Ctrl-C sends SIGINT to the whole foreground process group. The
+/// CLI catches it to cancel the turn; the engine must keep running, and must
+/// still die when the parent is killed afterwards.
+///
+/// In child mode (env `LAH_SIGINT_DIR` set) this catches SIGINT like the CLI,
+/// starts a fake llama-server, notes when SIGINT arrived and waits to be
+/// killed. In normal mode it runs that child in its own process group, sends
+/// SIGINT to the group, checks the server is alive, SIGKILLs the child and
+/// checks the server dies.
+#[tokio::test]
+async fn ctrl_c_in_the_terminal_leaves_the_engine_running() {
+    if let Some(dir) = std::env::var_os("LAH_SIGINT_DIR") {
+        let dir = PathBuf::from(dir);
+        // A handler, not SIG_IGN: handlers reset on exec, so the server is not shielded by it.
+        let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).unwrap();
+        let server = LlamaServer::start(&fake_llama(&dir), spec(&dir), &dir.join("llama.log"), Duration::from_secs(20))
+            .await
+            .expect("fake starts");
+        std::fs::write(dir.join("started"), "yes").unwrap();
+        if tokio::time::timeout(Duration::from_secs(30), sigint.recv()).await.is_ok() {
+            std::fs::write(dir.join("got-sigint"), "yes").unwrap();
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        drop(server);
+        return;
+    }
+    if !python_available() {
+        eprintln!("skipping: python3 not found");
+        return;
+    }
+    use std::os::unix::process::CommandExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["ctrl_c_in_the_terminal_leaves_the_engine_running", "--exact", "--nocapture"])
+        .env("LAH_SIGINT_DIR", dir.path())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        // Like a shell job: the child leads its own group, as the CLI does in a terminal.
+        .process_group(0)
+        .spawn()
+        .unwrap();
+    let child_pid = child.id() as i32;
+    let started = wait_for_file(&dir.path().join("started"), Duration::from_secs(30)).await;
+    let pid: Option<i32> = std::fs::read_to_string(dir.path().join("pid")).ok().and_then(|s| s.trim().parse().ok());
+    // SAFETY: plain syscall; the group is the child's own (it leads it).
+    unsafe { libc::killpg(child_pid, libc::SIGINT) };
+    let got = wait_for_file(&dir.path().join("got-sigint"), Duration::from_secs(10)).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let alive_after_sigint = pid.is_some_and(running);
+    let _ = child.kill();
+    let _ = child.wait();
+    let t0 = Instant::now();
+    while pid.is_some_and(|p| !gone(p)) && t0.elapsed() < Duration::from_secs(5) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let survived_parent = pid.is_some_and(|p| !gone(p));
+    if let Some(p) = pid.filter(|_| survived_parent) {
+        // SAFETY: plain syscall; clean up the orphan before failing.
+        unsafe { libc::kill(p, libc::SIGKILL) };
+    }
+    assert!(started && pid.is_some(), "the fake server never started");
+    assert!(got, "the parent did not get SIGINT");
+    assert!(alive_after_sigint, "SIGINT to the terminal's process group stopped llama-server");
+    assert!(!survived_parent, "llama-server outlived its killed parent after a Ctrl-C");
+}

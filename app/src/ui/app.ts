@@ -16,6 +16,8 @@ import { toast } from "./toast";
 
 /** How often the machine card refreshes (power, heat) while idle. */
 const STATUS_EVERY_MS = 60_000;
+/** Wait after setup before the first speed test, so a message sent at once goes first. */
+const SPEED_TEST_DELAY_MS = 1_500;
 
 /** The whole application. */
 export class App {
@@ -87,6 +89,7 @@ export class App {
         void (async () => {
           await this.chat.refreshStatus();
           await this.chat.refreshModels();
+          this.measureSpeedOnce();
           await this.showChat();
         })();
       },
@@ -97,6 +100,42 @@ export class App {
     setChildren(this.root, setup.el);
     // The E2E run (LAH_E2E_AUTOSEND) consents to the first-run download by itself.
     if (this.e2e.autosend) void setup.start();
+  }
+
+  /**
+   * First launch: one short speed test once nothing is running, so the picker
+   * uses this Mac's measured speed from then on. It never blocks the chat; the
+   * machine card shows it. Answers measure speed too, so a failure is only logged.
+   */
+  private measureSpeedOnce(): void {
+    const start = (): void => {
+      if (this.store.speedTest !== null) return;
+      if (this.store.busyIn !== null) {
+        const off = this.store.on("busy", () => {
+          if (this.store.busyIn !== null) return;
+          off();
+          start();
+        });
+        return;
+      }
+      void this.runSpeedTest();
+    };
+    setTimeout(start, SPEED_TEST_DELAY_MS);
+  }
+
+  private async runSpeedTest(): Promise<void> {
+    this.store.speedTest = "running";
+    this.store.emit("speed");
+    try {
+      await this.backend.runSpeedTest();
+      this.store.speedTest = "done";
+    } catch (e) {
+      console.warn(`First-launch speed test failed: ${errText(e)}`);
+      this.store.speedTest = "failed";
+    }
+    await this.chat.refreshModels();
+    await this.chat.refreshStatus();
+    this.store.emit("speed");
   }
 
   private async showChat(): Promise<void> {

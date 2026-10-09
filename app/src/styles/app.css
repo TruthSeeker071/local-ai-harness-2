@@ -1927,6 +1927,20 @@ select {
   font-size: 12.5px;
 }
 
+.radio-status {
+  margin-top: 2px;
+  color: var(--text-2);
+  font-size: 12.5px;
+}
+
+.radio-status.ok {
+  color: var(--ok);
+}
+
+.radio-status.warn {
+  color: var(--warn);
+}
+
 .code-input {
   width: 100%;
   padding: 8px 10px;

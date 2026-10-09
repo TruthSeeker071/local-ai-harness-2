@@ -142,7 +142,7 @@ export function serializeConversation(c: Conversation): object {
 }
 
 /** Change topics the views subscribe to. */
-export type Topic = "status" | "settings" | "models" | "conversations" | "current" | "busy";
+export type Topic = "status" | "settings" | "models" | "conversations" | "current" | "busy" | "speed";
 
 /** Shared app state with simple change notifications. */
 export class Store {
@@ -153,6 +153,8 @@ export class Store {
   current: Conversation | null = null;
   /** Conversation id with an answer or download running, if any. */
   busyIn: string | null = null;
+  /** The first-launch speed test (null when it has not run in this session). */
+  speedTest: "running" | "done" | "failed" | null = null;
 
   private listeners = new Map<Topic, Set<() => void>>();
 

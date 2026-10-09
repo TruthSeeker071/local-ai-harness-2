@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { copyText } from "../ui/clipboard";
 import { toast } from "../ui/toast";
 import type { Backend, FileDropHandler } from "./index";
@@ -16,6 +17,7 @@ import type {
   ModelRow,
   PermissionDecision,
   RespondRequest,
+  RouterStatus,
   Settings,
   Signal,
   SpeedSample,
@@ -78,6 +80,10 @@ export class TauriBackend implements Backend {
     return invoke<SpeedSample>("run_speed_test");
   }
 
+  getRouterStatus(): Promise<RouterStatus> {
+    return invoke<RouterStatus>("get_router_status");
+  }
+
   listConversations(): Promise<ConversationSummary[]> {
     return invoke<ConversationSummary[]>("list_conversations");
   }
@@ -138,10 +144,10 @@ export class TauriBackend implements Backend {
   }
 
   async openExternal(url: string): Promise<void> {
-    // Uses tauri-plugin-opener when the Rust side registers it (permission "opener:default").
-    // Without it the link is copied so the user can paste it into a browser.
+    // tauri-plugin-opener, allowed for http and https URLs only (capabilities/default.json).
+    // If it refuses, the link is copied so the user can paste it into a browser.
     try {
-      await invoke("plugin:opener|open_url", { url });
+      await openUrl(url);
     } catch {
       const copied = await copyText(url);
       toast(copied ? `Link copied. Paste it into your browser: ${url}` : `Open this link in your browser: ${url}`);

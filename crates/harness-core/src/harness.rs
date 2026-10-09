@@ -652,6 +652,15 @@ impl Harness {
             pick = kept;
             kept_loaded = true;
         }
+        // The picker knows which models are installed, not which of their files:
+        // when the chosen file is missing but another of the model's files is on
+        // disk, that copy is what runs (downloads never fetch a second file).
+        if let Some(entry) = catalog.get(&pick.model_id)
+            && self.store.find(entry, &pick.quant).is_none()
+            && let Some(have) = self.find_installed(entry, &pick.quant)
+        {
+            use_installed_quant(&mut pick, entry, &have.quant, &hw, &fb.data.speeds);
+        }
 
         let mut team = if force.solo {
             TeamPlan::solo(pick.context_tokens, "solo requested for this message: one model answers")
@@ -1283,6 +1292,26 @@ fn keep_loaded(cls: &Classification, ctx: &PickContext, best: &Pick, loaded_id: 
     alternatives.truncate(picker::score::MAX_ALTERNATIVES);
     kept.alternatives = alternatives;
     Some(kept)
+}
+
+/// Switch `pick` to the model's installed file `quant` when it fits at the
+/// pick's context, with a reason, and drop the reason for the file it replaces.
+/// A file that does not fit leaves the pick unchanged.
+fn use_installed_quant(pick: &mut Pick, entry: &ModelEntry, quant: &str, hw: &HardwareSnapshot, speeds: &SpeedTable) {
+    let Some(file) = entry.file(quant) else { return };
+    let report = memory::fit_model(hw, entry, file, pick.with_mmproj, pick.context_tokens, 1);
+    if !report.verdict.fits() {
+        return;
+    }
+    let chosen = std::mem::replace(&mut pick.quant, file.quant.clone());
+    pick.fit = report.verdict;
+    pick.est_tokens_per_sec =
+        speeds.get(&entry.id, &file.quant).map(|s| s.decode_tps).or_else(|| memory::est_decode_tps(hw, entry, file));
+    pick.reasons.retain(|r| !r.starts_with(picker::score::HIGH_QUANT_REASON));
+    pick.reasons.push(format!(
+        "Uses the {} file already on this Mac: the {chosen} file it would prefer is not downloaded.",
+        file.quant
+    ));
 }
 
 /// When the plan names a separate helper model that is not installed and

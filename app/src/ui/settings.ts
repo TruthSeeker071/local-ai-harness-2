@@ -2,7 +2,7 @@
 // servers (JSON with validation), show reasoning, the models on this Mac and a
 // speed test. Changes are a draft until "Save", because saving re-opens the harness.
 
-import type { Backend, McpServerConfig, ModelRow, RouterChoice, Settings } from "../backend";
+import type { Backend, McpServerConfig, ModelRow, RouterChoice, RouterStatus, Settings } from "../backend";
 import { h, setChildren, trapFocus } from "./dom";
 import { fitLabel, fmtBytes, fmtTps } from "./format";
 import { icon } from "./icons";
@@ -78,6 +78,9 @@ export class SettingsDrawer {
   private foot = h("div", { class: "drawer-foot" });
   private modelsEl = h("div", { class: "models" });
   private speedBox = h("div", { class: "speed-test" });
+  /** get_router_status: null while checking, a string when the check failed. */
+  private routerStatus: RouterStatus | string | null = null;
+  private routerBox = h("div", { class: "radio-group", role: "radiogroup", "aria-label": "Task router" });
 
   constructor(
     private backend: Backend,
@@ -123,6 +126,7 @@ export class SettingsDrawer {
     this.render();
     closeBtn.focus();
     void this.loadModels();
+    void this.loadRouterStatus();
   }
 
   /** Closes the drawer; unsaved changes are dropped. */
@@ -145,6 +149,16 @@ export class SettingsDrawer {
     } catch (e) {
       toast(`Could not list the models: ${errText(e)}`, "error");
     }
+  }
+
+  private async loadRouterStatus(): Promise<void> {
+    this.routerStatus = null;
+    try {
+      this.routerStatus = await this.backend.getRouterStatus();
+    } catch (e) {
+      this.routerStatus = errText(e);
+    }
+    if (this.draft) this.renderRouter();
   }
 
   private dirty(): boolean {
@@ -242,10 +256,14 @@ export class SettingsDrawer {
   }
 
   private routerEl(): HTMLElement {
+    this.renderRouter();
+    return this.routerBox;
+  }
+
+  private renderRouter(): void {
     const d = this.draft!;
-    return h(
-      "div",
-      { class: "radio-group", role: "radiogroup", "aria-label": "Task router" },
+    setChildren(
+      this.routerBox,
       ROUTERS.map((r) => {
         const id = `router-${r.value}`;
         const input = h("input", { type: "radio", name: "router", id, value: r.value, checked: d.router === r.value });
@@ -255,8 +273,34 @@ export class SettingsDrawer {
             this.renderFoot();
           }
         });
-        return h("label", { class: "radio-row", for: id }, input, h("span", { class: "radio-text" }, h("span", { class: "radio-label", text: r.label }), h("span", { class: "radio-help", text: r.help })));
+        return h(
+          "label",
+          { class: "radio-row", for: id },
+          input,
+          h("span", { class: "radio-text" }, h("span", { class: "radio-label", text: r.label }), h("span", { class: "radio-help", text: r.help }), this.routerStatusEl(r.value)),
+        );
       }),
+    );
+  }
+
+  /** Availability line under the Apple and Arch-Router choices. */
+  private routerStatusEl(choice: RouterChoice): HTMLElement | null {
+    if (choice !== "apple_foundation" && choice !== "arch_router") return null;
+    const st = this.routerStatus;
+    if (st === null) return h("span", { class: "radio-status", text: "Checking..." });
+    if (typeof st === "string") return h("span", { class: "radio-status warn", text: `Could not check: ${st}` });
+    if (choice === "apple_foundation") {
+      const a = st.apple;
+      const text = a.available ? (a.reason ? `Available: ${a.reason}` : "Available") : `Not available: ${a.reason}`;
+      return h("span", { class: `radio-status ${a.available ? "ok" : "warn"}`, text });
+    }
+    const r = st.arch_router;
+    const lic = r.license;
+    return h(
+      "span",
+      { class: `radio-status ${r.installed ? "ok" : "warn"}` },
+      r.installed ? "Installed." : "Not installed.",
+      lic ? [" License: ", h("button", { class: "link-btn", type: "button", onclick: () => void this.backend.openExternal(lic.url) }, lic.name)] : null,
     );
   }
 

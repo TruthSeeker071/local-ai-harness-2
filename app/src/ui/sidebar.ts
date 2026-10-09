@@ -1,10 +1,10 @@
 // The left sidebar: New chat, the conversation list (with inline delete
 // confirmation) and the machine status card at the bottom.
 
-import type { ThermalState } from "../backend";
+import type { Status, ThermalState } from "../backend";
 import type { ChatController } from "./chat/controller";
 import { h, setChildren } from "./dom";
-import { fmtBytes, fmtRam, fmtWhen, powerLabel, thermalLabel } from "./format";
+import { fmtBytes, fmtRam, fmtTps, fmtWhen, powerLabel, thermalLabel } from "./format";
 import { icon } from "./icons";
 import type { Store } from "./state";
 
@@ -53,6 +53,7 @@ export class Sidebar {
     store.on("busy", () => this.renderList());
     store.on("status", () => this.renderCard());
     store.on("models", () => this.renderCard());
+    store.on("speed", () => this.renderCard());
     this.renderList();
     this.renderCard();
   }
@@ -149,6 +150,7 @@ export class Sidebar {
     }
     const hw = s.hardware;
     const loaded = s.loaded_model ? this.store.modelName(s.loaded_model) : "None yet";
+    const speed = this.speedFact(s);
     setChildren(
       this.cardEl,
       h("div", { class: "machine-name" }, icon("chip", 15), h("span", { text: `${hw.chip}, ${fmtRam(hw.total_memory_bytes)}` })),
@@ -159,8 +161,18 @@ export class Sidebar {
         fact("Power", powerLabel(hw.power, hw.battery_percent)),
         fact("Heat", h("span", { class: "heat" }, h("span", { class: `heat-dot ${heatClass(hw.thermal)}`, "aria-hidden": "true" }), thermalLabel(hw.thermal))),
         fact("Loaded", loaded),
+        speed ? fact("Measured speed", speed) : null,
       ),
     );
+  }
+
+  /** The first-launch speed test while it runs, then the measured speed of the loaded (or default) model. */
+  private speedFact(s: Status): HTMLElement | null {
+    if (this.store.speedTest === "running") return h("span", { class: "muted", text: "Measuring..." });
+    const id = s.loaded_model ?? s.default_model?.model_id;
+    const row = id ? this.store.models.find((m) => m.id === id) : undefined;
+    if (!row || !row.speed_measured || row.est_tokens_per_sec === null) return null;
+    return h("span", { title: `Writing speed of ${row.name}, measured on this Mac`, text: fmtTps(row.est_tokens_per_sec) });
   }
 }
 

@@ -7,6 +7,7 @@ mod commands;
 mod events;
 mod files;
 mod gate;
+mod router_status;
 mod snapshot;
 mod state;
 
@@ -21,6 +22,7 @@ fn main() {
 
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .setup(move |app| {
             let state = AppState::new(data_dir.clone());
             state.start_open();
@@ -40,6 +42,7 @@ fn main() {
             commands::list_models,
             commands::remove_model,
             commands::run_speed_test,
+            commands::get_router_status,
             commands::list_conversations,
             commands::load_conversation,
             commands::save_conversation,

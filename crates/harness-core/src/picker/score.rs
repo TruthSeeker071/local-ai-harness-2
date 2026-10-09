@@ -31,6 +31,8 @@ pub const MAX_ALTERNATIVES: usize = 6;
 pub const TYPICAL_CHAT_CONTEXT: u32 = 16_384;
 /// Higher-precision file the picker moves to when there is room and speed to spare.
 pub const HIGH_QUANT: &str = "Q8_0";
+/// Start of the reason added when the pick moved to `HIGH_QUANT`.
+pub const HIGH_QUANT_REASON: &str = "Uses the 8-bit file";
 
 /// Context to start the engine with when the model allows it, before capping.
 pub fn default_context(task: TaskKind, needed: u32) -> u32 {
@@ -457,7 +459,7 @@ fn pick_inner(
     let mut reasons = reasons(cls, best, &all, hw, constrained, &nominal_id, &nominal_name, switched_hot);
     if upgraded {
         reasons.push(format!(
-            "Uses the 8-bit file ({}, {:.1} GB) instead of the default 4-bit one: it fits comfortably and stays fast enough, \
+            "{HIGH_QUANT_REASON} ({}, {:.1} GB) instead of the default 4-bit one: it fits comfortably and stays fast enough, \
              and loses less quality to compression.",
             best.file.quant,
             gb(best.file.size_bytes)
