@@ -442,3 +442,18 @@ fn more_programming_and_math_and_research_phrases() {
         .collect();
     assert!(failures.is_empty(), "{} misclassified:\n{}", failures.len(), failures.join("\n"));
 }
+
+#[test]
+fn ranking_several_files_is_research() {
+    let resumes: Vec<Attachment> =
+        ["jd.txt", "cv_a.pdf", "cv_b.pdf", "cv_c.pdf"].iter().map(|n| file(n, AttachmentKind::Pdf, 200_000, Some(8_000))).collect();
+    for text in ["score each resume against the JD one by one", "rank these candidates for the role"] {
+        let c = classify_rules(&with_files(text, resumes.clone()));
+        assert_eq!(c.task, TaskKind::Research, "{text}: {:?}", c.signals);
+        assert!(c.splittable, "{text}");
+        assert!(has_signal(&c, "4 attachments to compare"), "{:?}", c.signals);
+    }
+    // One file is not a team task, ranked or not.
+    let c = classify_rules(&with_files("rank the risks in this plan", vec![file("plan.pdf", AttachmentKind::Pdf, 200_000, Some(8_000))]));
+    assert_ne!(c.task, TaskKind::Research, "{:?}", c.signals);
+}

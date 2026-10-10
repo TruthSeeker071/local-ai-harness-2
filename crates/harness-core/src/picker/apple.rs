@@ -205,6 +205,12 @@ mod tests {
         path
     }
 
+    /// A router on `helper` with a deadline no busy test machine misses (the
+    /// 4 s default failed once while the whole suite ran right after a build).
+    fn patient(helper: PathBuf) -> AppleRouter {
+        AppleRouter::with_helper(helper).with_timeout(Duration::from_secs(30))
+    }
+
     #[tokio::test]
     async fn helper_answer_becomes_the_classification() {
         let dir = tempfile::tempdir().unwrap();
@@ -215,7 +221,7 @@ cat > '{}'
 echo '{{"task":"research","confidence":0.8,"splittable":true,"needs_tools":true}}'"#,
             seen.display()
         );
-        let router = AppleRouter::with_helper(fake_helper(dir.path(), "ok-helper", &body));
+        let router = patient(fake_helper(dir.path(), "ok-helper", &body));
         let req = UserRequest {
             text: "look into the three vendors and tell me which is best".into(),
             attachments: vec![Attachment { name: "notes.txt".into(), kind: AttachmentKind::Text, bytes: 4000, text_chars: Some(4000) }],
@@ -236,6 +242,14 @@ echo '{{"task":"research","confidence":0.8,"splittable":true,"needs_tools":true}
         assert_eq!(sent["history_tokens"], json!(120));
     }
 
+    #[test]
+    fn helper_instructions_are_the_router_prompt() {
+        let swift = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../helpers/apple-router/main.swift");
+        let swift = std::fs::read_to_string(swift).unwrap();
+        let block = format!("let instructions = \"\"\"\n{}\n\"\"\"", crate::picker::router::ROUTER_SYSTEM);
+        assert!(swift.contains(&block), "main.swift's instructions differ from ROUTER_SYSTEM in router.rs");
+    }
+
     #[tokio::test]
     async fn long_text_is_cut_before_it_is_sent() {
         let req = UserRequest { text: "a".repeat(50_000), ..Default::default() };
@@ -254,7 +268,7 @@ echo '{{"task":"research","confidence":0.8,"splittable":true,"needs_tools":true}
 echo '{{"task":"code","confidence":0.9,"splittable":false,"needs_tools":false}}'"#,
             count.display()
         );
-        let router = AppleRouter::with_helper(fake_helper(dir.path(), "off-helper", &body));
+        let router = patient(fake_helper(dir.path(), "off-helper", &body));
         let req = UserRequest { text: "hmm, thoughts on this?".into(), ..Default::default() };
         let rules = classify_rules(&req);
         let err = router.classify(&req, &rules).await.unwrap_err();
@@ -285,14 +299,14 @@ echo '{{"task":"code","confidence":0.9,"splittable":false,"needs_tools":false}}'
         let rules = classify_rules(&req);
 
         let failing = fake_helper(dir.path(), "failing", &format!("{check}\necho '{{\"error\":\"the request did not fit\"}}'\nexit 1"));
-        let err = AppleRouter::with_helper(failing).classify(&req, &rules).await.unwrap_err();
+        let err = patient(failing).classify(&req, &rules).await.unwrap_err();
         assert!(format!("{err:#}").contains("the request did not fit"), "{err:#}");
 
         let unknown = fake_helper(dir.path(), "unknown", &format!("{check}\necho '{{\"task\":\"poetry\",\"confidence\":0.9,\"splittable\":false,\"needs_tools\":false}}'"));
-        assert!(AppleRouter::with_helper(unknown).classify(&req, &rules).await.is_err());
+        assert!(patient(unknown).classify(&req, &rules).await.is_err());
 
         let garbage = fake_helper(dir.path(), "garbage", &format!("{check}\necho 'not json'"));
-        assert!(AppleRouter::with_helper(garbage).classify(&req, &rules).await.is_err());
+        assert!(patient(garbage).classify(&req, &rules).await.is_err());
     }
 
     #[tokio::test]

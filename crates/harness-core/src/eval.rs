@@ -30,6 +30,8 @@ use std::time::Instant;
 pub const DEFAULT_PROFILES: [&str; 2] = ["mac-16gb", "mac-32gb"];
 /// A threshold above every confidence: the router answers every request.
 pub const ALWAYS: f32 = 2.0;
+/// Router time a default setting may add to an average request (docs/EVAL.md).
+pub const LATENCY_BUDGET_MS: f64 = 1000.0;
 /// Context of the main engine when `harness eval` loads a model as the router.
 pub const EVAL_ROUTER_CONTEXT: u32 = 8192;
 
@@ -263,6 +265,13 @@ pub struct Metrics {
     pub mean_router_ms: Option<f64>,
 }
 
+impl Metrics {
+    /// Router time added to an average request: call rate times mean call latency.
+    pub fn added_ms_per_request(&self) -> f64 {
+        self.router_call_rate * self.mean_router_ms.unwrap_or(0.0)
+    }
+}
+
 /// Outcomes of one method on a set of items, with the gold picks.
 pub struct Scored<'a> {
     pub items: Vec<&'a EvalItem>,
@@ -347,11 +356,16 @@ impl<'a> Scored<'a> {
     }
 
     /// The best threshold on these outcomes (agreed lines): highest mean pick
-    /// agreement, then highest task accuracy, then fewest router calls.
-    pub fn tune(&self, judge: &PickJudge) -> (f32, Metrics) {
+    /// agreement, then highest task accuracy, then fewest router calls. With
+    /// `max_added_ms`, only thresholds whose added latency per request stays
+    /// within it compete (0, rules only, always does).
+    pub fn tune(&self, judge: &PickJudge, max_added_ms: Option<f64>) -> (f32, Metrics) {
         let mut best: Option<(f32, Metrics)> = None;
         for t in self.candidate_thresholds() {
             let m = self.metrics(t, true, judge);
+            if t > 0.0 && max_added_ms.is_some_and(|max| m.added_ms_per_request() > max) {
+                continue;
+            }
             let better = match &best {
                 None => true,
                 Some((_, b)) => {
@@ -367,17 +381,43 @@ impl<'a> Scored<'a> {
         best.expect("there is always at least one candidate threshold")
     }
 
-    /// Items (agreed or not) whose task or splittable flag is wrong at `threshold`.
-    pub fn mistakes(&self, threshold: f32) -> Vec<(&EvalItem, &Classification)> {
+    /// Items (agreed or not) whose task or splittable flag is wrong at
+    /// `threshold`, or whose pick differs from the gold pick on some profile.
+    pub fn mistakes(&self, threshold: f32, judge: &PickJudge) -> Vec<Mistake<'_>> {
+        let profiles = judge.profiles();
         self.items
             .iter()
             .zip(&self.outcomes)
-            .filter_map(|(item, o)| {
+            .zip(&self.gold_picks)
+            .filter_map(|((item, o), gold_picks)| {
                 let (cls, _) = o.at(threshold);
-                (cls.task != item.gold_task || cls.splittable != item.gold_splittable).then_some((*item, cls))
+                let picks: Vec<PickMiss> = profiles
+                    .iter()
+                    .zip(judge.picks(cls).into_iter().zip(gold_picks))
+                    .filter(|(_, (got, want))| got != *want)
+                    .map(|(profile, (got, want))| PickMiss { profile: profile.clone(), got, gold: want.clone() })
+                    .collect();
+                let wrong = cls.task != item.gold_task || cls.splittable != item.gold_splittable || !picks.is_empty();
+                wrong.then_some(Mistake { item, cls, picks })
             })
             .collect()
     }
+}
+
+/// A request sorted wrongly, or picked differently from its gold classification.
+pub struct Mistake<'a> {
+    pub item: &'a EvalItem,
+    pub cls: &'a Classification,
+    /// Profiles where the pick differs from the gold pick.
+    pub picks: Vec<PickMiss>,
+}
+
+/// The model picked from the predicted and from the gold classification on one profile.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PickMiss {
+    pub profile: String,
+    pub got: Result<String, String>,
+    pub gold: Result<String, String>,
 }
 
 /// Mean F1 over the task kinds that appear as gold or predicted in `pairs` (gold, predicted).
@@ -472,7 +512,7 @@ mod tests {
         // Rules: a sure greeting (0.9) and an unsure medium message (0.5).
         let unsure = "I have been thinking about whether to move to a new city next year. My friends are mostly here, \
                       but the job market there looks better and the weather is nicer. I am not sure how much each matters.";
-        let items = vec![
+        let items = [
             item("r001", "hi there!", TaskKind::Chat, false, true),
             item("r002", unsure, TaskKind::Reasoning, false, true),
             item("r003", "hello", TaskKind::Chat, false, false),
@@ -503,11 +543,16 @@ mod tests {
 
         let ts = scored.candidate_thresholds();
         assert_eq!(ts, vec![0.0, 0.7, ALWAYS]);
-        let (best, m) = scored.tune(&judge);
+        let (best, m) = scored.tune(&judge, None);
         assert_eq!(best, 0.7);
         assert!((m.task_accuracy - 1.0).abs() < 1e-9);
+        // A budget no call fits leaves the rules.
+        let (best, m) = scored.tune(&judge, Some(-1.0));
+        assert_eq!(best, 0.0);
+        assert_eq!(m.router_calls, 0);
+        assert!((unsure_only.added_ms_per_request() - 0.5 * unsure_only.mean_router_ms.unwrap()).abs() < 1e-9);
 
-        let wrong: Vec<&str> = scored.mistakes(0.0).iter().map(|(i, _)| i.id.as_str()).collect();
+        let wrong: Vec<&str> = scored.mistakes(0.0, &judge).iter().map(|m| m.item.id.as_str()).collect();
         assert_eq!(wrong, vec!["r002"]);
     }
 

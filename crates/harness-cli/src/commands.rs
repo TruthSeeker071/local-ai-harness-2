@@ -836,6 +836,8 @@ struct EvalMistake {
     confidence: f32,
     source: picker::ClassifierSource,
     signals: Vec<String>,
+    /// Profiles where the model differs from the one the gold classification gets.
+    picks: Vec<eval::PickMiss>,
     text: String,
 }
 
@@ -850,6 +852,9 @@ struct EvalReport {
     rows: Vec<EvalRow>,
     /// Best threshold on this split (dev sweeps only).
     best_threshold: Option<f32>,
+    /// Best threshold whose added router time per request stays within
+    /// `eval::LATENCY_BUDGET_MS` (dev sweeps only).
+    best_threshold_within_budget: Option<f32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     mistakes: Option<Vec<EvalMistake>>,
 }
@@ -953,6 +958,7 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
         all: rules.metrics(0.0, false, &judge),
     }];
     let mut best_threshold = None;
+    let mut best_threshold_within_budget = None;
     let mut router_label = None;
     let mut mistakes_at = (&rules, 0.0f32);
     let scored;
@@ -969,8 +975,9 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
         let chosen = match args.threshold {
             Some(t) => t,
             None => {
-                let (t, _) = scored.tune(&judge);
+                let (t, _) = scored.tune(&judge, None);
                 best_threshold = Some(t);
+                best_threshold_within_budget = Some(scored.tune(&judge, Some(eval::LATENCY_BUDGET_MS)).0);
                 t
             }
         };
@@ -980,18 +987,19 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
 
     let mistakes = args.errors.then(|| {
         let (s, t) = mistakes_at;
-        s.mistakes(t)
+        s.mistakes(t, &judge)
             .into_iter()
-            .map(|(item, c)| EvalMistake {
-                id: item.id.clone(),
-                gold_task: item.gold_task,
-                gold_splittable: item.gold_splittable,
-                task: c.task,
-                splittable: c.splittable,
-                confidence: c.confidence,
-                source: c.source,
-                signals: c.signals.clone(),
-                text: item.text.chars().take(160).collect::<String>().replace('\n', " "),
+            .map(|m| EvalMistake {
+                id: m.item.id.clone(),
+                gold_task: m.item.gold_task,
+                gold_splittable: m.item.gold_splittable,
+                task: m.cls.task,
+                splittable: m.cls.splittable,
+                confidence: m.cls.confidence,
+                source: m.cls.source,
+                signals: m.cls.signals.clone(),
+                picks: m.picks,
+                text: m.item.text.chars().take(160).collect::<String>().replace('\n', " "),
             })
             .collect::<Vec<_>>()
     });
@@ -1004,6 +1012,7 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
         router: router_label,
         rows,
         best_threshold,
+        best_threshold_within_budget,
         mistakes,
     };
     if cli.json {
@@ -1029,7 +1038,7 @@ fn print_eval(r: &EvalReport) {
         println!("\n{title}");
         let mut headers: Vec<String> = ["method", "n>", "task %>", "macro F1>", "split %>"].iter().map(|s| s.to_string()).collect();
         headers.extend(r.profiles.iter().map(|p| format!("pick {p} %>")));
-        headers.extend(["router calls %>", "mean ms>", "errors>"].iter().map(|s| s.to_string()));
+        headers.extend(["router calls %>", "mean ms>", "added ms>", "errors>"].iter().map(|s| s.to_string()));
         let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
         let mut t = Table::new(&header_refs);
         for row in &r.rows {
@@ -1038,6 +1047,7 @@ fn print_eval(r: &EvalReport) {
             cells.extend(m.pick_agreement.iter().map(|p| pct(p.agreement)));
             cells.push(pct(m.router_call_rate));
             cells.push(m.mean_router_ms.map(|ms| format!("{ms:.0}")).unwrap_or_else(|| "-".into()));
+            cells.push(format!("{:.0}", m.added_ms_per_request()));
             cells.push(m.router_errors.to_string());
             t.row(cells);
         }
@@ -1046,8 +1056,14 @@ fn print_eval(r: &EvalReport) {
     if let Some(t) = r.best_threshold {
         println!("\nBest threshold on this split (pick agreement, then task accuracy, then fewer calls): {t:.3}");
     }
+    if let Some(t) = r.best_threshold_within_budget {
+        println!(
+            "Best threshold adding at most {:.0} ms of router time per request: {t:.3}",
+            harness_core::eval::LATENCY_BUDGET_MS
+        );
+    }
     if let Some(mistakes) = &r.mistakes {
-        println!("\nWrong on {} requests:", mistakes.len());
+        println!("\nWrong task, splittable flag or pick on {} requests:", mistakes.len());
         for m in mistakes {
             println!(
                 "{}  gold {}{}  got {}{} ({:.2}, {})  {}",
@@ -1060,6 +1076,10 @@ fn print_eval(r: &EvalReport) {
                 output::source(m.source),
                 m.signals.join("; ")
             );
+            let name = |r: &Result<String, String>| r.clone().unwrap_or_else(|e| format!("no pick ({e})"));
+            for p in &m.picks {
+                println!("      {}: picks {}, gold picks {}", p.profile, name(&p.got), name(&p.gold));
+            }
             println!("      {}", m.text);
         }
     }

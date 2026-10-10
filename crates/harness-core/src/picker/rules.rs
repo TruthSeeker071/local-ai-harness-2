@@ -74,8 +74,9 @@ static RESEARCH: LazyLock<Regex> = LazyLock::new(|| {
     re(r"(?i)\b(research|survey|lit(?:erature)? reviews?|find sources|cite sources|with sources|with citations|compare these|compare the following|compare them|deep dive|investigate|look into|state of the art|market analysis|competitive analysis|pros and cons|trade-?offs between|(?:using|based on|from|reading) (?:online |user |customer |expert )?reviews|search (?:the web|online))\b")
 });
 
+/// A compare ask. Ranking several things, or going through them one by one, is one too.
 static COMPARE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(compar(?:e|es|ing|ison)|pros and cons|differences?|versus|vs\.?|which (?:is|one is) (?:best|better)|summari[sz]e (?:each|all|them))\b")
+    re(r"(?i)\b(compar(?:e|es|ing|ison)|pros and cons|differences?|versus|vs\.?|which (?:is|one is) (?:best|better)|summari[sz]e (?:each|all|them)|rank(?:s|ed|ing)?|one by one)\b")
 });
 
 /// "X, Y and Z" or "X vs Y vs Z": three or more options.

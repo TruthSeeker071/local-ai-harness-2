@@ -85,7 +85,10 @@ impl Default for HarnessConfig {
             simulate: None,
             catalog_url: None,
             curated_only: true,
-            router: RouterChoice::LoadedModel,
+            // Rules only: on the test split no router beat the rules on picks
+            // within the latency budget (docs/EVAL.md). 0.6 is in the dev-tuned
+            // range (0.55, 0.6] for the loaded 9B, for users who turn a router on.
+            router: RouterChoice::Off,
             router_threshold: 0.6,
             agents_enabled: true,
             workspace_roots: Vec::new(),

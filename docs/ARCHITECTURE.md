@@ -9,18 +9,20 @@ crates/harness-core   library: parts A-E below, plus store and feedback
 crates/harness-cli    `harness` test tool (phase 1)
 app/                  Tauri v2 app (phase 2+): src-tauri (Rust) + web UI (TypeScript)
 catalog/catalog.json  model catalog (hosted data file; embedded copy is the offline fallback)
-scripts/              catalog builder, sidecar fetch, release scripts
+helpers/apple-router  Swift helper for the Apple on-device router (bundled as Contents/MacOS/lah-apple-router)
+scripts/              catalog builder, sidecar fetch, Apple router build, release scripts
 ```
 
 | Part | Module | Job |
 | --- | --- | --- |
 | A Hardware scanner | `hardware` | chip, RAM, AI budget (Metal `recommendedMaxWorkingSetSize`), free disk, power, thermal; `simulate()` profiles |
 | B Model catalog | `catalog`, `memory` | sizes per quant, KV cost, strengths, license, quality; fit and context math |
-| C Task picker | `picker` | rules, optional router model, score and pick; feedback adjusts scores |
+| C Task picker | `picker` | rules, optional router model (`router` loaded model, `arch_router`, `apple`), score and pick; feedback adjusts scores |
 | D Agent manager | `agents` | solo vs team, helper count, orchestrator, tools, permission gate, MCP |
 | E Engine | `engine` | llama-server child process per role; OpenAI-compatible client with schema-forced JSON |
 | | `store` | find installed GGUFs, resumable downloads with disk check |
 | | `feedback` | on-device thumbs/retry tallies and measured speeds |
+| | `eval` | scores rules and routers on the labeled request set (`harness eval`, results in `docs/EVAL.md`) |
 
 ## Facts measured on the dev machine (16 GB M1 Pro, macOS 26.5)
 

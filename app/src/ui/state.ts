@@ -147,7 +147,7 @@ export type Topic = "status" | "settings" | "models" | "conversations" | "curren
 /** Shared app state with simple change notifications. */
 export class Store {
   status: Status | null = null;
-  settings: Settings = { agents_enabled: true, router: "loaded_model", workspace_roots: [], mcp_servers: [], show_reasoning: false };
+  settings: Settings = { agents_enabled: true, router: "off", workspace_roots: [], mcp_servers: [], show_reasoning: false };
   models: ModelRow[] = [];
   conversations: ConversationSummary[] = [];
   current: Conversation | null = null;

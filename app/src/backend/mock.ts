@@ -57,7 +57,7 @@ class Cancelled extends Error {
 }
 
 function defaultSettings(): Settings {
-  return { agents_enabled: true, router: "loaded_model", workspace_roots: [], mcp_servers: [], show_reasoning: false };
+  return { agents_enabled: true, router: "off", workspace_roots: [], mcp_servers: [], show_reasoning: false };
 }
 
 function readJson<T>(key: string, fallback: T): T {

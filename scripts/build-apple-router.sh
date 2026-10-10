@@ -52,6 +52,8 @@ write_stub() {
   why="${why//\"/\'}"
   why="${why//\\//}"
   local message="STUB lah-apple-router: the real helper could not be built ($why), so Apple's on-device model is not available in this build"
+  # A compiled stub when a C compiler works (it always does where the Rust app builds), else a shell script.
+  local compiled=0
   if command -v cc >/dev/null 2>&1; then
     cat >"$WORK/stub.c" <<EOF
 /* STUB lah-apple-router, written by scripts/build-apple-router.sh because the real helper could not be built. */
@@ -68,19 +70,24 @@ int main(int argc, char **argv) {
 EOF
     if cc -O2 -arch arm64 -mmacosx-version-min="$MIN_MACOS" -o "$WORK/stub" "$WORK/stub.c" 2>"$WORK/stub.log"; then
       cp "$WORK/stub" "$OUT"
+      compiled=1
     else
-      cat "$WORK/stub.log" >&2
-      die "the stub helper did not compile either"
+      log "the C stub did not compile either ($(head -n 1 "$WORK/stub.log")); writing a shell stub"
     fi
-  else
+  fi
+  if [[ $compiled -eq 0 ]]; then
     cat >"$OUT" <<EOF
 #!/bin/sh
 # STUB lah-apple-router, written by scripts/build-apple-router.sh because the real helper could not be built.
 if [ "\$1" = "--check" ]; then
-  printf '%s\n' '{"available":false,"reason":"$message"}'
+  cat <<'JSON'
+{"available":false,"reason":"$message"}
+JSON
   exit 0
 fi
-printf '%s\n' '{"error":"$message"}'
+cat <<'JSON'
+{"error":"$message"}
+JSON
 exit 1
 EOF
   fi
