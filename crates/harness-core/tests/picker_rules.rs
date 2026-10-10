@@ -371,3 +371,74 @@ fn everyday_requests_classify_sensibly() {
         .collect();
     assert!(failures.is_empty(), "{} misclassified:\n{}", failures.len(), failures.join("\n"));
 }
+
+// Fixes from the phase 4 dev-split review (docs/EVAL.md).
+
+#[test]
+fn signal_free_requests_past_a_few_words_are_unsure() {
+    // Short enough to be small talk: sure.
+    let c = classify_rules(&req("Any tips for sleeping better tonight?"));
+    assert_eq!(c.task, TaskKind::Chat);
+    assert!(approx(c.confidence, 0.9), "{}", c.confidence);
+    // A real ask the rules cannot read (no listed words, or another language): unsure, so a router may decide.
+    for text in [
+        "go through every supplier contract in the shared folder and tell me which renewal dates are coming up",
+        "Fasse mir die wichtigsten Unterschiede der beiden Mietverträge zusammen, Punkt für Punkt bitte",
+    ] {
+        let c = classify_rules(&req(text));
+        assert_eq!(c.task, TaskKind::Chat, "{text}");
+        assert!(c.confidence < 0.6, "{text}: {}", c.confidence);
+        assert!(has_signal(&c, "no task signals"), "{:?}", c.signals);
+    }
+}
+
+#[test]
+fn a_greeting_word_does_not_make_a_long_request_small_talk() {
+    let c = classify_rules(&req("thanks, now turn the meeting notes from earlier into a list of action items with owners"));
+    assert!(!has_signal(&c, "greeting"), "{:?}", c.signals);
+    assert!(c.confidence < 0.6, "{}", c.confidence);
+    let c = classify_rules(&req("thanks, that worked!"));
+    assert!(has_signal(&c, "greeting"));
+    assert!(approx(c.confidence, 0.9));
+}
+
+#[test]
+fn a_long_conversation_is_a_long_document() {
+    let long = UserRequest { text: "now pull out every deadline mentioned in it".into(), attachments: vec![], history_tokens: 40_000 };
+    let c = classify_rules(&long);
+    assert_eq!(c.task, TaskKind::LongDocument);
+    assert!(approx(c.confidence, 0.7), "{}", c.confidence);
+    assert!(has_signal(&c, "long conversation: about 40,0"), "{:?}", c.signals);
+    assert_eq!(c.context_tokens_needed, 40_000 + estimate_tokens(&long.text) + answer_room(TaskKind::LongDocument));
+    // Clear task signals still win over the history.
+    let code = UserRequest { text: "write a function that parses those dates".into(), attachments: vec![], history_tokens: 40_000 };
+    assert_eq!(classify_rules(&code).task, TaskKind::Code);
+    // A short history changes nothing.
+    let short = UserRequest { text: "now pull out every deadline mentioned in it".into(), attachments: vec![], history_tokens: 3_000 };
+    assert_eq!(classify_rules(&short).task, TaskKind::Chat);
+}
+
+#[test]
+fn more_programming_and_math_and_research_phrases() {
+    let cases = [
+        ("what does this crontab line do: 0 4 * * 1", TaskKind::Code),
+        ("set up a cron job that backs up my photos nightly", TaskKind::Code),
+        ("give me a shell one-liner that counts lines in all csv files", TaskKind::Code),
+        ("should session tokens go in sessionStorage or a cookie", TaskKind::Code),
+        ("how long should a JWT stay valid", TaskKind::Code),
+        ("how many ways can 6 people sit around a round table", TaskKind::Reasoning),
+        ("how many different arrangements of the letters in BANANA are there", TaskKind::Reasoning),
+        ("write a lit review of studies on four day work weeks", TaskKind::Research),
+        // Everyday senses stay chat.
+        ("tell me a funny one-liner about cats", TaskKind::Chat),
+        ("what are some good color combinations for a living room", TaskKind::Chat),
+    ];
+    let failures: Vec<String> = cases
+        .iter()
+        .filter_map(|(text, want)| {
+            let c = classify_rules(&req(text));
+            (c.task != *want).then(|| format!("{text:?}: got {} want {want} ({:?})", c.task, c.signals))
+        })
+        .collect();
+    assert!(failures.is_empty(), "{} misclassified:\n{}", failures.len(), failures.join("\n"));
+}

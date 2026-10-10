@@ -361,7 +361,7 @@ pub fn find_llama_server() -> Option<PathBuf> {
 }
 
 /// Rust target triple of this build, as Tauri uses it in sidecar file names.
-fn target_triple() -> Option<&'static str> {
+pub(crate) fn target_triple() -> Option<&'static str> {
     if cfg!(all(target_arch = "aarch64", target_os = "macos")) {
         Some("aarch64-apple-darwin")
     } else if cfg!(all(target_arch = "x86_64", target_os = "macos")) {
@@ -380,7 +380,7 @@ fn target_triple() -> Option<&'static str> {
 }
 
 /// A regular file we may run.
-fn is_executable(p: &Path) -> bool {
+pub(crate) fn is_executable(p: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(p) else {
         return false;
     };

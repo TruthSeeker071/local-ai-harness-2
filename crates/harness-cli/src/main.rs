@@ -75,6 +75,9 @@ pub enum Command {
     CatalogRefresh,
     /// Run a task with a lead and helper agents, printing each agent event.
     Team(TeamArgs),
+    /// Score the picker's sorting on the labeled request set: rules only, and
+    /// rules plus a router model.
+    Eval(EvalArgs),
 }
 
 #[derive(Args)]
@@ -136,6 +139,48 @@ pub struct TeamArgs {
     /// Download missing models without asking.
     #[arg(long)]
     pub yes: bool,
+}
+
+#[derive(Args)]
+pub struct EvalArgs {
+    /// Router to score next to the rules: none, loaded (an installed model loaded
+    /// in llama-server with thinking off), apple or arch.
+    #[arg(long, value_enum, default_value = "none")]
+    pub router: EvalRouter,
+    /// Installed model the loaded-model router runs.
+    #[arg(long, default_value = "qwen3.5-9b", value_name = "MODEL")]
+    pub router_model: String,
+    /// Ask the router below this rule confidence (2 = every request). Without it
+    /// every useful threshold is scored and the best one reported (dev only).
+    #[arg(long, value_name = "T")]
+    pub threshold: Option<f32>,
+    /// dev (ids divisible by 3: tune here), test (the rest: report once) or all.
+    #[arg(long, value_enum, default_value = "dev")]
+    pub split: EvalSplit,
+    /// Simulated profiles for pick agreement, comma separated.
+    #[arg(long, value_delimiter = ',', default_value = "mac-16gb,mac-32gb", value_name = "PROFILES")]
+    pub profiles: Vec<String>,
+    /// The eval set (default: crates/harness-core/tests/eval/requests.jsonl).
+    #[arg(long, value_name = "FILE")]
+    pub file: Option<PathBuf>,
+    /// List the requests sorted wrongly (dev only, so the test split stays unseen).
+    #[arg(long)]
+    pub errors: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum EvalRouter {
+    None,
+    Loaded,
+    Apple,
+    Arch,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum EvalSplit {
+    Dev,
+    Test,
+    All,
 }
 
 #[derive(Clone, Copy, ValueEnum)]

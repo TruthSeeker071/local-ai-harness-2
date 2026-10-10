@@ -99,6 +99,13 @@ pub async fn classify_with(client: &ChatClient, req: &UserRequest, rules: &Class
         ..Default::default()
     };
     let v = client.chat_json(&messages, &router_schema(), &opts).await.context("router request")?;
+    classification_from_answer(&v, rules)
+}
+
+/// Turn a router answer shaped like `router_schema()` into a classification.
+/// Keeps the rules' `needs_vision`, recomputes the context needed for the new
+/// task and adds a "router: <task>" signal. Shared by every router model.
+pub(crate) fn classification_from_answer(v: &Value, rules: &Classification) -> anyhow::Result<Classification> {
     let task_str = v.get("task").and_then(Value::as_str).ok_or_else(|| anyhow!("router answer has no task: {v}"))?;
     let task = TaskKind::parse(task_str).ok_or_else(|| anyhow!("router answered an unknown task {task_str:?}"))?;
     let confidence = v.get("confidence").and_then(Value::as_f64).unwrap_or(0.5) as f32;
@@ -124,30 +131,13 @@ pub async fn classify_with(client: &ChatClient, req: &UserRequest, rules: &Class
 /// The request as the router sees it: the text (long text keeps its start and
 /// end) and one line per attachment.
 fn describe(req: &UserRequest) -> String {
-    let chars = req.text.chars().count();
-    let text = if chars <= ROUTER_TEXT_CHARS {
-        req.text.clone()
-    } else {
-        let half = ROUTER_TEXT_CHARS / 2;
-        let head: String = req.text.chars().take(half).collect();
-        let tail: String = req.text.chars().skip(chars - half).collect();
-        format!("{head}\n[... {} characters left out ...]\n{tail}", chars - 2 * half)
-    };
+    let text = keep_ends(&req.text, ROUTER_TEXT_CHARS);
     let mut out = format!("Request:\n<<<\n{text}\n>>>");
-    if !req.attachments.is_empty() {
+    let lines = attachment_lines(req);
+    if !lines.is_empty() {
         out.push_str("\nAttachments:");
-        for a in &req.attachments {
-            let kind = match a.kind {
-                AttachmentKind::Image => "image",
-                AttachmentKind::Text => "text file",
-                AttachmentKind::Code => "code file",
-                AttachmentKind::Pdf => "PDF",
-                AttachmentKind::Other => "file",
-            };
-            match a.text_chars {
-                Some(n) => out.push_str(&format!("\n- {} ({kind}, about {} tokens)", a.name, n.div_ceil(4))),
-                None => out.push_str(&format!("\n- {} ({kind}, {} bytes)", a.name, a.bytes)),
-            }
+        for line in lines {
+            out.push_str(&format!("\n- {line}"));
         }
     }
     if req.history_tokens > 0 {
@@ -156,8 +146,41 @@ fn describe(req: &UserRequest) -> String {
     out
 }
 
+/// `text` cut to about `max_chars` characters, keeping its start and end with a
+/// note of how much was left out between them.
+pub(crate) fn keep_ends(text: &str, max_chars: usize) -> String {
+    let chars = text.chars().count();
+    if chars <= max_chars {
+        return text.to_string();
+    }
+    let half = max_chars / 2;
+    let head: String = text.chars().take(half).collect();
+    let tail: String = text.chars().skip(chars - half).collect();
+    format!("{head}\n[... {} characters left out ...]\n{tail}", chars - 2 * half)
+}
+
+/// One line per attachment, such as "notes.txt (text file, about 1200 tokens)".
+pub(crate) fn attachment_lines(req: &UserRequest) -> Vec<String> {
+    req.attachments
+        .iter()
+        .map(|a| {
+            let kind = match a.kind {
+                AttachmentKind::Image => "image",
+                AttachmentKind::Text => "text file",
+                AttachmentKind::Code => "code file",
+                AttachmentKind::Pdf => "PDF",
+                AttachmentKind::Other => "file",
+            };
+            match a.text_chars {
+                Some(n) => format!("{} ({kind}, about {} tokens)", a.name, n.div_ceil(4)),
+                None => format!("{} ({kind}, {} bytes)", a.name, a.bytes),
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::picker::classify_rules;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -165,7 +188,7 @@ mod tests {
 
     /// One-request-per-connection HTTP server that answers every chat request
     /// with `content` as the assistant message and records the request bodies.
-    async fn fake_server(content: &'static str) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    pub(crate) async fn fake_server(content: &'static str) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let bodies = Arc::new(std::sync::Mutex::new(Vec::new()));

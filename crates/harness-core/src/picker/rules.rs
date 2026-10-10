@@ -11,6 +11,13 @@ pub const LONG_INPUT_TOKENS: u32 = 24_000;
 pub const IMAGE_TOKENS: u32 = 1024;
 /// A message of at most this many words, with no other signal, is a short chat.
 const SHORT_WORDS: usize = 25;
+/// A message this short with no task signal is almost always chat. Longer ones
+/// without signals can be any task the rules cannot read (other languages, words
+/// not listed), so the rules are unsure about them and a router may decide.
+const SURE_CHAT_WORDS: usize = 8;
+/// A greeting or thanks counts only in a message of at most this many words:
+/// "ok, based on the report above, write a summary" is not small talk.
+const GREETING_WORDS: usize = 12;
 /// Non-image attachments that, with a compare or research ask, make a research task.
 const RESEARCH_ATTACHMENTS: usize = 3;
 
@@ -60,11 +67,11 @@ static CODE_SYNTAX: LazyLock<Regex> = LazyLock::new(|| {
 /// liver, bugs on plants, compiling a list, a pip in forex, yarn for knitting)
 /// count only in programming phrases.
 static WEAK_CODE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b((?:write|writing|define|defining|call|calling|this|my|recursive|helper|lambda|async|arrow) (?:an? |the )?functions?|functions? (?:that|which|returns?|called|named)|(?:fix|fixing|find|finding|found|this|that) (?:a |the )?bugs?|bugs? in (?:my|the|this) (?:code|function|script|program|app)|buggy|compil(?:e|es|ed|ing|ation) (?:errors?|fails?|failed|time|warnings?)|(?:won'?t|will not|doesn'?t|does not|cannot|can'?t|fails? to|failed to) compile|compilers?|regex(?:es)?|regular expressions?|sql|debug(?:ging)?|refactor(?:ing)?|api|endpoints?|programming|syntax|unit tests?|git|github|repo(?:sitory)?|json|html|css|javascript|typescript|python|segfault|null pointer|(?:my|this|the|write|source|some|following)\s+code|fix (?:this|my) (?:error|crash|exception)s?|cannot find module|module not found|command not found|npm|pip3? install|yarn (?:add|install|run|build|dev|start)|node\.?js|docker|div|flexbox|reactjs|react\.js|react (?:apps?|components?|hooks?|native))\b")
+    re(r"(?i)\b((?:write|writing|define|defining|call|calling|this|my|recursive|helper|lambda|async|arrow) (?:an? |the )?functions?|functions? (?:that|which|returns?|called|named)|(?:fix|fixing|find|finding|found|this|that) (?:a |the )?bugs?|bugs? in (?:my|the|this) (?:code|function|script|program|app)|buggy|compil(?:e|es|ed|ing|ation) (?:errors?|fails?|failed|time|warnings?)|(?:won'?t|will not|doesn'?t|does not|cannot|can'?t|fails? to|failed to) compile|compilers?|regex(?:es)?|regular expressions?|sql|debug(?:ging)?|refactor(?:ing)?|api|endpoints?|programming|syntax|unit tests?|git|github|repo(?:sitory)?|json|html|css|javascript|typescript|python|segfault|null pointer|localstorage|sessionstorage|jwts?|cron(?:tab)?|cron (?:jobs?|expressions?)|(?:bash|shell|unix|terminal|command[- ]line) (?:one[- ]?liners?|scripts?|commands?)|(?:my|this|the|write|source|some|following)\s+code|fix (?:this|my) (?:error|crash|exception)s?|cannot find module|module not found|command not found|npm|pip3? install|yarn (?:add|install|run|build|dev|start)|node\.?js|docker|div|flexbox|reactjs|react\.js|react (?:apps?|components?|hooks?|native))\b")
 });
 
 static RESEARCH: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(research|survey|literature review|find sources|cite sources|with sources|with citations|compare these|compare the following|compare them|deep dive|investigate|look into|state of the art|market analysis|competitive analysis|pros and cons|trade-?offs between|(?:using|based on|from|reading) (?:online |user |customer |expert )?reviews|search (?:the web|online))\b")
+    re(r"(?i)\b(research|survey|lit(?:erature)? reviews?|find sources|cite sources|with sources|with citations|compare these|compare the following|compare them|deep dive|investigate|look into|state of the art|market analysis|competitive analysis|pros and cons|trade-?offs between|(?:using|based on|from|reading) (?:online |user |customer |expert )?reviews|search (?:the web|online))\b")
 });
 
 static COMPARE: LazyLock<Regex> = LazyLock::new(|| {
@@ -77,7 +84,7 @@ static LIST3: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static MATH_WORDS: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b(prove|proof|theorem|lemma|derivative|integral|integrate|differentiate|equations?|solve for|calculate|probability|algebra|geometry|calculus|arithmetic|maths?|mathematical|factorial|prime numbers?|matrix|eigen\w*|logarithm)\b")
+    re(r"(?i)\b(prove|proof|theorem|lemma|derivative|integral|integrate|differentiate|equations?|solve for|calculate|probability|algebra|geometry|calculus|arithmetic|maths?|mathematical|factorial|prime numbers?|matrix|eigen\w*|logarithm|combinatorics|permutations?|how many (?:different |possible )?(?:ways|combinations|arrangements))\b")
 });
 
 static MATH_EXPR: LazyLock<Regex> = LazyLock::new(|| {
@@ -210,6 +217,9 @@ pub fn classify_rules(req: &UserRequest) -> Classification {
     let doc_tokens: u64 = docs.iter().map(|a| attachment_tokens(a)).sum();
     let image_tokens = images as u64 * IMAGE_TOKENS as u64;
     let long_input = text_tokens + doc_tokens > LONG_INPUT_TOKENS as u64;
+    // Earlier turns stay in context too: a short follow-up on a long paste.
+    let history = req.history_tokens as u64;
+    let long_history = !long_input && text_tokens + doc_tokens + history > LONG_INPUT_TOKENS as u64;
 
     // Vision.
     if images == 1 {
@@ -248,6 +258,9 @@ pub fn classify_rules(req: &UserRequest) -> Classification {
     // Long input.
     if long_input {
         signals.push(format!("long input: about {} tokens", fmt_thousands(text_tokens + doc_tokens)));
+    }
+    if long_history {
+        signals.push(format!("long conversation: about {} tokens", fmt_thousands(text_tokens + doc_tokens + history)));
     }
 
     // Research.
@@ -291,7 +304,7 @@ pub fn classify_rules(req: &UserRequest) -> Classification {
 
     // Short chat.
     let words = text.split_whitespace().count();
-    let greeting = GREETING.is_match(text);
+    let greeting = words <= GREETING_WORDS && GREETING.is_match(text);
 
     // Tools.
     let url = URL.is_match(text);
@@ -318,12 +331,17 @@ pub fn classify_rules(req: &UserRequest) -> Classification {
         (TaskKind::Reasoning, graded(reasoning_hits, 0.6, 0.1, 0.8))
     } else if !code_words.is_empty() {
         (TaskKind::Code, graded(code_words.len(), 0.65, 0.05, 0.75))
+    } else if long_history {
+        (TaskKind::LongDocument, 0.7)
     } else if greeting {
         signals.push("greeting".into());
         (TaskKind::Chat, 0.9)
-    } else if words <= SHORT_WORDS {
+    } else if words <= SURE_CHAT_WORDS {
         signals.push("short message".into());
         (TaskKind::Chat, 0.9)
+    } else if words <= SHORT_WORDS {
+        signals.push("short message, no task signals".into());
+        (TaskKind::Chat, 0.55)
     } else {
         signals.push("no clear task signals".into());
         (TaskKind::Chat, 0.5)

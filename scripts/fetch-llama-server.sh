@@ -5,6 +5,8 @@
 #   app/src-tauri/binaries/llama-server-aarch64-apple-darwin  externalBin, bundled as Contents/MacOS/llama-server
 #   app/src-tauri/binaries/lib/*.dylib                        bundle.macOS.frameworks, bundled into Contents/Frameworks
 #   app/src-tauri/binaries/.llama-build                       stamp: pinned build, tarball sha256, staged dylibs
+# It also runs scripts/build-apple-router.sh, which stages the other externalBin
+# (app/src-tauri/binaries/lah-apple-router-aarch64-apple-darwin).
 #
 # Usage: scripts/fetch-llama-server.sh [--force]
 #   --force   download and stage again even if the pinned build is already staged
@@ -47,7 +49,7 @@ for arg in "$@"; do
   case "$arg" in
     --force) FORCE=1 ;;
     -h | --help)
-      sed -n '2,13p' "$0"
+      sed -n '2,15p' "$0"
       exit 0
       ;;
     *) die "unknown argument: $arg (try --help)" ;;
@@ -59,6 +61,10 @@ done
 for tool in curl shasum tar otool install_name_tool codesign xattr plutil; do
   command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool"
 done
+
+# The Apple router helper is the other externalBin. tauri-build fails without it, so stage it on
+# every run; the script never fails for want of Apple's SDK (it writes a labeled stub instead).
+"$ROOT/scripts/build-apple-router.sh"
 
 # Fast path: the pinned build is staged, every file is present and every signature is intact.
 if [[ $FORCE -eq 0 && -f "$STAMP" && -x "$BIN" ]] && [[ "$(head -n 1 "$STAMP")" == "$LLAMA_BUILD $LLAMA_SHA256" ]]; then

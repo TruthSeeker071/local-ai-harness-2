@@ -3,20 +3,25 @@
 
 use crate::output::{self, ctx, fit, gb, gib, print_json, tps, Printer, Style, Table};
 use crate::term::{LineInput, TerminalGate};
-use crate::{ChatArgs, Cli, Command, PickArgs, RunArgs, TeamArgs, Thermal, Vote};
+use crate::{ChatArgs, Cli, Command, EvalArgs, EvalRouter, EvalSplit, PickArgs, RunArgs, TeamArgs, Thermal, Vote};
 use anyhow::{anyhow, bail, Context};
 use harness_core::agents::orchestrator::Cancelled;
 use harness_core::agents::permission::SessionGate;
 use harness_core::agents::{self, PermissionGate, TeamMode, TeamPlan};
-use harness_core::catalog::RefreshOutcome;
-use harness_core::engine::MsgRole;
+use harness_core::catalog::{Catalog, RefreshOutcome};
+use harness_core::engine::{self, MsgRole};
+use harness_core::eval;
 use harness_core::feedback::Signal;
 use harness_core::hardware::{self, HardwareSnapshot, PowerSource, ThermalState};
 use harness_core::harness::{
     self as facade, FileInput, Harness, HarnessConfig, ImageInput, NeedsDownload, Reply, RespondRequest, Turn,
 };
 use harness_core::memory::{self, FitVerdict};
+use harness_core::picker::apple::AppleRouter;
+use harness_core::picker::arch_router::{ArchRouter, ARCH_ROUTER_ID};
+use harness_core::picker::router::LoadedModelRouter;
 use harness_core::picker::{self, Attachment, AttachmentKind, Pick, PickContext, PickError, UserRequest};
+use harness_core::store::ModelStore;
 use harness_core::task::TaskKind;
 use serde::Serialize;
 use std::collections::HashSet;
@@ -84,6 +89,7 @@ async fn run_command(cli: &Cli) -> anyhow::Result<ExitCode> {
             catalog_refresh(&h, cli.json).await?;
         }
         Command::Team(args) => return team(cli, args).await,
+        Command::Eval(args) => return eval(cli, args).await,
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -805,4 +811,256 @@ async fn catalog_refresh(h: &Harness, json: bool) -> anyhow::Result<()> {
         println!("catalog is up to date ({}, {} models)", catalog.updated, catalog.models.len());
     }
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// eval
+
+/// One scored method, as `harness eval --json` prints it.
+#[derive(Serialize)]
+struct EvalRow {
+    method: String,
+    /// The router is asked below this rule confidence (None: rules only).
+    threshold: Option<f32>,
+    agreed: eval::Metrics,
+    all: eval::Metrics,
+}
+
+#[derive(Serialize)]
+struct EvalMistake {
+    id: String,
+    gold_task: TaskKind,
+    gold_splittable: bool,
+    task: TaskKind,
+    splittable: bool,
+    confidence: f32,
+    source: picker::ClassifierSource,
+    signals: Vec<String>,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct EvalReport {
+    file: PathBuf,
+    split: &'static str,
+    items: usize,
+    agreed_items: usize,
+    profiles: Vec<String>,
+    router: Option<String>,
+    rows: Vec<EvalRow>,
+    /// Best threshold on this split (dev sweeps only).
+    best_threshold: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mistakes: Option<Vec<EvalMistake>>,
+}
+
+async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
+    let split = match args.split {
+        EvalSplit::Dev => eval::Split::Dev,
+        EvalSplit::Test => eval::Split::Test,
+        EvalSplit::All => eval::Split::All,
+    };
+    if args.router != EvalRouter::None && args.threshold.is_none() && split != eval::Split::Dev {
+        bail!("tune the threshold on dev (--split dev), then pass it with --threshold for the {} split", split.as_str());
+    }
+    if args.errors && split != eval::Split::Dev {
+        bail!("--errors lists dev requests only, so the {} split stays unseen", split.as_str());
+    }
+    let path = args.file.clone().unwrap_or_else(eval::default_set_path);
+    let all_items = eval::load(&path)?;
+    let items: Vec<&eval::EvalItem> = all_items.iter().filter(|i| i.in_split(split)).collect();
+    if items.is_empty() {
+        bail!("{} has no requests in the {} split", path.display(), split.as_str());
+    }
+    let catalog = Catalog::embedded();
+    let judge = eval::PickJudge::new(catalog.clone(), &args.profiles)?;
+    let data_dir = cli.data_dir.clone().unwrap_or_else(harness_core::paths::app_data_dir);
+
+    let rules_outcomes = eval::classify_all(&items, None, 0.0, |_, _| {}).await;
+    let rules = eval::Scored::new(items.clone(), rules_outcomes, &judge);
+
+    // The router under test, and the engines it runs on (stopped before returning).
+    let engines = match args.router {
+        EvalRouter::Loaded | EvalRouter::Arch => {
+            let server = engine::find_llama_server().ok_or_else(|| anyhow!("llama-server was not found (set LAH_LLAMA_SERVER)"))?;
+            Some(Arc::new(engine::EngineManager::new(server, data_dir.join("logs"))))
+        }
+        EvalRouter::None | EvalRouter::Apple => None,
+    };
+    let routed = async {
+        let router: Box<dyn picker::RouterModel> = match args.router {
+            EvalRouter::None => return Ok(None),
+            EvalRouter::Loaded => {
+                let engines = engines.clone().expect("engines for the loaded model");
+                let store = ModelStore::new(data_dir.join("models"));
+                eprintln!("loading {} as the router...", args.router_model);
+                eval::load_router_model(&engines, &store, &catalog, &args.router_model).await?;
+                Box::new(LoadedModelRouter::new(engines))
+            }
+            EvalRouter::Apple => {
+                let router = AppleRouter::new();
+                let a = router.availability().await;
+                if !a.available {
+                    bail!("Apple's on-device model is not available: {}", a.reason);
+                }
+                Box::new(router)
+            }
+            EvalRouter::Arch => {
+                let engines = engines.clone().expect("engines for Arch-Router");
+                let router = ArchRouter::new(engines, ModelStore::new(data_dir.join("models")), catalog.get(ARCH_ROUTER_ID).cloned());
+                if router.model_path().is_none() {
+                    bail!(
+                        "{ARCH_ROUTER_ID} is not downloaded. Read its license first (commercial use needs a separate license from DigitalOcean), then: harness pull {ARCH_ROUTER_ID}"
+                    );
+                }
+                Box::new(router)
+            }
+        };
+        // One untimed call first: it starts an engine that is not running yet and warms the cache.
+        let warm = UserRequest { text: "Could you help me with something?".into(), ..Default::default() };
+        if let Err(e) = router.classify(&warm, &picker::classify_rules(&warm)).await {
+            eprintln!("warning: the warm-up request failed: {e:#}");
+        }
+        let label = match args.router {
+            EvalRouter::Loaded => format!("loaded model {}", args.router_model),
+            _ => router.name().to_string(),
+        };
+        let call_below = args.threshold.unwrap_or(eval::ALWAYS);
+        let tty = std::io::IsTerminal::is_terminal(&std::io::stderr());
+        let outcomes = eval::classify_all(&items, Some(router.as_ref()), call_below, |done, total| {
+            if tty {
+                eprint!("\r  routed {done}/{total}");
+                if done == total {
+                    eprintln!();
+                }
+            }
+        })
+        .await;
+        anyhow::Ok(Some((label, outcomes)))
+    }
+    .await;
+    if let Some(engines) = &engines
+        && let Err(e) = engines.shutdown().await
+    {
+        eprintln!("warning: stopping llama-server: {e:#}");
+    }
+    let routed = routed?;
+
+    let mut rows = vec![EvalRow {
+        method: "rules only".into(),
+        threshold: None,
+        agreed: rules.metrics(0.0, true, &judge),
+        all: rules.metrics(0.0, false, &judge),
+    }];
+    let mut best_threshold = None;
+    let mut router_label = None;
+    let mut mistakes_at = (&rules, 0.0f32);
+    let scored;
+    if let Some((label, outcomes)) = routed {
+        scored = eval::Scored::new(items.clone(), outcomes, &judge);
+        let thresholds = match args.threshold {
+            Some(t) => vec![t],
+            None => scored.candidate_thresholds().into_iter().filter(|&t| t > 0.0).collect(),
+        };
+        for t in thresholds {
+            let method = if t >= eval::ALWAYS { "router always".to_string() } else { format!("rules + router below {t:.3}") };
+            rows.push(EvalRow { method, threshold: Some(t), agreed: scored.metrics(t, true, &judge), all: scored.metrics(t, false, &judge) });
+        }
+        let chosen = match args.threshold {
+            Some(t) => t,
+            None => {
+                let (t, _) = scored.tune(&judge);
+                best_threshold = Some(t);
+                t
+            }
+        };
+        mistakes_at = (&scored, chosen);
+        router_label = Some(label);
+    }
+
+    let mistakes = args.errors.then(|| {
+        let (s, t) = mistakes_at;
+        s.mistakes(t)
+            .into_iter()
+            .map(|(item, c)| EvalMistake {
+                id: item.id.clone(),
+                gold_task: item.gold_task,
+                gold_splittable: item.gold_splittable,
+                task: c.task,
+                splittable: c.splittable,
+                confidence: c.confidence,
+                source: c.source,
+                signals: c.signals.clone(),
+                text: item.text.chars().take(160).collect::<String>().replace('\n', " "),
+            })
+            .collect::<Vec<_>>()
+    });
+    let report = EvalReport {
+        file: path,
+        split: split.as_str(),
+        items: items.len(),
+        agreed_items: items.iter().filter(|i| i.agreed).count(),
+        profiles: judge.profiles(),
+        router: router_label,
+        rows,
+        best_threshold,
+        mistakes,
+    };
+    if cli.json {
+        print_json(&report);
+    } else {
+        print_eval(&report);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_eval(r: &EvalReport) {
+    println!(
+        "{} split: {} requests ({} agreed) from {}. Router: {}.",
+        r.split,
+        r.items,
+        r.agreed_items,
+        r.file.display(),
+        r.router.as_deref().unwrap_or("none")
+    );
+    println!("Pick agreement: same model from the predicted and the gold classification (downloads allowed, curated only).");
+    let pct = |v: f64| format!("{:.1}", v * 100.0);
+    for (title, agreed) in [("Agreed lines (headline)", true), ("All lines", false)] {
+        println!("\n{title}");
+        let mut headers: Vec<String> = ["method", "n>", "task %>", "macro F1>", "split %>"].iter().map(|s| s.to_string()).collect();
+        headers.extend(r.profiles.iter().map(|p| format!("pick {p} %>")));
+        headers.extend(["router calls %>", "mean ms>", "errors>"].iter().map(|s| s.to_string()));
+        let header_refs: Vec<&str> = headers.iter().map(String::as_str).collect();
+        let mut t = Table::new(&header_refs);
+        for row in &r.rows {
+            let m = if agreed { &row.agreed } else { &row.all };
+            let mut cells = vec![row.method.clone(), m.items.to_string(), pct(m.task_accuracy), format!("{:.3}", m.macro_f1), pct(m.splittable_accuracy)];
+            cells.extend(m.pick_agreement.iter().map(|p| pct(p.agreement)));
+            cells.push(pct(m.router_call_rate));
+            cells.push(m.mean_router_ms.map(|ms| format!("{ms:.0}")).unwrap_or_else(|| "-".into()));
+            cells.push(m.router_errors.to_string());
+            t.row(cells);
+        }
+        println!("{}", t.render());
+    }
+    if let Some(t) = r.best_threshold {
+        println!("\nBest threshold on this split (pick agreement, then task accuracy, then fewer calls): {t:.3}");
+    }
+    if let Some(mistakes) = &r.mistakes {
+        println!("\nWrong on {} requests:", mistakes.len());
+        for m in mistakes {
+            println!(
+                "{}  gold {}{}  got {}{} ({:.2}, {})  {}",
+                m.id,
+                m.gold_task,
+                if m.gold_splittable { "+split" } else { "" },
+                m.task,
+                if m.splittable { "+split" } else { "" },
+                m.confidence,
+                output::source(m.source),
+                m.signals.join("; ")
+            );
+            println!("      {}", m.text);
+        }
+    }
 }
