@@ -64,7 +64,7 @@ No `LAH_DEFAULT_MODEL`: setup downloads this PC's real default (qwen3.5-9b, its 
    - `decision.pick.model_id` is `qwen3.5-9b` with `context_tokens` 16384. Plugged in and cool, the pick names `Q8_0` (as the simulation does); the engine still runs the installed `Q4_K_M` file, because any installed file of the picked model is used before downloading another.
    - `decision.hardware`: `os` `windows`, `gpus[0].name` `NVIDIA GeForce RTX 2080 Ti`, `gpus[0].vram_bytes` 11811160064, `ai_budget_bytes` the same, `memory_bandwidth_gbps` 616, `power` `ac`.
    - `status.llama_server` is the `llama-server.exe` in the install folder.
-   - `reply.decode_tps` around 30 to 60. Single digits mean the model ran on the CPU.
+   - `reply.decode_tps` in the tens of tokens per second. Single digits mean the model ran on the CPU.
 2. `%TEMP%\lah-e2e-stderr.log`: `harness ready` with the same llama_server path, `llama-server ready`, and no `no watchdog for llama-server` warning.
 3. `$data\logs\llama-main.log` (llama.cpp's own output): `found 1 CUDA devices` with `NVIDIA GeForce RTX 2080 Ti, compute capability 7.5`, `offloaded N/N layers to GPU` (both numbers equal), a `CUDA0 model buffer size` line, and no `out of memory` or `failed to allocate`. Windows itself keeps part of the VRAM for the desktop; if the 9B load fails or spills into shared memory (very slow), that is the budget, not the build: report the log.
 4. No console window opened while the app ran, and afterwards `Get-Process llama-server -ErrorAction SilentlyContinue` prints nothing.
@@ -88,11 +88,12 @@ for T in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
 done
 ```
 
-The two `--config` lines skip aws-lc-sys's C build (it needs the target's C headers); `cargo check` never links, so nothing else needs them. The app crate also needs a Windows resource compiler (`llvm-rc` plus the Windows SDK) for tauri-winres, and on Linux the GTK and WebKitGTK development files; the Mac has neither, so check it in CI or on the target machine.
+The two `--config` lines skip aws-lc-sys's C build (it needs the target's C headers); `cargo check` never links, so nothing else needs them. `cargo check -p local-ai-harness-app --target x86_64-pc-windows-msvc` stops in build scripts, not in our code: tauri-build first needs the staged sidecar (`binaries/llama-server-x86_64-pc-windows-msvc.exe`), then tauri-winres needs `llvm-rc` (not on this Mac). On Linux it needs the GTK and WebKitGTK development files. Check the app crate in CI or on the target machine.
 
 ## Known gaps
 
 - Nothing here has run on real Windows or Linux hardware; the Windows and Linux test suites have not run either (CI is written but there is no remote yet).
+- `scripts/fetch-llama-server.ps1` has never been executed (no PowerShell on the Mac). Its pinned hashes match the GitHub release API for b11476 and the zip listings (files at the zip root, every DLL it requires present) were read from the release. `scripts/fetch-llama-server-linux.sh` has not run either; the library list in `tauri.linux.conf.json` was checked against the b11476 tarballs (NEEDED entries and `RUNPATH $ORIGIN` read with objdump).
 - Registry display keys outlive removed cards: a card that was swapped out without uninstalling its driver can still be listed with its old VRAM. NVIDIA cards come from `nvidia-smi` first, so this only affects AMD and Intel entries.
 - Integrated AMD and Intel GPUs report only their small dedicated carve-out; at 2 GiB or more it becomes the AI budget, which undercounts what llama.cpp's Vulkan backend can use.
 - The CUDA installer carries about 1.2 GB of NVIDIA and llama.cpp DLLs.

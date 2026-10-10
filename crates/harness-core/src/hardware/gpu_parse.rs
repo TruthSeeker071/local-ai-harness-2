@@ -283,8 +283,7 @@ pub(super) fn parse_reg_adapter(text: &str) -> Option<RegistryAdapter> {
     let name = value("DriverDesc").map(|v| v.data.clone()).filter(|d| !d.is_empty())?;
     let vram_bytes = ["HardwareInformation.qwMemorySize", "HardwareInformation.MemorySize"]
         .iter()
-        .find_map(|wanted| value(wanted).and_then(reg_number))
-        .filter(|&bytes| bytes >= MIN_PLAUSIBLE_VRAM_BYTES);
+        .find_map(|wanted| value(wanted).and_then(reg_number).filter(|&bytes| bytes >= MIN_PLAUSIBLE_VRAM_BYTES));
     let vendor = value("MatchingDeviceId")
         .and_then(|v| pci_vendor_in(&v.data))
         .map(vendor_for_pci)
@@ -303,7 +302,7 @@ fn reg_number(value: &RegValue) -> Option<u64> {
         }
         "REG_BINARY" => {
             let hex = value.data.as_bytes();
-            if hex.is_empty() || hex.len() % 2 != 0 || hex.len() > 16 {
+            if hex.is_empty() || !hex.len().is_multiple_of(2) || hex.len() > 16 {
                 return None;
             }
             hex.chunks(2).rev().try_fold(0u64, |acc, pair| {
@@ -622,6 +621,9 @@ mod tests {
         assert_eq!(parse_reg_adapter(&garbage).unwrap().vram_bytes, None);
         let zero = key("    DriverDesc    REG_SZ    Zero Adapter\n    HardwareInformation.qwMemorySize    REG_QWORD    0x0");
         assert_eq!(parse_reg_adapter(&zero).unwrap().vram_bytes, None);
+        // An unusable 64-bit size falls back to the 32-bit one.
+        let fallback = format!("{zero}    HardwareInformation.MemorySize    REG_DWORD    0x80000000\n");
+        assert_eq!(parse_reg_adapter(&fallback).unwrap().vram_bytes, Some(2 * GIB));
         let odd_binary = key("    DriverDesc    REG_SZ    Odd\n    HardwareInformation.MemorySize    REG_BINARY    0000080");
         assert_eq!(parse_reg_adapter(&odd_binary).unwrap().vram_bytes, None);
         // A key without a DriverDesc, or an empty one, is no adapter.

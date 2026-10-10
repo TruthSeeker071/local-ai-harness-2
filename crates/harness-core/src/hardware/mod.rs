@@ -347,7 +347,9 @@ fn volume_free_bytes(_dir: &Path) -> Option<u64> {
 
 /// Runs a command-line tool and returns its stdout. None when the tool is
 /// missing, exits with an error, or runs longer than `TOOL_TIMEOUT` (it is
-/// then killed). Meant for tools with short output.
+/// then killed). Stdout is read while the tool runs: a tool that fills the
+/// pipe (4 KB on Windows, where one display adapter's `reg query` is often
+/// larger) would otherwise block until the timeout.
 fn run_tool(program: &str, args: &[&str]) -> Option<String> {
     let mut command = Command::new(program);
     command
@@ -362,6 +364,11 @@ fn run_tool(program: &str, args: &[&str]) -> Option<String> {
         command.creation_flags(0x0800_0000);
     }
     let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).map(|_| out)
+    });
     let deadline = Instant::now() + TOOL_TIMEOUT;
     let status = loop {
         match child.try_wait() {
@@ -377,8 +384,7 @@ fn run_tool(program: &str, args: &[&str]) -> Option<String> {
     if !status.success() {
         return None;
     }
-    let mut out = Vec::new();
-    child.stdout.take()?.read_to_end(&mut out).ok()?;
+    let out = reader.join().ok()?.ok()?;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
@@ -557,5 +563,30 @@ mod other {
 
     pub(super) fn thermal() -> ThermalState {
         ThermalState::Nominal
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_tool;
+
+    /// Output larger than any pipe buffer (64 KB on macOS and Linux, 4 KB on
+    /// Windows) comes back whole instead of blocking the tool until the timeout.
+    #[cfg(unix)]
+    #[test]
+    fn run_tool_reads_output_larger_than_the_pipe() {
+        let out = run_tool("/bin/sh", &["-c", "yes 0123456789 | head -c 300000"]).expect("sh runs");
+        assert_eq!(out.len(), 300_000);
+        assert_eq!(run_tool("/bin/sh", &["-c", "exit 3"]), None);
+        assert_eq!(run_tool("no-such-tool-lah", &[]), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn run_tool_reads_output_larger_than_the_pipe() {
+        let out = run_tool("cmd", &["/C", "for /L %i in (1,1,2000) do @echo 0123456789"]).expect("cmd runs");
+        assert_eq!(out.lines().count(), 2000);
+        assert_eq!(run_tool("cmd", &["/C", "exit 3"]), None);
+        assert_eq!(run_tool("no-such-tool-lah", &[]), None);
     }
 }

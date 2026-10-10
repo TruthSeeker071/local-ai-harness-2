@@ -186,7 +186,9 @@ async fn search_text_finds_matches_and_skips_junk() {
 
     let out = call(&s.reg, "search_text", json!({"pattern": "need(le)", "path": ".", "max_results": 10})).await;
     assert!(out.ok, "{}", out.text);
-    assert!(out.text.contains("src/main.rs:2: println!(\"needle\");"), "{}", out.text);
+    // Paths come back with the system's separator ("src\main.rs" on Windows).
+    let hit = format!("src{}main.rs:2: println!(\"needle\");", std::path::MAIN_SEPARATOR);
+    assert!(out.text.contains(&hit), "{}", out.text);
     for junk in ["git", "deps", "hidden", "bin.dat", "huge.txt"] {
         assert!(!out.text.contains(junk), "{junk} should be skipped: {}", out.text);
     }
