@@ -4,7 +4,7 @@ use harness_core::agents::permission::{AllowAll, DenyAll};
 use harness_core::agents::tools::{wrap_untrusted, ToolOutcome};
 use harness_core::agents::{PermissionDecision, PermissionGate, PermissionRequest, Risk, Tool, ToolRegistry, ToolSpec};
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,6 +14,28 @@ struct Setup {
     root: PathBuf,
     outside: PathBuf,
     reg: ToolRegistry,
+}
+
+/// Makes `link` point at `target`. Windows allows that only with Developer
+/// Mode or admin rights; without them this returns false (with a note) and
+/// the caller skips its symlink checks.
+fn symlink(target: &Path, link: &Path) -> bool {
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    let made = if target.is_dir() {
+        std::os::windows::fs::symlink_dir(target, link)
+    } else {
+        std::os::windows::fs::symlink_file(target, link)
+    };
+    match made {
+        Ok(()) => true,
+        Err(e) if cfg!(windows) => {
+            eprintln!("note: cannot make symlinks here ({e}), skipping the symlink checks");
+            false
+        }
+        Err(e) => panic!("symlink {}: {e}", link.display()),
+    }
 }
 
 fn setup() -> Setup {
@@ -114,8 +136,9 @@ async fn path_traversal_is_refused() {
     }
 
     // Symlink inside the root pointing out of it, to a file and to a folder.
-    std::os::unix::fs::symlink(&outside_file, s.root.join("link.txt")).unwrap();
-    std::os::unix::fs::symlink(&s.outside, s.root.join("linkdir")).unwrap();
+    if !symlink(&outside_file, &s.root.join("link.txt")) || !symlink(&s.outside, &s.root.join("linkdir")) {
+        return;
+    }
     for path in ["link.txt", "linkdir/passwords.txt"] {
         let out = call(&s.reg, "read_file", json!({"path": path})).await;
         assert!(!out.ok && out.text.contains("outside the shared folders"), "{path}: {}", out.text);
@@ -242,8 +265,7 @@ async fn risky_asks_with_a_summary_and_read_only_does_not_ask() {
 #[tokio::test]
 async fn write_outside_the_roots_is_refused_even_when_allowed() {
     let s = setup();
-    std::os::unix::fs::symlink(&s.outside, s.root.join("linkdir")).unwrap();
-    std::os::unix::fs::symlink(s.outside.join("new.txt"), s.root.join("dangling.txt")).unwrap();
+    let linked = symlink(&s.outside, &s.root.join("linkdir")) && symlink(&s.outside.join("new.txt"), &s.root.join("dangling.txt"));
     let abs = s.outside.join("abs.txt");
     for path in [
         "../secret/evil.txt",
@@ -252,6 +274,9 @@ async fn write_outside_the_roots_is_refused_even_when_allowed() {
         "linkdir/evil.txt",
         "dangling.txt",
     ] {
+        if !linked && (path == "linkdir/evil.txt" || path == "dangling.txt") {
+            continue;
+        }
         let out = s.reg.call_checked("lead", "write_file", json!({"path": path, "content": "x"}), &AllowAll).await;
         assert!(!out.ok, "{path} should be refused: {}", out.text);
     }
@@ -416,6 +441,7 @@ async fn fetch_url_refuses_odd_ipv4_forms_and_ipv4_inside_ipv6() {
 
 /// Runs `name` on its own thread and runtime; None when it does not finish
 /// within `limit` (a tool that blocks its thread cannot be timed out).
+#[cfg(unix)]
 fn call_with_deadline(reg: ToolRegistry, name: &'static str, args: Value, limit: Duration) -> Option<ToolOutcome> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

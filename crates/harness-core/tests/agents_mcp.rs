@@ -124,6 +124,7 @@ async fn server_that_exits_fails_initialize_quickly() {
     assert!(format!("{err:#}").contains("quitter"), "{err:#}");
 }
 
+#[cfg(unix)]
 fn shell_server(name: &str, script: &str) -> McpServerConfig {
     McpServerConfig {
         name: name.into(),

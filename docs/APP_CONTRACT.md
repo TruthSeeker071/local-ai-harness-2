@@ -129,7 +129,7 @@ Both sides implement it.
 
 ### Testing aids
 
-- `LAH_DATA_DIR`: data folder (default `~/Library/Application Support/com.localaiharness.app`).
+- `LAH_DATA_DIR`: data folder (default `~/Library/Application Support/com.localaiharness.app`; `%LOCALAPPDATA%\com.localaiharness.app` on Windows, `~/.local/share/com.localaiharness.app` on Linux).
 - `LAH_DEFAULT_MODEL=<catalog id>`: replaces the picker's first-launch default in `Status` and `setup_default`, so a smoke test can use a small model already on disk instead of downloading the machine's real default. Not a user setting.
 - `LAH_LLAMA_SERVER`: llama-server binary to use instead of the bundled sidecar.
 - `RUST_LOG`: backend log level (logs go to stderr).
@@ -150,6 +150,6 @@ LAH_DATA_DIR="$HOME/Library/Application Support/com.localaiharness.app-e2e" LAH_
 ## Lifecycle
 
 - The Harness opens in the background at launch; commands wait for it.
-- llama-server is found with `engine::find_llama_server()`: `LAH_LLAMA_SERVER`, then the bundled sidecar next to the executable (`Contents/MacOS/llama-server` in the app bundle, `target/debug/llama-server` in dev), then `PATH`.
-- On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it.
+- llama-server is found with `engine::find_llama_server()`: `LAH_LLAMA_SERVER`, then the bundled sidecar next to the executable (`Contents/MacOS/llama-server` in the app bundle, `llama-server.exe` in the Windows install folder, `/usr/bin/llama-server` from the .deb, `target/debug/llama-server` in dev), then `PATH`.
+- On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it (a `/bin/sh` pipe watcher on macOS and Linux, a kill-on-close job object on Windows).
 - Capabilities: `core:default` (includes event listening), `dialog:default` and `dialog:allow-open`. The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.

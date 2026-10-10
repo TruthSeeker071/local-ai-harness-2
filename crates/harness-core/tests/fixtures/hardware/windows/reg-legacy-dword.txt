@@ -1,0 +1,4 @@
+
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0000
+    DriverDesc    REG_SZ    NVIDIA GeForce GTX 1060 3GB
+    HardwareInformation.MemorySize    REG_DWORD    0xc0000000

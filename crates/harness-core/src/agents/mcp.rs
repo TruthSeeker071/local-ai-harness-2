@@ -79,13 +79,18 @@ impl McpClient {
     /// Spawn the server, send `initialize` + `notifications/initialized`.
     /// `config.env` is added to the inherited environment.
     pub async fn connect(config: McpServerConfig) -> anyhow::Result<McpClient> {
-        let mut child = Command::new(&config.command)
+        let mut command = Command::new(&config.command);
+        command
             .args(&config.args)
             .envs(&config.env)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
+            .kill_on_drop(true);
+        // CREATE_NO_WINDOW: no console window opens next to the (GUI) app.
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        let mut child = command
             .spawn()
             .with_context(|| format!("starting MCP server {} ({})", config.name, config.command))?;
         let stdin = child.stdin.take().ok_or_else(|| anyhow!("MCP server {}: no stdin", config.name))?;

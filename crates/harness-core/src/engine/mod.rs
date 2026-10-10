@@ -26,6 +26,7 @@ const ALL_GPU_LAYERS: i32 = 999;
 const HEALTH_POLL: Duration = Duration::from_millis(200);
 
 /// Grace period between SIGTERM and kill in `LlamaServer::stop`.
+#[cfg(unix)]
 const STOP_GRACE: Duration = Duration::from_secs(5);
 
 /// Log lines quoted in a start error.
@@ -35,6 +36,7 @@ const LOG_TAIL_LINES: usize = 20;
 /// the llama-server pid; its start time is checked again before the kill so a
 /// pid reused after the server already exited is never touched. `ps` comes
 /// from the system folders only.
+#[cfg(unix)]
 const WATCHDOG_SCRIPT: &str = r#"PATH=/bin:/usr/bin
 start=$(ps -o lstart= -p "$1") || exit 0
 read -r _
@@ -109,7 +111,8 @@ impl EngineSpec {
 }
 
 /// A running llama-server child process. Killed on drop, and by its watchdog
-/// if this process dies without dropping it (crash, SIGKILL).
+/// if this process dies without dropping it (crash, SIGKILL). On Windows the
+/// watchdog is a kill-on-close job object instead of a shell.
 ///
 /// Each launch gets a random API key, passed in the environment so it does
 /// not show in `ps` (only processes of the same user can read another's
@@ -122,9 +125,17 @@ pub struct LlamaServer {
     api_key: String,
     // Declared before `child`: dropped (killed) first, so it never fires on
     // a normal drop.
-    _watchdog: Option<tokio::process::Child>,
+    _watchdog: Option<Watchdog>,
     child: tokio::process::Child,
 }
+
+/// What keeps llama-server from outliving this process (see `spawn_watchdog`).
+#[cfg(unix)]
+type Watchdog = tokio::process::Child;
+#[cfg(windows)]
+type Watchdog = job::KillOnClose;
+#[cfg(not(any(unix, windows)))]
+type Watchdog = ();
 
 impl LlamaServer {
     /// Spawn on a free local port, log stdout/stderr to `log_path`, and wait until
@@ -153,16 +164,25 @@ impl LlamaServer {
         let log_err = log.try_clone()?;
         let api_key = random_key().context("making an API key for llama-server")?;
 
-        let mut child = tokio::process::Command::new(binary)
+        let mut command = tokio::process::Command::new(binary);
+        command
             .args(&args)
             .env("LLAMA_API_KEY", &api_key)
             .stdin(Stdio::null())
             .stdout(Stdio::from(log))
             .stderr(Stdio::from(log_err))
-            .kill_on_drop(true)
-            .spawn()
-            .with_context(|| format!("starting {}", binary.display()))?;
+            .kill_on_drop(true);
+        // CREATE_NO_WINDOW: llama-server is a console program; without this a
+        // console window opens next to the (GUI) app.
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        let mut child = command.spawn().with_context(|| format!("starting {}", binary.display()))?;
+        #[cfg(unix)]
         let watchdog = child.id().and_then(spawn_watchdog);
+        #[cfg(windows)]
+        let watchdog = child.raw_handle().and_then(job::kill_on_close);
+        #[cfg(not(any(unix, windows)))]
+        let watchdog: Option<Watchdog> = None;
 
         let base_url = format!("http://127.0.0.1:{port}");
         let client = ChatClient::new(&base_url).with_api_key(&api_key);
@@ -202,24 +222,34 @@ impl LlamaServer {
         self.child.id()
     }
 
-    /// Graceful stop (SIGTERM, then kill after 5 s).
+    /// Graceful stop (SIGTERM, then kill after 5 s). Windows has no SIGTERM
+    /// for a console program without a console, so there it is killed at once
+    /// (llama-server keeps nothing on disk that a hard stop could damage).
     pub async fn stop(mut self) -> anyhow::Result<()> {
         let Some(pid) = self.child.id() else {
             // Already exited and reaped.
             return Ok(());
         };
-        // SAFETY: plain syscall; `pid` is our own child, not yet reaped, so it cannot have been reused.
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGTERM);
+        #[cfg(unix)]
+        {
+            // SAFETY: plain syscall; `pid` is our own child, not yet reaped, so it cannot have been reused.
+            unsafe {
+                libc::kill(pid as libc::pid_t, libc::SIGTERM);
+            }
+            match tokio::time::timeout(STOP_GRACE, self.child.wait()).await {
+                Ok(status) => {
+                    status.context("waiting for llama-server to exit")?;
+                }
+                Err(_) => {
+                    tracing::warn!(pid, "llama-server ignored SIGTERM, killing it");
+                    self.child.kill().await.context("killing llama-server")?;
+                }
+            }
         }
-        match tokio::time::timeout(STOP_GRACE, self.child.wait()).await {
-            Ok(status) => {
-                status.context("waiting for llama-server to exit")?;
-            }
-            Err(_) => {
-                tracing::warn!(pid, "llama-server ignored SIGTERM, killing it");
-                self.child.kill().await.context("killing llama-server")?;
-            }
+        #[cfg(not(unix))]
+        {
+            tracing::debug!(pid, "stopping llama-server");
+            self.child.kill().await.context("killing llama-server")?;
         }
         Ok(())
     }
@@ -332,7 +362,8 @@ impl EngineManager {
 }
 
 /// Locate llama-server: `LAH_LLAMA_SERVER` env var, then a sidecar next to the
-/// current executable (Tauri puts it in `Contents/MacOS/`), then `PATH`.
+/// current executable (Tauri puts it in `Contents/MacOS/` on macOS, the install
+/// folder on Windows, `/usr/bin` on Linux), then `PATH`.
 pub fn find_llama_server() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("LAH_LLAMA_SERVER") {
         let p = PathBuf::from(p);
@@ -424,6 +455,7 @@ fn random_key() -> std::io::Result<String> {
 /// shell blocks reading a pipe whose only writer is this process; the kernel
 /// closes it on exit (crash and SIGKILL included), `read` returns and the
 /// shell kills the server. None, with a warning, when the shell cannot start.
+#[cfg(unix)]
 fn spawn_watchdog(pid: u32) -> Option<tokio::process::Child> {
     let spawned = tokio::process::Command::new("/bin/sh")
         .args(["-c", WATCHDOG_SCRIPT, "lah-watchdog", &pid.to_string()])
@@ -438,6 +470,77 @@ fn spawn_watchdog(pid: u32) -> Option<tokio::process::Child> {
             tracing::warn!(pid, "no watchdog for llama-server, it may outlive a crash: {e}");
             None
         }
+    }
+}
+
+/// Windows watchdog: a job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`
+/// holding llama-server. Only this process has a handle to the job; when it
+/// closes (drop, or the kernel closing every handle of a dead process, crash
+/// and Task Manager included), Windows kills llama-server.
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::RawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+
+    /// Owns the job handle; closing it kills every process in the job.
+    pub(super) struct KillOnClose(HANDLE);
+
+    // SAFETY: a job handle is a plain kernel handle, usable from any thread.
+    unsafe impl Send for KillOnClose {}
+    unsafe impl Sync for KillOnClose {}
+
+    impl Drop for KillOnClose {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is a job handle this value owns and closes once.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// Puts `process` in a new kill-on-close job. None, with a warning, when
+    /// Windows refuses (the server then may outlive a crash of this process).
+    pub(super) fn kill_on_close(process: RawHandle) -> Option<KillOnClose> {
+        match assign(process) {
+            Ok(job) => Some(job),
+            Err(e) => {
+                tracing::warn!("no watchdog for llama-server, it may outlive a crash: {e}");
+                None
+            }
+        }
+    }
+
+    fn assign(process: RawHandle) -> std::io::Result<KillOnClose> {
+        // SAFETY: no security attributes and no name; returns null on failure.
+        let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+        if handle.is_null() {
+            return Err(std::io::Error::last_os_error());
+        }
+        let job = KillOnClose(handle);
+        // SAFETY: the struct is plain old data, so all-zero bytes are valid.
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        // SAFETY: `info` is a valid JOBOBJECT_EXTENDED_LIMIT_INFORMATION of the size passed.
+        let ok = unsafe {
+            SetInformationJobObject(
+                job.0,
+                JobObjectExtendedLimitInformation,
+                (&raw const info).cast(),
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        // SAFETY: `process` is the handle of our own running child.
+        if unsafe { AssignProcessToJobObject(job.0, process.cast()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(job)
     }
 }
 

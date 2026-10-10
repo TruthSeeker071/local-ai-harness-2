@@ -1,0 +1,7 @@
+
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0002
+    DriverDesc    REG_SZ    Intel(R) UHD Graphics 770
+    HardwareInformation.MemorySize    REG_DWORD    0x8000000
+    HardwareInformation.qwMemorySize    REG_QWORD    0x8000000
+    MatchingDeviceId    REG_SZ    pci\ven_8086&dev_4680
+    ProviderName    REG_SZ    Intel Corporation

@@ -37,6 +37,18 @@ fn quick(max_tokens: u32) -> ChatOptions {
 }
 
 /// True when no process with this pid exists.
+#[cfg(windows)]
+fn gone(pid: u32) -> bool {
+    let filter = format!("PID eq {pid}");
+    let out = std::process::Command::new("tasklist")
+        .args(["/FI", &filter, "/NH", "/FO", "CSV"])
+        .output()
+        .expect("tasklist runs");
+    !String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+}
+
+/// True when no process with this pid exists.
+#[cfg(unix)]
 fn gone(pid: u32) -> bool {
     // SAFETY: signal 0 only checks whether the process exists.
     let r = unsafe { libc::kill(pid as libc::pid_t, 0) };

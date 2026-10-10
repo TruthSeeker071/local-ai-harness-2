@@ -1,11 +1,13 @@
-//! Parsers for discrete-GPU tools (nvidia-smi, rocm-smi, sysfs) used on Windows
-//! and Linux, plus Linux power-supply entries. Pure functions over text (and
-//! small readers over a sysfs-shaped folder) so they are unit-tested on any OS.
+//! Parsers for discrete-GPU tools (nvidia-smi, rocm-smi, sysfs, the Windows
+//! registry through `reg query`) used on Windows and Linux, plus Linux
+//! power-supply entries and Windows power status. Pure functions over text
+//! (and small readers over a sysfs-shaped folder) so they are unit-tested on
+//! any OS.
 
-// Linux uses every item here; other systems only part of it (macOS: tests only).
-#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
+// Linux and Windows each use only part of this; macOS uses it in tests only.
+#![allow(dead_code)]
 
-use super::PowerSource;
+use super::{GpuVendor, PowerSource};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -13,6 +15,20 @@ const MIB: u64 = 1024 * 1024;
 
 /// PCI vendor id of AMD GPUs, as in `/sys/class/drm/cardN/device/vendor`.
 pub(super) const AMD_PCI_VENDOR: u16 = 0x1002;
+/// PCI vendor ids of NVIDIA and Intel GPUs.
+pub(super) const NVIDIA_PCI_VENDOR: u16 = 0x10de;
+pub(super) const INTEL_PCI_VENDOR: u16 = 0x8086;
+
+/// Windows display adapter class key. Each installed display driver has a
+/// numbered subkey ("0000", "0001", ...) with its `DriverDesc` and the memory
+/// size the driver publishes.
+pub(super) const DISPLAY_CLASS_KEY: &str =
+    r"HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+
+/// Registry memory sizes below this are not byte counts: the WDK documents
+/// `HardwareInformation.MemorySize` in megabytes, and a driver that follows
+/// it to the letter writes "8192" for an 8 GB card (same floor as llmfit).
+const MIN_PLAUSIBLE_VRAM_BYTES: u64 = 64 * MIB;
 
 /// One GPU as a vendor tool reports it. `vram_bytes` is None when the tool
 /// reports no dedicated memory (NVIDIA unified parts print "[N/A]") or a
@@ -190,6 +206,161 @@ pub(super) fn parse_sysfs_hex(text: &str) -> Option<u16> {
         .or_else(|| text.strip_prefix("0X"))
         .unwrap_or(text);
     u16::from_str_radix(digits, 16).ok()
+}
+
+/// One display adapter from its registry key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RegistryAdapter {
+    pub name: String,
+    pub vendor: GpuVendor,
+    /// None when the driver publishes no plausible memory size.
+    pub vram_bytes: Option<u64>,
+}
+
+/// One value line of `reg query` output: name, type ("REG_SZ", ...) and data
+/// as reg.exe prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct RegValue {
+    pub name: String,
+    pub kind: String,
+    pub data: String,
+}
+
+/// The numbered adapter subkeys ("...\0000") listed by
+/// `reg query <DISPLAY_CLASS_KEY>`. "Configuration", "Properties" and the
+/// class key itself are skipped.
+pub(super) fn parse_reg_adapter_keys(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| line.starts_with("HKEY_"))
+        .filter(|line| {
+            line.rsplit('\\')
+                .next()
+                .is_some_and(|last| last.len() == 4 && last.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+/// Values of the queried key in `reg query <key>` output (no `/s`). reg.exe
+/// prints the key path, its values indented by four spaces with fields
+/// separated by four spaces, then the paths of its subkeys. Lines that do not
+/// have that shape are skipped.
+pub(super) fn parse_reg_values(text: &str) -> Vec<RegValue> {
+    let mut values = Vec::new();
+    let mut headers = 0;
+    for line in text.lines() {
+        if line.starts_with("HKEY_") {
+            headers += 1;
+            continue;
+        }
+        if headers != 1 || !line.starts_with(' ') {
+            continue;
+        }
+        let mut fields = line.trim_start().splitn(3, "    ");
+        let (Some(name), Some(kind)) = (fields.next(), fields.next()) else { continue };
+        if name.is_empty() || !kind.starts_with("REG_") {
+            continue;
+        }
+        values.push(RegValue {
+            name: name.to_string(),
+            kind: kind.trim().to_string(),
+            data: fields.next().unwrap_or("").trim().to_string(),
+        });
+    }
+    values
+}
+
+/// Reads one adapter from `reg query <class key>\00xx` output. None when the
+/// key has no `DriverDesc`. The memory size is the 64-bit
+/// `HardwareInformation.qwMemorySize` (Windows 10 and later drivers), else the
+/// older 32-bit `HardwareInformation.MemorySize` (REG_DWORD or REG_BINARY),
+/// which caps at 4 GB. The vendor comes from the PCI id in
+/// `MatchingDeviceId`, else from the name.
+pub(super) fn parse_reg_adapter(text: &str) -> Option<RegistryAdapter> {
+    let values = parse_reg_values(text);
+    let value = |name: &str| values.iter().find(|v| v.name.eq_ignore_ascii_case(name));
+    let name = value("DriverDesc").map(|v| v.data.clone()).filter(|d| !d.is_empty())?;
+    let vram_bytes = ["HardwareInformation.qwMemorySize", "HardwareInformation.MemorySize"]
+        .iter()
+        .find_map(|wanted| value(wanted).and_then(reg_number))
+        .filter(|&bytes| bytes >= MIN_PLAUSIBLE_VRAM_BYTES);
+    let vendor = value("MatchingDeviceId")
+        .and_then(|v| pci_vendor_in(&v.data))
+        .map(vendor_for_pci)
+        .unwrap_or_else(|| vendor_for_name(&name));
+    Some(RegistryAdapter { name, vendor, vram_bytes })
+}
+
+/// A numeric registry value as reg.exe prints it: REG_DWORD and REG_QWORD as
+/// "0x..." hex, REG_BINARY as hex bytes in memory order (little-endian, at
+/// most 8 of them).
+fn reg_number(value: &RegValue) -> Option<u64> {
+    match value.kind.as_str() {
+        "REG_DWORD" | "REG_QWORD" => {
+            let digits = value.data.strip_prefix("0x").or_else(|| value.data.strip_prefix("0X"))?;
+            u64::from_str_radix(digits, 16).ok()
+        }
+        "REG_BINARY" => {
+            let hex = value.data.as_bytes();
+            if hex.is_empty() || hex.len() % 2 != 0 || hex.len() > 16 {
+                return None;
+            }
+            hex.chunks(2).rev().try_fold(0u64, |acc, pair| {
+                let byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+                Some((acc << 8) | u64::from(byte))
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The vendor id in a PnP id such as `pci\ven_10de&dev_1e07` (any case).
+fn pci_vendor_in(device_id: &str) -> Option<u16> {
+    let lower = device_id.to_ascii_lowercase();
+    let start = lower.find("ven_")? + 4;
+    u16::from_str_radix(lower.get(start..start + 4)?, 16).ok()
+}
+
+fn vendor_for_pci(id: u16) -> GpuVendor {
+    match id {
+        NVIDIA_PCI_VENDOR => GpuVendor::Nvidia,
+        AMD_PCI_VENDOR => GpuVendor::Amd,
+        INTEL_PCI_VENDOR => GpuVendor::Intel,
+        _ => GpuVendor::Other,
+    }
+}
+
+fn vendor_for_name(name: &str) -> GpuVendor {
+    let name = name.to_ascii_lowercase();
+    if name.contains("nvidia") || name.contains("geforce") {
+        GpuVendor::Nvidia
+    } else if name.contains("amd") || name.contains("radeon") {
+        GpuVendor::Amd
+    } else if name.contains("intel") {
+        GpuVendor::Intel
+    } else {
+        GpuVendor::Other
+    }
+}
+
+/// Decides the power source from Windows' `SYSTEM_POWER_STATUS` fields. A
+/// machine without a system battery (`BatteryFlag` 128, a desktop) runs on
+/// mains. `ACLineStatus`: 0 offline, 1 online, 255 unknown.
+/// `BatteryLifePercent`: 255 unknown.
+pub(super) fn interpret_windows_power(ac_line_status: u8, battery_flag: u8, battery_life_percent: u8) -> (PowerSource, Option<u8>) {
+    const NO_SYSTEM_BATTERY: u8 = 128;
+    const UNKNOWN: u8 = 255;
+    if battery_flag != UNKNOWN && battery_flag & NO_SYSTEM_BATTERY != 0 {
+        return (PowerSource::Ac, None);
+    }
+    let percent = (battery_life_percent != UNKNOWN).then(|| battery_life_percent.min(100));
+    let source = match ac_line_status {
+        0 => PowerSource::Battery,
+        1 => PowerSource::Ac,
+        _ => PowerSource::Unknown,
+    };
+    (source, percent)
 }
 
 /// One entry of `/sys/class/power_supply`.
@@ -399,6 +570,79 @@ mod tests {
             vec![gpu("AMD GPU (card0)", None)]
         );
         assert!(read_drm_amd(&fixture_dir("sysfs/does-not-exist")).is_empty());
+    }
+
+    fn adapter(name: &str, vendor: GpuVendor, vram_bytes: Option<u64>) -> Option<RegistryAdapter> {
+        Some(RegistryAdapter { name: name.to_string(), vendor, vram_bytes })
+    }
+
+    #[test]
+    fn registry_class_lists_numbered_adapter_keys() {
+        let class = include_str!("../../tests/fixtures/hardware/windows/reg-class.txt");
+        let keys = parse_reg_adapter_keys(class);
+        let base = r"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+        let expected: Vec<String> = ["0000", "0001", "0002", "0003"].iter().map(|n| format!("{base}\\{n}")).collect();
+        assert_eq!(keys, expected);
+        // reg.exe prints CRLF line ends.
+        assert_eq!(parse_reg_adapter_keys(&class.replace('\n', "\r\n")), expected);
+        assert!(parse_reg_adapter_keys("ERROR: The system was unable to find the specified registry key or value.").is_empty());
+    }
+
+    #[test]
+    fn registry_adapters_from_fixtures() {
+        // The 64-bit size wins over the 32-bit one capped at 4 GB.
+        let ti = include_str!("../../tests/fixtures/hardware/windows/reg-0000-rtx2080ti.txt");
+        assert_eq!(parse_reg_adapter(ti), adapter("NVIDIA GeForce RTX 2080 Ti", GpuVendor::Nvidia, Some(11 * GIB)));
+        assert_eq!(parse_reg_adapter(&ti.replace('\n', "\r\n")), parse_reg_adapter(ti));
+        let amd = include_str!("../../tests/fixtures/hardware/windows/reg-0001-amd-v710.txt");
+        assert_eq!(parse_reg_adapter(amd), adapter("AMD Radeon PRO V710", GpuVendor::Amd, Some(30_064_771_072)));
+        let intel = include_str!("../../tests/fixtures/hardware/windows/reg-0002-intel-uhd.txt");
+        assert_eq!(parse_reg_adapter(intel), adapter("Intel(R) UHD Graphics 770", GpuVendor::Intel, Some(128 * MIB)));
+        let basic = include_str!("../../tests/fixtures/hardware/windows/reg-0003-basic-display.txt");
+        assert_eq!(parse_reg_adapter(basic), adapter("Microsoft Basic Display Adapter", GpuVendor::Other, None));
+    }
+
+    #[test]
+    fn registry_adapters_with_only_the_old_32_bit_size() {
+        // REG_BINARY bytes are little-endian: 00 00 00 80 is 2 GiB.
+        let binary = include_str!("../../tests/fixtures/hardware/windows/reg-legacy-binary.txt");
+        assert_eq!(parse_reg_adapter(binary), adapter("AMD Radeon R7 200 Series", GpuVendor::Amd, Some(2 * GIB)));
+        // No MatchingDeviceId: the vendor comes from the name.
+        let dword = include_str!("../../tests/fixtures/hardware/windows/reg-legacy-dword.txt");
+        assert_eq!(parse_reg_adapter(dword), adapter("NVIDIA GeForce GTX 1060 3GB", GpuVendor::Nvidia, Some(3 * GIB)));
+    }
+
+    #[test]
+    fn registry_malformed_and_implausible_values() {
+        let key = |values: &str| format!("\nHKEY_LOCAL_MACHINE\\X\\0000\n{values}\n");
+        // Megabyte units (the WDK's documented meaning) are not trusted.
+        let megabytes = key("    DriverDesc    REG_SZ    Some Adapter\n    HardwareInformation.MemorySize    REG_DWORD    0x2000");
+        assert_eq!(parse_reg_adapter(&megabytes), adapter("Some Adapter", GpuVendor::Other, None));
+        let garbage = key("    DriverDesc    REG_SZ    Malformed Adapter\n    HardwareInformation.qwMemorySize    REG_QWORD    not-a-number");
+        assert_eq!(parse_reg_adapter(&garbage).unwrap().vram_bytes, None);
+        let zero = key("    DriverDesc    REG_SZ    Zero Adapter\n    HardwareInformation.qwMemorySize    REG_QWORD    0x0");
+        assert_eq!(parse_reg_adapter(&zero).unwrap().vram_bytes, None);
+        let odd_binary = key("    DriverDesc    REG_SZ    Odd\n    HardwareInformation.MemorySize    REG_BINARY    0000080");
+        assert_eq!(parse_reg_adapter(&odd_binary).unwrap().vram_bytes, None);
+        // A key without a DriverDesc, or an empty one, is no adapter.
+        assert_eq!(parse_reg_adapter(&key("    HardwareInformation.qwMemorySize    REG_QWORD    0x2c0000000")), None);
+        assert_eq!(parse_reg_adapter(&key("    DriverDesc    REG_SZ    ")), None);
+        assert_eq!(parse_reg_adapter(""), None);
+        // Values of subkeys (a `/s` dump) are not the adapter's.
+        let nested = format!("{}HKEY_LOCAL_MACHINE\\X\\0000\\Settings\n    DriverDesc    REG_SZ    Other\n", key(""));
+        assert_eq!(parse_reg_adapter(&nested), None);
+    }
+
+    #[test]
+    fn windows_power_status() {
+        // Desktop: no system battery.
+        assert_eq!(interpret_windows_power(1, 128, 255), (PowerSource::Ac, None));
+        assert_eq!(interpret_windows_power(255, 128, 255), (PowerSource::Ac, None));
+        // Laptop plugged in and charging (flag 8), then unplugged at 54%.
+        assert_eq!(interpret_windows_power(1, 8, 80), (PowerSource::Ac, Some(80)));
+        assert_eq!(interpret_windows_power(0, 0, 54), (PowerSource::Battery, Some(54)));
+        // Unknown everything.
+        assert_eq!(interpret_windows_power(255, 255, 255), (PowerSource::Unknown, None));
     }
 
     fn supplies(rel: &str) -> Vec<PowerSupply> {
