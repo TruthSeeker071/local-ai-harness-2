@@ -2,7 +2,7 @@
 //! symlinked in (never copied), an event recorder, and skip checks.
 #![allow(dead_code)]
 
-use harness_core::harness::{EventSink, HarnessConfig, HarnessEvent};
+use harness_core::harness::{EventSink, HarnessConfig, HarnessEvent, RouterChoice};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -33,11 +33,13 @@ pub fn data_dir(link_dev_model: bool) -> Option<tempfile::TempDir> {
     Some(dir)
 }
 
-/// Config for a temp data dir: curated only, router on, agents on.
+/// Config for a temp data dir: curated only, the loaded-model router on (the
+/// default is rules only), agents on.
 pub fn config(dir: &tempfile::TempDir, simulate: Option<&str>) -> HarnessConfig {
     HarnessConfig {
         data_dir: dir.path().to_path_buf(),
         simulate: simulate.map(str::to_string),
+        router: RouterChoice::LoadedModel,
         ..HarnessConfig::default()
     }
 }

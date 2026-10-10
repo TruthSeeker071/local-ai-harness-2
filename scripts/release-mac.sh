@@ -152,6 +152,8 @@ for name in $(tail -n +2 "$TAURI_DIR/binaries/.llama-build"); do
 done
 # Starting the sidecar from inside the bundle proves the rpath and library validation both work.
 "$APP/Contents/MacOS/llama-server" --version 2>&1 | grep '^version:' || die "the bundled llama-server does not start"
+# The Apple router helper (or its labeled stub) must start and answer --check.
+"$APP/Contents/MacOS/lah-apple-router" --check | grep -q '"available"' || die "the bundled lah-apple-router does not answer --check"
 
 if [[ "$MODE" == "release" ]]; then
   # Every Mach-O in the bundle must carry the same Team ID, or library validation fails at runtime.

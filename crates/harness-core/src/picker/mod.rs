@@ -15,6 +15,8 @@ use crate::task::TaskKind;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+pub mod apple;
+pub mod arch_router;
 pub mod router;
 pub mod rules;
 pub mod score;

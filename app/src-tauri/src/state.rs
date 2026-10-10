@@ -280,7 +280,7 @@ mod tests {
             v,
             serde_json::json!({
                 "agents_enabled": true,
-                "router": "loaded_model",
+                "router": "off",
                 "workspace_roots": [],
                 "mcp_servers": [],
                 "show_reasoning": false

@@ -8,10 +8,12 @@
 //! - D `agents`: solo vs lead + helpers, how many helpers, tools and permissions
 //! - E `engine`: llama.cpp server process + OpenAI-compatible client
 //! - `store`: finds and downloads model files; `feedback`: on-device learning
+//! - `eval`: scores the picker's classification against a labeled request set
 
 pub mod agents;
 pub mod catalog;
 pub mod engine;
+pub mod eval;
 pub mod feedback;
 pub mod hardware;
 pub mod harness;

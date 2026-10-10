@@ -8,11 +8,13 @@ The app ships its own engine: the official llama.cpp `llama-server` for macOS ar
 | --- | --- | --- |
 | `app/src-tauri/binaries/llama-server-aarch64-apple-darwin` | `Contents/MacOS/llama-server` | `bundle.externalBin` |
 | `app/src-tauri/binaries/lib/*.dylib` (10 files) | `Contents/Frameworks/` | `bundle.macOS.frameworks` |
+| `app/src-tauri/binaries/lah-apple-router-aarch64-apple-darwin` (built by `scripts/build-apple-router.sh`, which the fetch script runs) | `Contents/MacOS/lah-apple-router` | `bundle.externalBin` |
 
 - `llama-server` links its dylibs as `@rpath/...`. The fetch script keeps its `@loader_path` rpath and adds `@executable_path/../Frameworks`, so it finds them in the bundle. `engine::find_llama_server` looks next to the app executable first, so the app uses this copy.
 - In `tauri dev` and `cargo build`, tauri-build copies the sidecar to `target/debug/llama-server` and the dylibs to `target/Frameworks`, where the same rpath finds them.
 - The binaries need macOS 13.3 (`minos` in every Mach-O), so `minimumSystemVersion` is `13.3`, not 13.0.
 - Everything else they link is macOS itself. `/usr/lib/librdma.dylib` is a weak link (`LC_LOAD_WEAK_DYLIB`) from the binary and most dylibs, so the server still starts on a macOS that does not ship it.
+- `lah-apple-router` is the Swift helper for the Apple on-device router (`helpers/apple-router/main.swift`, `picker/apple.rs`). It needs the macOS 26 SDK to build; it weak-links FoundationModels, so it starts on macOS 13.3 and reports itself unavailable below macOS 26. Without that SDK, or when `swiftc` fails, the build script writes a clearly labeled STUB that answers `--check` with `available: false`, so the bundle still builds and the app uses its rules.
 - **Run `scripts/fetch-llama-server.sh` once before any build of the app crate** (including `cargo test --workspace`). tauri-build fails when the sidecar or a listed dylib is missing. The script is idempotent: it does nothing when the pinned build is already staged (`--force` redoes it).
 
 ## Prerequisites for a public release

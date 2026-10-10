@@ -65,7 +65,7 @@ Settings = {
 }
 ```
 
-Stored at `<data_dir>/settings.json`. Missing fields take their defaults (agents on, `loaded_model` router, no folders, no MCP servers, reasoning hidden). Saving validates (MCP servers need a unique name and a command; workspace folders must be full paths) and, when anything other than `show_reasoning` changed, re-opens the Harness with the new config: running messages are cancelled (they end with `error: "cancelled"`), the new Harness takes over and the old one shuts down, which stops its engines and MCP servers. Downloads keep running.
+Stored at `<data_dir>/settings.json`. Missing fields take their defaults (agents on, `off` router (rules only, see `docs/EVAL.md`), no folders, no MCP servers, reasoning hidden). Saving validates (MCP servers need a unique name and a command; workspace folders must be full paths) and, when anything other than `show_reasoning` changed, re-opens the Harness with the new config: running messages are cancelled (they end with `error: "cancelled"`), the new Harness takes over and the old one shuts down, which stops its engines and MCP servers. Downloads keep running.
 
 ### Setup and downloads
 

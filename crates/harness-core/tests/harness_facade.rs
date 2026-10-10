@@ -245,3 +245,23 @@ async fn installed_quant_stands_in_for_a_missing_preferred_one() {
     assert_eq!(decided.as_deref(), Some("Q4_K_M"), "{events:?}");
     h.shutdown().await;
 }
+
+#[tokio::test]
+async fn unavailable_router_models_fall_back_to_the_rules() {
+    use harness_core::harness::{HarnessConfig, RouterChoice};
+    assert_eq!(HarnessConfig::default().router, RouterChoice::Off, "rules only by default (docs/EVAL.md)");
+    use harness_core::picker::{classify_rules, ClassifierSource};
+    // Arch-Router is not downloaded in a fresh data dir, and the Apple helper is not
+    // next to the test binary: both routers error, so the rules decide. Nothing is downloaded.
+    for router in [RouterChoice::ArchRouter, RouterChoice::AppleFoundation] {
+        let dir = data_dir(false).unwrap();
+        let cfg = HarnessConfig { router, router_threshold: 2.0, ..config(&dir, Some("mac-16gb")) };
+        let h = Harness::open(cfg).await.expect("open");
+        let req = UserRequest { text: "hmm, what do you make of the three offers I got?".into(), ..Default::default() };
+        let d = h.decide(&req, true).await.expect("decision");
+        assert_eq!(d.classification.source, ClassifierSource::Rules, "{router:?}");
+        assert_eq!(d.classification, classify_rules(&req), "{router:?}");
+        assert!(!dir.path().join("models").join("arch-router-1.5b").exists(), "{router:?} downloaded something");
+        h.shutdown().await;
+    }
+}

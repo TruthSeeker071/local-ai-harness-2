@@ -21,6 +21,8 @@ use crate::engine::{
 use crate::feedback::{FeedbackStore, Signal, SpeedSample, SpeedTable};
 use crate::hardware::{self, HardwareSnapshot};
 use crate::memory::{self, Need};
+use crate::picker::apple::AppleRouter;
+use crate::picker::arch_router::{ArchRouter, ARCH_ROUTER_ID};
 use crate::picker::router::LoadedModelRouter;
 use crate::picker::{
     self, rules, Attachment, AttachmentKind, Candidate, Classification, Pick, PickContext, PickError, RouterModel,
@@ -83,7 +85,10 @@ impl Default for HarnessConfig {
             simulate: None,
             catalog_url: None,
             curated_only: true,
-            router: RouterChoice::LoadedModel,
+            // Rules only: on the test split no router beat the rules on picks
+            // within the latency budget (docs/EVAL.md). 0.6 is in the dev-tuned
+            // range (0.55, 0.6] for the loaded 9B, for users who turn a router on.
+            router: RouterChoice::Off,
             router_threshold: 0.6,
             agents_enabled: true,
             workspace_roots: Vec::new(),
@@ -332,10 +337,14 @@ impl Harness {
         let router: Option<Box<dyn RouterModel>> = match cfg.router {
             RouterChoice::Off => None,
             RouterChoice::LoadedModel => Some(Box::new(LoadedModelRouter::new(engines.clone()))),
-            RouterChoice::ArchRouter | RouterChoice::AppleFoundation => {
-                tracing::warn!("router {:?} is not available yet: using rules only", cfg.router);
-                None
-            }
+            // Never downloaded here: while the user has not downloaded it, rules are used.
+            RouterChoice::ArchRouter => Some(Box::new(ArchRouter::new(
+                engines.clone(),
+                ModelStore::new(cfg.data_dir.join("models")),
+                catalog.get(ARCH_ROUTER_ID).cloned(),
+            ))),
+            // Errors (so rules are used) when the helper or Apple Intelligence is unavailable.
+            RouterChoice::AppleFoundation => Some(Box::new(AppleRouter::new())),
         };
 
         Ok(Harness {
