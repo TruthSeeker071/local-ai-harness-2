@@ -1,0 +1,41 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": [
+      "deb",
+      "appimage"
+    ],
+    "externalBin": [
+      "binaries/llama-server",
+      "binaries/linux/libggml-base.so.0",
+      "binaries/linux/libggml-cpu-alderlake.so",
+      "binaries/linux/libggml-cpu-cannonlake.so",
+      "binaries/linux/libggml-cpu-cascadelake.so",
+      "binaries/linux/libggml-cpu-cooperlake.so",
+      "binaries/linux/libggml-cpu-haswell.so",
+      "binaries/linux/libggml-cpu-icelake.so",
+      "binaries/linux/libggml-cpu-ivybridge.so",
+      "binaries/linux/libggml-cpu-piledriver.so",
+      "binaries/linux/libggml-cpu-sandybridge.so",
+      "binaries/linux/libggml-cpu-sapphirerapids.so",
+      "binaries/linux/libggml-cpu-skylakex.so",
+      "binaries/linux/libggml-cpu-sse42.so",
+      "binaries/linux/libggml-cpu-x64.so",
+      "binaries/linux/libggml-cpu-zen4.so",
+      "binaries/linux/libggml-vulkan.so",
+      "binaries/linux/libggml.so.0",
+      "binaries/linux/libllama-common.so.0",
+      "binaries/linux/libllama-server-impl.so",
+      "binaries/linux/libllama.so.0",
+      "binaries/linux/libmtmd.so.0"
+    ],
+    "linux": {
+      "deb": {
+        "depends": [
+          "libgomp1",
+          "libvulkan1"
+        ]
+      }
+    }
+  }
+}

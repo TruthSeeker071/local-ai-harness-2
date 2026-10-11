@@ -45,7 +45,11 @@ fn linked_data_dir() -> Option<tempfile::TempDir> {
     let dir = tempfile::tempdir().unwrap();
     let target = dir.path().join("models").join(DEV_MODEL_ID);
     std::fs::create_dir_all(&target).unwrap();
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&model, target.join(DEV_MODEL_FILE)).unwrap();
+    // Symlinks need Developer Mode on Windows; a hard link only the same volume.
+    #[cfg(not(unix))]
+    std::fs::hard_link(&model, target.join(DEV_MODEL_FILE)).unwrap();
     Some(dir)
 }
 

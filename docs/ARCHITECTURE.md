@@ -24,6 +24,8 @@ scripts/              catalog builder, sidecar fetch, Apple router build, releas
 | | `feedback` | on-device thumbs/retry tallies and measured speeds |
 | | `eval` | scores rules and routers on the labeled request set (`harness eval`, results in `docs/EVAL.md`) |
 
+Windows and Linux (phase 5, built but not yet run on real hardware): `hardware` reads NVIDIA cards from nvidia-smi, AMD from rocm-smi or sysfs (Linux) and AMD and Intel from the display-adapter registry keys (Windows); power from sysfs or `GetSystemPowerStatus`. The app bundles llama.cpp's CUDA or Vulkan build on Windows and its Vulkan or CPU build on Linux. See `docs/WINDOWS.md`.
+
 ## Facts measured on the dev machine (16 GB M1 Pro, macOS 26.5)
 
 - Metal `recommendedMaxWorkingSetSize` = 12,713,115,648 bytes (74% of 17,179,869,184).

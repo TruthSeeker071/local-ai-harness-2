@@ -81,7 +81,7 @@ Without credentials the script builds with ad-hoc signatures and the hardened ru
    ```sh
    curl -fsSL -o /tmp/llama.tgz https://github.com/ggml-org/llama.cpp/releases/download/bNNNNN/llama-bNNNNN-bin-macos-arm64.tar.gz && shasum -a 256 /tmp/llama.tgz
    ```
-3. Set `LLAMA_BUILD` and `LLAMA_SHA256` in `scripts/fetch-llama-server.sh`.
+3. Set `LLAMA_BUILD` and `LLAMA_SHA256` in `scripts/fetch-llama-server.sh`. Move Windows and Linux to the same build: `$LlamaBuild` and the asset hashes in `scripts/fetch-llama-server.ps1`, `LLAMA_BUILD`, `SHA256_VULKAN` and `SHA256_CPU` in `scripts/fetch-llama-server-linux.sh` (see docs/WINDOWS.md).
 4. Run `scripts/fetch-llama-server.sh --force`. It fails if the build drops an engine flag, links a non-system library, needs a newer macOS than `minimumSystemVersion`, or if the dylib set changed (it then prints the exact `frameworks` list to paste into `tauri.conf.json`).
 5. Run the live engine tests against the new build:
    ```sh

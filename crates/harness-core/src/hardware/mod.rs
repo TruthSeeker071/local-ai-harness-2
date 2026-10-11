@@ -22,7 +22,7 @@ mod profiles;
 /// One binary gibibyte.
 const GIB: u64 = 1024 * 1024 * 1024;
 
-/// How long an external tool (`pmset`, `nvidia-smi`, `rocm-smi`) may run
+/// How long an external tool (`pmset`, `nvidia-smi`, `rocm-smi`, `reg`) may run
 /// before it is killed and its answer treated as unknown.
 const TOOL_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -347,7 +347,9 @@ fn volume_free_bytes(_dir: &Path) -> Option<u64> {
 
 /// Runs a command-line tool and returns its stdout. None when the tool is
 /// missing, exits with an error, or runs longer than `TOOL_TIMEOUT` (it is
-/// then killed). Meant for tools with short output.
+/// then killed). Stdout is read while the tool runs: a tool that fills the
+/// pipe (4 KB on Windows, where one display adapter's `reg query` is often
+/// larger) would otherwise block until the timeout.
 fn run_tool(program: &str, args: &[&str]) -> Option<String> {
     let mut command = Command::new(program);
     command
@@ -362,6 +364,11 @@ fn run_tool(program: &str, args: &[&str]) -> Option<String> {
         command.creation_flags(0x0800_0000);
     }
     let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = Vec::new();
+        stdout.read_to_end(&mut out).map(|_| out)
+    });
     let deadline = Instant::now() + TOOL_TIMEOUT;
     let status = loop {
         match child.try_wait() {
@@ -377,13 +384,13 @@ fn run_tool(program: &str, args: &[&str]) -> Option<String> {
     if !status.success() {
         return None;
     }
-    let mut out = Vec::new();
-    child.stdout.take()?.read_to_end(&mut out).ok()?;
+    let out = reader.join().ok()?.ok()?;
     Some(String::from_utf8_lossy(&out).into_owned())
 }
 
 /// Readers for Linux, Windows and other systems without Metal: GPUs from
-/// vendor tools, power from sysfs on Linux, thermal state always nominal.
+/// vendor tools (and the registry on Windows), power from sysfs on Linux and
+/// `GetSystemPowerStatus` on Windows, thermal state always nominal.
 #[cfg(not(target_os = "macos"))]
 mod other {
     use super::{
@@ -435,7 +442,45 @@ mod other {
         let mut gpus = nvidia_gpus(total_memory_bytes);
         #[cfg(target_os = "linux")]
         gpus.extend(amd_gpus());
+        #[cfg(windows)]
+        {
+            // nvidia-smi knows NVIDIA cards best; the registry adds the rest.
+            let have_nvidia = !gpus.is_empty();
+            gpus.extend(
+                registry_gpus()
+                    .into_iter()
+                    .filter(|gpu| !(have_nvidia && gpu.vendor == GpuVendor::Nvidia)),
+            );
+        }
         gpus
+    }
+
+    /// NVIDIA, AMD and Intel display adapters from the Windows registry, with
+    /// the dedicated memory their drivers publish. Adapters of other vendors
+    /// (Microsoft Basic Display, virtual displays) and adapters without a
+    /// memory size are left out.
+    #[cfg(windows)]
+    fn registry_gpus() -> Vec<GpuInfo> {
+        // reg.exe from System32, not whatever a PATH folder holds.
+        let reg = std::env::var_os("SystemRoot")
+            .map(|root| std::path::Path::new(&root).join(r"System32\reg.exe").to_string_lossy().into_owned())
+            .unwrap_or_else(|| "reg".to_string());
+        let Some(class) = run_tool(&reg, &["query", gpu_parse::DISPLAY_CLASS_KEY]) else {
+            return Vec::new();
+        };
+        gpu_parse::parse_reg_adapter_keys(&class)
+            .iter()
+            .filter_map(|key| gpu_parse::parse_reg_adapter(&run_tool(&reg, &["query", key])?))
+            .filter(|adapter| adapter.vendor != GpuVendor::Other)
+            .filter_map(|adapter| {
+                Some(GpuInfo {
+                    vram_bytes: adapter.vram_bytes?,
+                    name: adapter.name,
+                    vendor: adapter.vendor,
+                    unified: false,
+                })
+            })
+            .collect()
     }
 
     /// NVIDIA cards from nvidia-smi. Parts without dedicated memory (GB10,
@@ -499,12 +544,49 @@ mod other {
         gpu_parse::interpret_power_supplies(&supplies)
     }
 
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    pub(super) fn power() -> (PowerSource, Option<u8>) {
+        use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+        // SAFETY: the struct is plain old data, so all-zero bytes are valid.
+        let mut status: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+        // SAFETY: `status` is a valid, writable SYSTEM_POWER_STATUS.
+        if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+            return (PowerSource::Unknown, None);
+        }
+        gpu_parse::interpret_windows_power(status.ACLineStatus, status.BatteryFlag, status.BatteryLifePercent)
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     pub(super) fn power() -> (PowerSource, Option<u8>) {
         (PowerSource::Unknown, None)
     }
 
     pub(super) fn thermal() -> ThermalState {
         ThermalState::Nominal
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::run_tool;
+
+    /// Output larger than any pipe buffer (64 KB on macOS and Linux, 4 KB on
+    /// Windows) comes back whole instead of blocking the tool until the timeout.
+    #[cfg(unix)]
+    #[test]
+    fn run_tool_reads_output_larger_than_the_pipe() {
+        let out = run_tool("/bin/sh", &["-c", "yes 0123456789 | head -c 300000"]).expect("sh runs");
+        assert_eq!(out.len(), 300_000);
+        assert_eq!(run_tool("/bin/sh", &["-c", "exit 3"]), None);
+        assert_eq!(run_tool("no-such-tool-lah", &[]), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn run_tool_reads_output_larger_than_the_pipe() {
+        let out = run_tool("cmd", &["/C", "for /L %i in (1,1,2000) do @echo 0123456789"]).expect("cmd runs");
+        assert_eq!(out.lines().count(), 2000);
+        assert_eq!(run_tool("cmd", &["/C", "exit 3"]), None);
+        assert_eq!(run_tool("no-such-tool-lah", &[]), None);
     }
 }

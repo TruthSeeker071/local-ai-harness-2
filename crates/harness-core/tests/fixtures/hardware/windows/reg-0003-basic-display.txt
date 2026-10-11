@@ -1,0 +1,5 @@
+
+HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0003
+    DriverDesc    REG_SZ    Microsoft Basic Display Adapter
+    MatchingDeviceId    REG_SZ    pci\cc_0300
+    ProviderName    REG_SZ    Microsoft

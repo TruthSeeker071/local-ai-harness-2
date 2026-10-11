@@ -141,7 +141,7 @@ Both sides implement it.
 
 ### Testing aids
 
-- `LAH_DATA_DIR`: data folder (default `~/Library/Application Support/com.localaiharness.app`).
+- `LAH_DATA_DIR`: data folder (default `~/Library/Application Support/com.localaiharness.app`; `%LOCALAPPDATA%\com.localaiharness.app` on Windows, `~/.local/share/com.localaiharness.app` on Linux).
 - `LAH_DEFAULT_MODEL=<catalog id>`: replaces the picker's first-launch default in `Status` and `setup_default`, so a smoke test can use a small model already on disk instead of downloading the machine's real default. Not a user setting.
 - `LAH_LLAMA_SERVER`: llama-server binary to use instead of the bundled sidecar.
 - `LAH_APPLE_ROUTER`: Apple router helper to use for `get_router_status` instead of the one next to the executable.
@@ -163,6 +163,6 @@ LAH_DATA_DIR="$HOME/Library/Application Support/com.localaiharness.app-e2e" LAH_
 ## Lifecycle
 
 - The Harness opens in the background at launch; commands wait for it.
-- llama-server is found with `engine::find_llama_server()`: `LAH_LLAMA_SERVER`, then the bundled sidecar next to the executable (`Contents/MacOS/llama-server` in the app bundle, `target/debug/llama-server` in dev), then `PATH`.
-- On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it. llama-server and its watchdog run in their own process groups, so a terminal Ctrl-C meant for the CLI (which cancels the turn) does not stop the engine.
+- llama-server is found with `engine::find_llama_server()`: `LAH_LLAMA_SERVER`, then the bundled sidecar next to the executable (`Contents/MacOS/llama-server` in the app bundle, `llama-server.exe` in the Windows install folder, `/usr/bin/llama-server` from the .deb, `target/debug/llama-server` in dev), then `PATH`.
+- On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it (a `/bin/sh` pipe watcher on macOS and Linux, a kill-on-close job object on Windows). On macOS and Linux, llama-server and its watchdog run in their own process groups, so a terminal Ctrl-C meant for the CLI (which cancels the turn) does not stop the engine.
 - Capabilities: `core:default` (includes event listening), `dialog:default`, `dialog:allow-open`, and `opener:allow-open-url` scoped to `http://*` and `https://*` only (tauri-plugin-opener; Markdown links and license links open in the default browser, anything else is refused and the link is copied instead). The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.

@@ -5,13 +5,15 @@ use std::path::PathBuf;
 pub const APP_ID: &str = "com.localaiharness.app";
 
 /// `~/Library/Application Support/com.localaiharness.app` on macOS,
-/// `%APPDATA%\com.localaiharness.app` on Windows, `~/.local/share/com.localaiharness.app` on Linux.
+/// `%LOCALAPPDATA%\com.localaiharness.app` on Windows (not the roaming
+/// `%APPDATA%`: model files are many GB and belong to this machine),
+/// `~/.local/share/com.localaiharness.app` on Linux.
 /// Overridable with the `LAH_DATA_DIR` environment variable (tests use this).
 pub fn app_data_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("LAH_DATA_DIR") {
         return PathBuf::from(p);
     }
-    dirs::data_dir()
+    dirs::data_local_dir()
         .unwrap_or_else(|| std::env::temp_dir())
         .join(APP_ID)
 }

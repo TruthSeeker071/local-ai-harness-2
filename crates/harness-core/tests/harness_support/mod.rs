@@ -28,7 +28,11 @@ pub fn data_dir(link_dev_model: bool) -> Option<tempfile::TempDir> {
         };
         let target = dir.path().join("models").join(DEV_MODEL_ID);
         std::fs::create_dir_all(&target).unwrap();
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&model, target.join(DEV_MODEL_FILE)).expect("symlink the dev model");
+        // Symlinks need Developer Mode on Windows; a hard link only the same volume.
+        #[cfg(not(unix))]
+        std::fs::hard_link(&model, target.join(DEV_MODEL_FILE)).expect("hard-link the dev model");
     }
     Some(dir)
 }
