@@ -32,7 +32,8 @@ The plan has five phases, each with a "done when" test. Numbers below come from 
 - Live test `live_team_on_a_simulated_64gb_mac_runs_helpers_at_once` (real llama-server, simulated `mac-64gb`): the plan gave 6 helper slots, the lead planned 3 subtasks for 3 files, all 3 helpers started at 3.8 s, at most 3 ran at once, and the merged answer arrived at 16.1 s.
 - `mac-16gb` research plans 1 helper at a time (`agents_plan.rs`, and `x1` in `harness matrix`). The live orchestrator test on this Mac ran the same 3-part task with 3 slots (23.4 s, max concurrency 3) and with 1 slot (24.9 s, max concurrency 1).
 - Tools: read, list, search and write files inside folders the user shares, fetch web pages, and MCP servers. A planted prompt injection in a workspace file did not cause a write (the permission gate was asked 0 times).
-- Caveats: no real 64 GB Mac was used, and only the 2B model was installed, so the "64 GB" run used qwen3.5-2b as lead and helpers. On a real 64 GB Mac the picker plans qwen3.6-27b as lead with 6 qwen3.5-4b helpers.
+- Acceptance run with the CLI (`harness team`, three files on three topics, qwen3.5-2b and qwen3.5-9b installed): on the real 16 GB Mac the 9B led and its helpers took turns (max concurrency 1, helpers 50.9 s, total 82.2 s); with `--sim mac-64gb` the 9B led and three qwen3.5-2b helpers ran at once (max concurrency 3, helpers 13.4 s, total 71.1 s). A request to save the summary to a file reached the permission prompt; answering "n" left the folder unchanged.
+- Caveats: no real 64 GB Mac was used. The `mac-64gb` runs took that profile's decisions but ran on this 16 GB M1 Pro, so their timings are not real 64 GB timings. The live tests above used only qwen3.5-2b. On a real 64 GB Mac the picker plans qwen3.6-27b as lead with 6 qwen3.5-4b helpers.
 
 ### Phase 4: smarter and faster
 
