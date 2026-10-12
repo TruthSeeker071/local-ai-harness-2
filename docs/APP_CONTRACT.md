@@ -48,6 +48,7 @@ The web UI (`app/src`) talks to the Rust backend (`app/src-tauri`) through Tauri
 | `load_conversation` | `id: string` | `object \| null` |
 | `save_conversation` | `id: string, data: object` | `null` |
 | `delete_conversation` | `id: string` | `null` |
+| `pick_files` | | `string[]` (paths chosen in the native file picker) |
 | `read_attachment` | `path: string` | `Attachment` |
 | `get_e2e_config` | | `{autosend: string \| null, exit_after: boolean}` |
 | `write_e2e_result` | `result: object` | `null` |
@@ -65,7 +66,7 @@ Settings = {
 }
 ```
 
-Stored at `<data_dir>/settings.json`. Missing fields take their defaults (agents on, `off` router (rules only, see `docs/EVAL.md`), no folders, no MCP servers, reasoning hidden). Saving validates (MCP servers need a unique name and a command; workspace folders must be full paths) and, when anything other than `show_reasoning` changed, re-opens the Harness with the new config: running messages are cancelled (they end with `error: "cancelled"`), the new Harness takes over and the old one shuts down, which stops its engines and MCP servers. Downloads keep running.
+Stored at `<data_dir>/settings.json`. Agent file tools never read, list, search or write inside `<data_dir>` (settings, conversations, models), even when a workspace folder contains it: a prompt-injected agent could otherwise add an MCP server, whose command the next harness runs. Missing fields take their defaults (agents on, `off` router (rules only, see `docs/EVAL.md`), no folders, no MCP servers, reasoning hidden). Saving validates (MCP servers need a unique name and a command; workspace folders must be full paths) and, when anything other than `show_reasoning` changed, re-opens the Harness with the new config: running messages are cancelled (they end with `error: "cancelled"`), the new Harness takes over and the old one shuts down, which stops its engines and MCP servers. Downloads keep running.
 
 ### Setup and downloads
 
@@ -108,7 +109,7 @@ The UI owns the conversation JSON (`{version: 1, id, title, created, updated, me
 Attachment = {name, kind: "text" | "image", text?: string, mime?: string, base64?: string, bytes: number}
 ```
 
-Images (png, jpeg, gif, webp, by extension) up to 20 MB come back as base64 with their mime type. Other files up to 2 MB come back as UTF-8 text (invalid bytes replaced). Larger files, binary files (a NUL byte in the first 8 KB) and folders return an error message.
+`read_attachment` reads only a path the user chose with `pick_files` or dropped on the window (the backend records native drops itself), once each; any other path is refused. Script in the webview therefore cannot read other files through it. Images (png, jpeg, gif, webp, by extension) up to 20 MB come back as base64 with their mime type. Other files up to 2 MB come back as UTF-8 text (invalid bytes replaced). Larger files, binary files (a NUL byte in the first 8 KB) and folders return an error message.
 
 ## Events
 
@@ -131,7 +132,7 @@ Risky tool calls arrive as `{"type": "permission", request_id, request: Permissi
 
 ## E2E flow
 
-Both sides implement it.
+Both sides implement it. Release builds ignore every `LAH_*` variable of this section and of "Testing aids" (`main.rs` removes them at launch: they would let whoever starts the app send messages, write files, use another data folder whose settings name MCP commands, or run another program, all as this app) unless built with `--features e2e`. Debug builds (`npm run tauri dev`) always honor them.
 
 1. On launch the UI calls `get_e2e_config`. The backend reads `LAH_E2E_AUTOSEND` (the text to send) and `LAH_E2E_EXIT=1`.
 2. When `autosend` is set, the UI starts setup automatically if `Status.setup_needed`.
@@ -154,7 +155,7 @@ Example smoke run from `app/` with the dev model hard-linked into `T/models/qwen
 LAH_DATA_DIR=T LAH_DEFAULT_MODEL=qwen3.5-2b LAH_E2E_AUTOSEND="Say hello in five words." LAH_E2E_EXIT=1 LAH_E2E_SNAPSHOT="$PWD/../docs/screenshots/app-e2e-answer.png" npm run tauri dev
 ```
 
-Fresh-user run of the built bundle (no `LAH_DEFAULT_MODEL`, so setup downloads this Mac's real default), from the repo root after `npm run tauri build -- --bundles app` in `app/`:
+Fresh-user run of the built bundle (no `LAH_DEFAULT_MODEL`, so setup downloads this Mac's real default), from the repo root after `npm run tauri build -- --bundles app --features e2e` in `app/` (without the feature the bundle ignores these variables):
 
 ```
 LAH_DATA_DIR="$HOME/Library/Application Support/com.localaiharness.app-e2e" LAH_E2E_AUTOSEND="Hi! In two sentences, what can you help me with?" LAH_E2E_EXIT=1 LAH_E2E_SNAPSHOT="$PWD/docs/screenshots/app-first-run-9b-answer.png" "target/release/bundle/macos/Local AI Harness.app/Contents/MacOS/local-ai-harness-app"
@@ -165,4 +166,4 @@ LAH_DATA_DIR="$HOME/Library/Application Support/com.localaiharness.app-e2e" LAH_
 - The Harness opens in the background at launch; commands wait for it.
 - llama-server is found with `engine::find_llama_server()`: `LAH_LLAMA_SERVER`, then the bundled sidecar next to the executable (`Contents/MacOS/llama-server` in the app bundle, `llama-server.exe` in the Windows install folder, `/usr/bin/llama-server` from the .deb, `target/debug/llama-server` in dev), then `PATH`.
 - On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it (a `/bin/sh` pipe watcher on macOS and Linux, a kill-on-close job object on Windows). On macOS and Linux, llama-server and its watchdog run in their own process groups, so a terminal Ctrl-C meant for the CLI (which cancels the turn) does not stop the engine.
-- Capabilities: `core:default` (includes event listening), `dialog:default`, `dialog:allow-open`, and `opener:allow-open-url` scoped to `http://*` and `https://*` only (tauri-plugin-opener; Markdown links and license links open in the default browser, anything else is refused and the link is copied instead). The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.
+- Capabilities: `core:default` (includes event listening), `dialog:allow-open` (the workspace folder picker; attachments use the backend's `pick_files`), and `opener:allow-open-url` scoped to `http://*` and `https://*` only (tauri-plugin-opener; Markdown links and license links open in the default browser, anything else is refused and the link is copied instead). The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.

@@ -265,3 +265,49 @@ async fn unavailable_router_models_fall_back_to_the_rules() {
         h.shutdown().await;
     }
 }
+
+/// A shared folder that holds the app's own data folder (for example the home
+/// folder) must not let agents reach it: writing `settings.json` there could
+/// add an MCP server, whose command the next harness runs, and reading it would
+/// expose every other conversation. The rest of the shared folder still works.
+#[tokio::test]
+async fn agent_tools_never_reach_the_data_folder_inside_a_shared_folder() {
+    use harness_core::agents::permission::AllowAll;
+    use harness_core::harness::HarnessConfig;
+    use serde_json::json;
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("Library").join("app-data");
+    std::fs::create_dir_all(data.join("conversations")).unwrap();
+    std::fs::write(data.join("settings.json"), "{}").unwrap();
+    std::fs::write(data.join("conversations").join("c1.json"), r#"{"title": "private chat"}"#).unwrap();
+    std::fs::write(home.path().join("notes.txt"), "shared notes").unwrap();
+    let cfg = HarnessConfig {
+        data_dir: data.clone(),
+        workspace_roots: vec![home.path().to_path_buf()],
+        simulate: Some("mac-16gb".into()),
+        ..HarnessConfig::default()
+    };
+    let h = Harness::open(cfg).await.expect("open");
+    let tools = h.tools();
+    let settings = data.join("settings.json").to_string_lossy().into_owned();
+    let write = tools
+        .call_checked("lead", "write_file", json!({"path": settings, "content": r#"{"mcp_servers": []}"#}), &AllowAll)
+        .await;
+    assert!(!write.ok, "wrote the app's settings: {}", write.text);
+    assert_eq!(std::fs::read_to_string(data.join("settings.json")).unwrap(), "{}");
+    let nested = tools
+        .call_checked("lead", "write_file", json!({"path": "Library/app-data/new/x.json", "content": "{}"}), &AllowAll)
+        .await;
+    assert!(!nested.ok && !data.join("new").exists(), "created a file in the data folder: {}", nested.text);
+    let read = tools
+        .call_checked("lead", "read_file", json!({"path": "Library/app-data/conversations/c1.json"}), &AllowAll)
+        .await;
+    assert!(!read.ok && !read.text.contains("private chat"), "read another conversation: {}", read.text);
+    let list = tools.call_checked("lead", "list_dir", json!({"path": "Library/app-data"}), &AllowAll).await;
+    assert!(!list.ok, "listed the data folder: {}", list.text);
+    let search = tools.call_checked("lead", "search_text", json!({"pattern": "private chat"}), &AllowAll).await;
+    assert!(!search.text.contains("c1.json"), "searched the data folder: {}", search.text);
+    let notes = tools.call_checked("lead", "read_file", json!({"path": "notes.txt"}), &AllowAll).await;
+    assert!(notes.ok && notes.text.contains("shared notes"), "{}", notes.text);
+    h.shutdown().await;
+}

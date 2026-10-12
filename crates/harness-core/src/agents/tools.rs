@@ -136,7 +136,14 @@ impl ToolRegistry {
     /// size-capped, HTML to text), write_file (Risky, inside `roots`).
     /// Relative paths resolve against `roots[0]`.
     pub fn with_builtins(roots: Vec<PathBuf>) -> ToolRegistry {
-        let roots = Roots::new(roots);
+        ToolRegistry::with_builtins_excluding(roots, Vec::new())
+    }
+
+    /// `with_builtins`, but the file tools never read, list, search or write
+    /// anything inside `excluded` (the app's own data folder), even when a
+    /// shared folder contains it.
+    pub fn with_builtins_excluding(roots: Vec<PathBuf>, excluded: Vec<PathBuf>) -> ToolRegistry {
+        let roots = Roots::excluding(roots, excluded);
         let mut reg = ToolRegistry::new();
         reg.register(Arc::new(ReadFile { roots: roots.clone() }));
         reg.register(Arc::new(ListDir { roots: roots.clone() }));
@@ -215,13 +222,27 @@ impl ToolRegistry {
 // ---------------------------------------------------------------------------
 // Workspace roots
 
-/// The folders the user granted, with symlinks resolved.
+/// The folders the user granted, and folders inside them the tools must never
+/// touch, with symlinks resolved.
 #[derive(Clone)]
-struct Roots(Arc<Vec<PathBuf>>);
+struct Roots(Arc<Vec<PathBuf>>, Arc<Vec<PathBuf>>);
 
 impl Roots {
+    #[cfg(test)]
     fn new(roots: Vec<PathBuf>) -> Roots {
-        Roots(Arc::new(roots.into_iter().map(|r| std::fs::canonicalize(&r).unwrap_or(r)).collect()))
+        Roots::excluding(roots, Vec::new())
+    }
+
+    fn excluding(roots: Vec<PathBuf>, excluded: Vec<PathBuf>) -> Roots {
+        Roots(
+            Arc::new(roots.into_iter().map(|r| std::fs::canonicalize(&r).unwrap_or(r)).collect()),
+            Arc::new(excluded.iter().map(|p| resolve_existing_prefix(p)).collect()),
+        )
+    }
+
+    /// Inside a folder the tools must never touch.
+    fn excluded(&self, real: &Path) -> bool {
+        self.1.iter().any(|x| real.starts_with(x))
     }
 
     /// Relative paths join the first root; absolute paths stay as given.
@@ -232,7 +253,7 @@ impl Roots {
     }
 
     fn contains(&self, real: &Path) -> bool {
-        self.0.iter().any(|r| real.starts_with(r))
+        self.0.iter().any(|r| real.starts_with(r)) && !self.excluded(real)
     }
 
     /// An existing path, symlinks resolved, that must lie inside a root. An
@@ -254,6 +275,9 @@ impl Roots {
     /// `joined` with symlinks resolved, when it exists inside a root.
     fn existing_at(&self, joined: PathBuf, path: &str) -> anyhow::Result<PathBuf> {
         let real = std::fs::canonicalize(joined).map_err(|e| anyhow!("{path}: {e}"))?;
+        if self.excluded(&real) {
+            bail!("{path} is in the app's own data folder, which agents may not use");
+        }
         if !self.contains(&real) {
             bail!("{path} is outside the shared folders");
         }
@@ -280,6 +304,9 @@ impl Roots {
                 }
             }
             let target: PathBuf = rest.iter().fold(base, |acc, c| acc.join(c));
+            if self.excluded(&target) {
+                bail!("{path} is in the app's own data folder, which agents may not use");
+            }
             if !self.contains(&target) {
                 bail!("{path} is outside the shared folders");
             }
@@ -303,6 +330,9 @@ impl Roots {
         use std::os::unix::ffi::OsStrExt;
 
         let outside = || Error::new(ErrorKind::PermissionDenied, "outside the shared folders");
+        if self.excluded(real) {
+            return Err(outside());
+        }
         let root = self.0.iter().find(|r| real.starts_with(r)).ok_or_else(outside)?;
         let names = real
             .strip_prefix(root)
@@ -357,6 +387,9 @@ impl Roots {
     /// per-name link check, only the earlier path check).
     #[cfg(not(unix))]
     fn open_beneath(&self, real: &Path, create: bool) -> std::io::Result<std::fs::File> {
+        if self.excluded(real) {
+            return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "outside the shared folders"));
+        }
         if create && let Some(parent) = real.parent() {
             std::fs::create_dir_all(parent)?;
         }
@@ -381,6 +414,19 @@ impl Roots {
 
 // ---------------------------------------------------------------------------
 // Helpers
+
+/// `path` with its nearest existing ancestor's symlinks resolved and the rest
+/// appended, so it compares with resolved paths even before it exists.
+fn resolve_existing_prefix(path: &Path) -> PathBuf {
+    let comps: Vec<Component> = path.components().collect();
+    for k in (1..=comps.len()).rev() {
+        let prefix: PathBuf = comps[..k].iter().collect();
+        if let Ok(base) = std::fs::canonicalize(&prefix) {
+            return comps[k..].iter().fold(base, |acc, c| acc.join(c));
+        }
+    }
+    path.to_path_buf()
+}
 
 fn str_arg<'a>(args: &'a Value, key: &str) -> anyhow::Result<&'a str> {
     args.get(key).and_then(Value::as_str).ok_or_else(|| anyhow!("missing string argument \"{key}\""))
@@ -625,6 +671,9 @@ fn search(roots: &Roots, start: &Path, re: &Regex, max: usize, deadline: Instant
             return (out, Some(format!("stopped after {} s", SEARCH_TIME_LIMIT.as_secs())));
         }
         let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
+        if meta.is_dir() && roots.excluded(&p) {
+            continue;
+        }
         if meta.is_dir() {
             let Ok(rd) = std::fs::read_dir(&p) else { continue };
             let mut children: Vec<PathBuf> = rd

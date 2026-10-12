@@ -319,7 +319,8 @@ impl Harness {
         let engines = Arc::new(EngineManager::new(llama_server.clone().unwrap_or_default(), cfg.data_dir.join("logs")));
         let feedback = FeedbackStore::load(&cfg.data_dir.join("feedback.json"));
 
-        let mut tools = ToolRegistry::with_builtins(cfg.workspace_roots.clone());
+        // Agents never touch the app's own files (settings name MCP commands to run).
+        let mut tools = ToolRegistry::with_builtins_excluding(cfg.workspace_roots.clone(), vec![cfg.data_dir.clone()]);
         let mut mcp = Vec::new();
         for server in &cfg.mcp_servers {
             match connect_mcp(server.clone()).await {

@@ -12,9 +12,48 @@ mod snapshot;
 mod state;
 
 use state::AppState;
-use tauri::{Manager, RunEvent};
+use std::path::PathBuf;
+use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WebviewEvent, WindowEvent};
+
+/// Testing aids read from the environment (docs/APP_CONTRACT.md, "E2E flow"
+/// and "Testing aids"). They make the app send a message on its own, write
+/// files where they say, use another data folder (whose settings name MCP
+/// commands to run) or run another program as its engine or router helper,
+/// all with this app's identity and macOS permissions.
+const TESTING_ENV: &[&str] = &[
+    "LAH_E2E_AUTOSEND",
+    "LAH_E2E_EXIT",
+    "LAH_E2E_SNAPSHOT",
+    "LAH_DEFAULT_MODEL",
+    "LAH_DATA_DIR",
+    "LAH_LLAMA_SERVER",
+    "LAH_APPLE_ROUTER",
+    "LAH_CATALOG_URL",
+];
+
+/// Debug builds and builds with the `e2e` feature honor `TESTING_ENV`; release
+/// builds remove it before anything reads it.
+const TESTING_ENV_ALLOWED: bool = cfg!(any(debug_assertions, feature = "e2e"));
+
+/// Removes the `TESTING_ENV` variables unless `allowed`. Child processes
+/// (engines, MCP servers) do not get them either.
+///
+/// # Safety
+/// No other thread may read or write the environment meanwhile: `main` calls
+/// this first, before any thread starts.
+unsafe fn apply_testing_env_policy(allowed: bool) {
+    if allowed {
+        return;
+    }
+    for name in TESTING_ENV {
+        // SAFETY: the caller guarantees no other thread uses the environment.
+        unsafe { std::env::remove_var(name) };
+    }
+}
 
 fn main() {
+    // SAFETY: first statement of `main`, still single-threaded.
+    unsafe { apply_testing_env_policy(TESTING_ENV_ALLOWED) };
     init_logging();
     // LAH_DATA_DIR overrides the data folder (tests and smoke runs).
     let data_dir = harness_core::paths::app_data_dir();
@@ -28,6 +67,17 @@ fn main() {
             state.start_open();
             app.manage(state);
             Ok(())
+        })
+        // Files dropped on the window may be attached (see `read_attachment`).
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                grant_dropped(window.app_handle(), paths);
+            }
+        })
+        .on_webview_event(|webview, event| {
+            if let WebviewEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                grant_dropped(webview.app_handle(), paths);
+            }
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_status,
@@ -47,6 +97,7 @@ fn main() {
             commands::load_conversation,
             commands::save_conversation,
             commands::delete_conversation,
+            commands::pick_files,
             commands::read_attachment,
             commands::get_e2e_config,
             commands::write_e2e_result,
@@ -66,9 +117,57 @@ fn main() {
     });
 }
 
+/// Native drops come from the user, never from the webview, so their paths may
+/// be read once each by `read_attachment`.
+fn grant_dropped(app: &AppHandle, paths: &[PathBuf]) {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.grant_files(paths.iter().cloned());
+    }
+}
+
 /// Logs to stderr; `RUST_LOG` overrides the default level.
 fn init_logging() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let _ = tracing_subscriber::fmt().with_env_filter(filter).with_writer(std::io::stderr).try_init();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_builds_ignore_the_testing_env() {
+        assert!(TESTING_ENV_ALLOWED, "test builds are debug builds");
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake-tool");
+        std::fs::write(&fake, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let set = || {
+            for name in TESTING_ENV {
+                let value = if name.ends_with("_EXIT") { "1".into() } else { fake.to_string_lossy().into_owned() };
+                // SAFETY: std's env lock serializes Rust readers; other tests here
+                // only read LAH_DATA_DIR (through HarnessConfig::default) and ignore it.
+                unsafe { std::env::set_var(name, value) };
+            }
+        };
+        set();
+        // SAFETY: as above.
+        unsafe { apply_testing_env_policy(true) };
+        assert!(commands::E2eConfig::from_env().exit_after, "debug and e2e builds keep them");
+        assert_eq!(harness_core::engine::find_llama_server(), Some(fake.clone()));
+
+        // SAFETY: as above.
+        unsafe { apply_testing_env_policy(false) };
+        assert_eq!(commands::E2eConfig::from_env(), commands::E2eConfig { autosend: None, exit_after: false });
+        assert_eq!(snapshot::snapshot_path(), None);
+        assert_ne!(harness_core::paths::app_data_dir(), fake);
+        assert_ne!(harness_core::engine::find_llama_server(), Some(fake.clone()));
+        assert_ne!(router_status::find_apple_helper(), Some(fake.clone()));
+        assert!(TESTING_ENV.iter().all(|name| std::env::var_os(name).is_none()));
+    }
 }

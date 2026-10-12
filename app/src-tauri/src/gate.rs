@@ -219,6 +219,21 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_late_answer_neither_approves_a_newer_question_nor_the_session() {
+        let (perms, stream, cancel, _) = setup();
+        let gate = AppGate { timeout: Duration::from_millis(20), ..AppGate::new(perms.clone(), stream.clone(), cancel) };
+        let r = req("write_file");
+        let old_id = perms.register(&stream, 1, &r).unwrap();
+        assert_eq!(gate.ask_with_id(1, &r).await, PermissionDecision::Deny, "timed out");
+        let new_id = perms.register(&stream, 2, &r).unwrap();
+        assert_ne!(new_id, old_id, "ids are never reused");
+        assert!(!perms.answer(old_id, PermissionDecision::AllowSession), "the old question is gone");
+        assert!(perms.register(&stream, 3, &r).is_some(), "the late answer allowed nothing for the session");
+        assert!(perms.answer(new_id, PermissionDecision::Deny));
+        assert_eq!(gate.ask_with_id(2, &r).await, PermissionDecision::Deny);
+    }
+
+    #[tokio::test]
     async fn a_request_that_was_never_shown_is_denied() {
         let (_perms, _stream, _cancel, gate) = setup();
         assert_eq!(gate.ask_with_id(42, &req("write_file")).await, PermissionDecision::Deny);

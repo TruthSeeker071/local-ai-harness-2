@@ -120,10 +120,9 @@ export class TauriBackend implements Backend {
     return listen<EventEnvelope>(EVENT_NAME, (e) => handler(e.payload));
   }
 
-  async pickFiles(): Promise<string[]> {
-    const picked = await open({ multiple: true, directory: false });
-    if (picked === null) return [];
-    return Array.isArray(picked) ? picked : [picked];
+  pickFiles(): Promise<string[]> {
+    // The backend's picker: only files chosen there (or dropped) can be read.
+    return invoke<string[]>("pick_files");
   }
 
   async pickFolder(): Promise<string | null> {

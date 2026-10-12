@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 description = "Local AI Harness desktop app"
 
+[features]
+# Release builds ignore the LAH_* testing aids (docs/APP_CONTRACT.md) unless
+# built with this feature, e.g. for a smoke run of the release bundle.
+e2e = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

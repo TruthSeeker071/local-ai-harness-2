@@ -125,6 +125,10 @@ pub struct AppState {
     /// Models whose last `NeedsDownload` came from a message with images: their
     /// download also fetches the vision projector.
     vision_wanted: Mutex<HashSet<String>>,
+    /// Files the user chose in the file picker or dropped on the window, the
+    /// only paths `read_attachment` reads (each once). The webview cannot add
+    /// to this set, so script in it cannot read other files through the app.
+    granted_files: Mutex<HashSet<PathBuf>>,
     shut_down: AtomicBool,
 }
 
@@ -147,6 +151,7 @@ impl AppState {
             reopening: tokio::sync::Mutex::new(()),
             streams: Mutex::new(HashMap::new()),
             vision_wanted: Mutex::new(HashSet::new()),
+            granted_files: Mutex::new(HashSet::new()),
             shut_down: AtomicBool::new(false),
         }
     }
@@ -199,8 +204,10 @@ impl AppState {
         let Some(fresh) = fresh else {
             return Ok(());
         };
-        self.cancel_streams(Some(StreamKind::Message));
+        // Swap first, then cancel: a message stream opened after the cancel
+        // (see `open_message`) can only see the new harness.
         let previous = std::mem::replace(&mut *self.harness.write().await, Slot::Ready(fresh));
+        self.cancel_streams(Some(StreamKind::Message));
         if let Slot::Ready(previous) = previous {
             previous.shutdown().await;
         }
@@ -223,6 +230,21 @@ impl AppState {
         let token = CancellationToken::new();
         streams.insert(id.to_string(), Stream { token: token.clone(), kind });
         Ok(token)
+    }
+
+    /// Register a message stream, then take the harness to answer it. In this
+    /// order a settings re-open either cancels the stream or hands it the new
+    /// harness; never the old one after its shutdown (engines it would start
+    /// there are invisible to the new harness).
+    pub async fn open_message(&self, id: &str) -> Result<(CancellationToken, Arc<Harness>), String> {
+        let cancel = self.open_stream(id, StreamKind::Message)?;
+        match self.harness().await {
+            Ok(h) => Ok((cancel, h)),
+            Err(e) => {
+                self.close_stream(id);
+                Err(e)
+            }
+        }
     }
 
     pub fn close_stream(&self, id: &str) {
@@ -252,6 +274,16 @@ impl AppState {
     /// Whether the last suggestion to download `model_id` was for an image.
     pub fn take_vision_wanted(&self, model_id: &str) -> bool {
         lock(&self.vision_wanted).remove(model_id)
+    }
+
+    /// Files the user picked or dropped may be attached.
+    pub fn grant_files(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        lock(&self.granted_files).extend(paths);
+    }
+
+    /// Whether `path` was picked or dropped and not attached since; uses up the grant.
+    pub fn take_file_grant(&self, path: &Path) -> bool {
+        lock(&self.granted_files).remove(path)
     }
 
     /// Stop everything before the app exits: cancel streams, then stop the
@@ -339,6 +371,51 @@ mod tests {
     }
 
     #[test]
+    fn only_picked_or_dropped_files_can_be_attached_once_each() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = AppState::new(dir.path().join("data"));
+        let secret = dir.path().join("id_ed25519");
+        let notes = dir.path().join("notes.txt");
+        std::fs::write(&secret, "PRIVATE KEY").unwrap();
+        std::fs::write(&notes, "hello").unwrap();
+        assert!(!st.take_file_grant(&secret), "a path the user never chose");
+        st.grant_files([notes.clone()]);
+        assert!(!st.take_file_grant(&secret), "granting one file grants no other");
+        assert!(st.take_file_grant(&notes));
+        assert!(!st.take_file_grant(&notes), "a grant is used up by one read");
+        st.grant_files([dir.path().join("a.txt"), dir.path().join("b.txt")]);
+        assert!(st.take_file_grant(&PathBuf::from(dir.path().join("b.txt").to_str().unwrap())), "the string the UI got back matches");
+    }
+
+    /// `open_message` registers the stream before it reads the harness. A
+    /// settings re-open landing between the two cancels the stream; one landing
+    /// after both cancels it too; one landing before both hands it the new
+    /// harness. The message never runs uncancelled on the old harness.
+    #[tokio::test]
+    async fn a_settings_reopen_never_leaves_a_message_on_the_old_harness() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = AppState::new(dir.path().to_path_buf());
+        st.start_open();
+        let reopen = |agents_enabled| Settings { agents_enabled, ..Settings::default() };
+
+        // Between the two steps of `open_message`.
+        let old = st.harness().await.unwrap();
+        let token = st.open_stream("m1", StreamKind::Message).unwrap();
+        st.apply_settings(reopen(false)).await.unwrap();
+        let h = st.harness().await.unwrap();
+        assert!(!Arc::ptr_eq(&old, &h) && token.is_cancelled());
+        st.close_stream("m1");
+
+        // After both steps, and before both.
+        let (token, h) = st.open_message("m2").await.unwrap();
+        st.apply_settings(reopen(true)).await.unwrap();
+        assert!(token.is_cancelled(), "running messages are cancelled");
+        let (token3, h3) = st.open_message("m3").await.unwrap();
+        assert!(!Arc::ptr_eq(&h, &h3) && !token3.is_cancelled());
+        assert!(st.open_message("m3").await.is_err(), "ids stay unique");
+    }
+
+    #[test]
     fn streams_need_valid_unique_ids() {
         let dir = tempfile::tempdir().unwrap();
         let st = AppState::new(dir.path().to_path_buf());
@@ -352,3 +429,4 @@ mod tests {
         assert!(st.open_stream("s-1", StreamKind::Message).is_ok());
     }
 }
+

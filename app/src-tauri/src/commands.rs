@@ -131,8 +131,7 @@ pub async fn send_message(
     stream_id: String,
     request: RespondRequest,
 ) -> CmdResult<()> {
-    let h = state.harness().await?;
-    let cancel = state.open_stream(&stream_id, StreamKind::Message)?;
+    let (cancel, h) = state.open_message(&stream_id).await?;
     let stream = Arc::new(StreamPermissions::default());
     let gate = Arc::new(AppGate::new(state.permissions.clone(), stream.clone(), cancel.clone()));
     let wants_vision = !request.images.is_empty();
@@ -341,9 +340,38 @@ pub fn delete_conversation(state: State<'_, AppState>, id: String) -> CmdResult<
     state.conversations.delete(&id).map_err(plain)
 }
 
+/// The file picker for attachments. The chosen files become readable by
+/// `read_attachment` (each once), like files dropped on the window.
 #[tauri::command]
-pub async fn read_attachment(path: String) -> CmdResult<Attachment> {
+pub async fn pick_files(window: tauri::Window, state: State<'_, AppState>) -> CmdResult<Vec<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    #[allow(unused_mut)]
+    let mut dialog = window.dialog().file();
+    #[cfg(any(windows, target_os = "macos"))]
+    {
+        dialog = dialog.set_parent(&window);
+    }
+    dialog.pick_files(move |picked| {
+        let _ = tx.send(picked);
+    });
+    let picked = rx.await.map_err(|_| "the file picker closed unexpectedly".to_string())?.unwrap_or_default();
+    // Paths that are not valid UTF-8 could not come back unchanged from the UI.
+    let paths: Vec<String> =
+        picked.into_iter().filter_map(|f| f.into_path().ok()).filter_map(|p| p.to_str().map(str::to_string)).collect();
+    state.grant_files(paths.iter().map(PathBuf::from));
+    Ok(paths)
+}
+
+/// Reads a file the user picked (`pick_files`) or dropped on the window. Any
+/// other path is refused, so script in the webview cannot read other files.
+#[tauri::command]
+pub async fn read_attachment(state: State<'_, AppState>, path: String) -> CmdResult<Attachment> {
     let path = PathBuf::from(path);
+    if !state.take_file_grant(&path) {
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return Err(format!("{name} can only be attached by choosing it with the attach button or dropping it on the window"));
+    }
     tokio::task::spawn_blocking(move || files::read_attachment(&path))
         .await
         .map_err(|e| format!("reading the file failed: {e}"))?
@@ -402,6 +430,23 @@ pub fn quit_app(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The webview gets only what the UI uses: events, the folder picker for
+    /// workspace folders, and http(s) links. No message or save dialogs.
+    #[test]
+    fn the_webview_has_least_privilege() {
+        let caps: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let perms: Vec<String> = caps["permissions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p.as_str().map(str::to_string).unwrap_or_else(|| p["identifier"].as_str().unwrap().to_string()))
+            .collect();
+        assert_eq!(perms, ["core:default", "dialog:allow-open", "opener:allow-open-url"]);
+        let urls: Vec<&str> = caps["permissions"][2]["allow"].as_array().unwrap().iter().map(|a| a["url"].as_str().unwrap()).collect();
+        assert_eq!(urls, ["http://*", "https://*"]);
+        assert_eq!(caps["windows"], serde_json::json!(["main"]));
+    }
 
     #[tokio::test]
     async fn a_panic_comes_back_as_an_error_message() {

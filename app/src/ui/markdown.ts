@@ -14,11 +14,17 @@ export interface MarkdownOptions {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/;
-const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+// Only the opening hashes: the text is trimmed by `headingText` in linear time
+// (a pattern that also matched the closing hashes backtracked cubically on a
+// long run of spaces and froze the window).
+const HEADING = /^ {0,3}(#{1,6})\s/;
 const RULE = /^ {0,3}([-*_])(\s*\1){2,}\s*$/;
 const QUOTE = /^ {0,3}>\s?/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+/** Quotes nested deeper than this show their remaining text as is (each level
+ * recursed, and thousands of ">" overflowed the stack). */
+const MAX_QUOTE_DEPTH = 16;
 
 /** Renders Markdown into a fragment of safe DOM nodes. */
 export function renderMarkdown(src: string, opts: MarkdownOptions): DocumentFragment {
@@ -38,7 +44,7 @@ function startsBlock(line: string, next: string | undefined): boolean {
   );
 }
 
-function renderBlocks(lines: string[], parent: Node, opts: MarkdownOptions): void {
+function renderBlocks(lines: string[], parent: Node, opts: MarkdownOptions, depth = 0): void {
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
@@ -70,7 +76,7 @@ function renderBlocks(lines: string[], parent: Node, opts: MarkdownOptions): voi
     if (heading) {
       const level = heading[1]!.length;
       const tag = (`h${Math.min(6, level + 1)}`) as "h2" | "h3" | "h4" | "h5" | "h6";
-      parent.appendChild(h(tag, { class: `md-h md-h${level}` }, inline(heading[2] ?? "", opts)));
+      parent.appendChild(h(tag, { class: `md-h md-h${level}` }, inline(headingText(line.slice(heading[0].length)), opts)));
       i++;
       continue;
     }
@@ -86,7 +92,8 @@ function renderBlocks(lines: string[], parent: Node, opts: MarkdownOptions): voi
         i++;
       }
       const bq = h("blockquote");
-      renderBlocks(body, bq, opts);
+      if (depth < MAX_QUOTE_DEPTH) renderBlocks(body, bq, opts, depth + 1);
+      else bq.appendChild(h("p", { text: body.join("\n") }));
       parent.appendChild(bq);
       continue;
     }
@@ -143,6 +150,17 @@ function renderBlocks(lines: string[], parent: Node, opts: MarkdownOptions): voi
     });
     parent.appendChild(p);
   }
+}
+
+/** Heading text without outer spaces and closing hashes ("## Setup ##" gives
+ * "Setup"), scanned from the end instead of with a backtracking pattern. */
+function headingText(rest: string): string {
+  const space = (c: string) => /\s/.test(c);
+  let end = rest.length;
+  while (end > 0 && space(rest.charAt(end - 1))) end--;
+  while (end > 0 && rest.charAt(end - 1) === "#") end--;
+  while (end > 0 && space(rest.charAt(end - 1))) end--;
+  return rest.slice(0, end).trimStart();
 }
 
 function codeBlock(code: string, lang: string, closed: boolean): HTMLElement {

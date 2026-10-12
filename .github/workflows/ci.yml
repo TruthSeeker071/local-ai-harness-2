@@ -36,11 +36,12 @@ jobs:
         run: scripts/fetch-llama-server.sh
       - name: Test harness-core and harness-cli
         run: cargo test -p harness-core -p harness-cli
-      - name: Build the web UI
+      - name: Build and test the web UI
         working-directory: app
         run: |
           npm ci
           npm run build
+          npm test
 
   windows:
     runs-on: windows-latest

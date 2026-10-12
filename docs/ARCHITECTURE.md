@@ -70,3 +70,4 @@ With the real catalog and simulated profiles (plugged in, nominal thermal, downl
 - Keep the contract signatures in `crates/harness-core/src` stable. Additive changes only, and report them.
 - Errors: `anyhow` at boundaries, `thiserror` for typed errors already declared.
 - Tests that need llama-server or the dev model skip (return early with a printed note) when either is missing.
+- UI tests: `npm test` in `app/` runs `app/tests/*.test.mjs` with `node --test` on the TypeScript sources (a fake DOM, no browser). Model text reaching the Markdown renderer is untrusted: it must stay text, link only http(s), and render in linear time.
