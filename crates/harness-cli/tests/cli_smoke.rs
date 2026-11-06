@@ -14,7 +14,7 @@ const DEV_MODEL_ID: &str = "qwen3.5-2b";
 const DEV_MODEL_FILE: &str = "Qwen3.5-2B-Q4_K_M.gguf";
 
 fn harness(data_dir: &Path, args: &[&str]) -> Output {
-    let out = Command::new(env!("CARGO_BIN_EXE_harness"))
+    let out = Command::new(env!("CARGO_BIN_EXE_harness2"))
         .arg("--data-dir")
         .arg(data_dir)
         .args(args)

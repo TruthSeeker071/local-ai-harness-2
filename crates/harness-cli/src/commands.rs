@@ -97,6 +97,9 @@ async fn run_command(cli: &Cli) -> anyhow::Result<ExitCode> {
 /// Harness for the global flags; `roots` become the agents' workspace folders.
 async fn open(cli: &Cli, roots: &[PathBuf]) -> anyhow::Result<Harness> {
     let mut cfg = HarnessConfig::default();
+    if cli.data_dir.is_none() {
+        cfg.models_dir = Some(harness_core::paths::models_dir());
+    }
     if let Some(dir) = &cli.data_dir {
         cfg.data_dir = dir.clone();
     }
@@ -897,7 +900,7 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
             EvalRouter::None => return Ok(None),
             EvalRouter::Loaded => {
                 let engines = engines.clone().expect("engines for the loaded model");
-                let store = ModelStore::new(data_dir.join("models"));
+                let store = ModelStore::new(if cli.data_dir.is_some() { data_dir.join("models") } else { harness_core::paths::models_dir() });
                 eprintln!("loading {} as the router...", args.router_model);
                 eval::load_router_model(&engines, &store, &catalog, &args.router_model).await?;
                 Box::new(LoadedModelRouter::new(engines))
@@ -912,7 +915,7 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
             }
             EvalRouter::Arch => {
                 let engines = engines.clone().expect("engines for Arch-Router");
-                let router = ArchRouter::new(engines, ModelStore::new(data_dir.join("models")), catalog.get(ARCH_ROUTER_ID).cloned());
+                let router = ArchRouter::new(engines, ModelStore::new(if cli.data_dir.is_some() { data_dir.join("models") } else { harness_core::paths::models_dir() }), catalog.get(ARCH_ROUTER_ID).cloned());
                 if router.model_path().is_none() {
                     bail!(
                         "{ARCH_ROUTER_ID} is not downloaded. Read its license first (commercial use needs a separate license from DigitalOcean), then: harness pull {ARCH_ROUTER_ID}"

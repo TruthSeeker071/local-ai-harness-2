@@ -1,9 +1,9 @@
 [package]
-name = "local-ai-harness-app"
+name = "local-ai-harness-2"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Local AI Harness desktop app"
+description = "Local AI Harness 2: a glass-box local AI you can see into and change"
 
 [features]
 # Release builds ignore the LAH_* testing aids (docs/APP_CONTRACT.md) unless

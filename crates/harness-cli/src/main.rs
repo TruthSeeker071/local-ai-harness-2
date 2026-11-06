@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Parser)]
-#[command(name = "harness", version, about = "Local AI Harness: pick, load and run local models")]
+#[command(name = "harness2", version, about = "Local AI Harness 2: pick, load, run, see inside and steer local models")]
 pub struct Cli {
     /// Simulate a hardware profile instead of scanning (mac-8gb, mac-16gb, ... pc-rtx4090).
     #[arg(long, global = true, value_name = "PROFILE")]

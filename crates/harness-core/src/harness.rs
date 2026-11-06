@@ -60,6 +60,10 @@ pub enum RouterChoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HarnessConfig {
     pub data_dir: PathBuf,
+    /// Where model files live. None: `<data_dir>/models`. The app and CLI pass
+    /// `paths::models_dir()`, which shares version 1's models folder.
+    #[serde(default)]
+    pub models_dir: Option<PathBuf>,
     /// None: `engine::find_llama_server()`.
     pub llama_server: Option<PathBuf>,
     /// Hardware profile to simulate instead of scanning (CLI `--sim`).
@@ -81,6 +85,7 @@ impl Default for HarnessConfig {
     fn default() -> Self {
         HarnessConfig {
             data_dir: crate::paths::app_data_dir(),
+            models_dir: None,
             llama_server: None,
             simulate: None,
             catalog_url: None,
@@ -300,7 +305,7 @@ impl Harness {
     /// Load catalog (cache or embedded), feedback, tools and MCP servers; find
     /// llama-server. Does not start the engine.
     ///
-    /// Files live under `cfg.data_dir`: `models/`, `logs/`, `feedback.json` and
+    /// Files live under `cfg.data_dir` (models under `cfg.models_dir` when set): `models/`, `logs/`, `feedback.json` and
     /// `catalog.json`. A missing llama-server is not an error here, only when an
     /// engine is needed. MCP servers that fail to connect are logged and skipped.
     pub async fn open(cfg: HarnessConfig) -> anyhow::Result<Harness> {
@@ -311,7 +316,8 @@ impl Harness {
         }
         let catalog_path = cfg.data_dir.join("catalog.json");
         let catalog = Catalog::load(&catalog_path);
-        let store = ModelStore::new(cfg.data_dir.join("models"));
+        let models_dir = cfg.models_dir.clone().unwrap_or_else(|| cfg.data_dir.join("models"));
+        let store = ModelStore::new(models_dir.clone());
         let llama_server = cfg.llama_server.clone().or_else(engine::find_llama_server);
         if llama_server.is_none() {
             tracing::warn!("{NO_LLAMA_SERVER}");
@@ -341,7 +347,7 @@ impl Harness {
             // Never downloaded here: while the user has not downloaded it, rules are used.
             RouterChoice::ArchRouter => Some(Box::new(ArchRouter::new(
                 engines.clone(),
-                ModelStore::new(cfg.data_dir.join("models")),
+                ModelStore::new(models_dir.clone()),
                 catalog.get(ARCH_ROUTER_ID).cloned(),
             ))),
             // Errors (so rules are used) when the helper or Apple Intelligence is unavailable.
