@@ -5,6 +5,25 @@
 // URL switches: ?mock-reset clears saved mock state, ?mock-fail=disk|network makes
 // the setup download fail, ?autosend=<text>&exit=1 drives the E2E flow.
 
+import * as mockBrain from "./mock-v2/brain";
+import type { MockV2Context } from "./mock-v2/context";
+import * as mockControls from "./mock-v2/controls";
+import * as mockXray from "./mock-v2/xray";
+import type { BranchRequest } from "./index";
+import type {
+  BrainScan,
+  BrainTarget,
+  Change,
+  Controls,
+  ControlsSection,
+  Dial,
+  DialDraft,
+  Knob,
+  TokenAlt,
+  TokenPiece,
+  UserRequestLite,
+  WhatIf,
+} from "./v2types";
 import type { Backend, FileDropHandler } from "./index";
 import type {
   AppEvent,
@@ -167,6 +186,66 @@ export class MockBackend implements Backend {
       const m = mockModel(id);
       return m !== undefined && m.capabilities.includes("chat") && !m.roles.includes("router");
     });
+  }
+
+  // ---- Version 2 (delegates to mock-v2/*) ---------------------------------
+
+  private v2(): MockV2Context {
+    return {
+      emit: (streamId, event) => this.emit(streamId, event),
+      installed: () => [...this.state.installed],
+      wait: async (streamId, ms) => {
+        const s = streamId ? this.streams.get(streamId) : undefined;
+        if (s) await s.wait(ms);
+        else await sleep(ms);
+      },
+    };
+  }
+
+  getControls(): Promise<Controls> {
+    return mockControls.getControls(this.v2());
+  }
+  saveControls(controls: Controls): Promise<Change[]> {
+    return mockControls.saveControls(this.v2(), controls);
+  }
+  undoChange(changeId: number): Promise<Change> {
+    return mockControls.undoChange(this.v2(), changeId);
+  }
+  resetControls(section: ControlsSection): Promise<Change[]> {
+    return mockControls.resetControls(this.v2(), section);
+  }
+  exportControlsFile(): Promise<string | null> {
+    return mockControls.exportControlsFile(this.v2());
+  }
+  importControlsFile(): Promise<Controls | null> {
+    return mockControls.importControlsFile(this.v2());
+  }
+  listKnobs(): Promise<Knob[]> {
+    return mockControls.listKnobs(this.v2());
+  }
+  whatIf(request: UserRequestLite, controls: Controls, profile: string | null): Promise<WhatIf> {
+    return mockControls.whatIf(this.v2(), request, controls, profile);
+  }
+  listProfiles(): Promise<string[]> {
+    return mockControls.listProfiles(this.v2());
+  }
+  tokenize(modelId: string | null, text: string): Promise<TokenPiece[]> {
+    return mockXray.tokenize(this.v2(), modelId, text);
+  }
+  nextWords(modelId: string | null, text: string, topN: number): Promise<TokenAlt[]> {
+    return mockXray.nextWords(this.v2(), modelId, text, topN);
+  }
+  branchMessage(streamId: string, request: BranchRequest): Promise<void> {
+    return mockXray.branchMessage(this.v2(), streamId, request);
+  }
+  brainScan(streamId: string, target: BrainTarget): Promise<BrainScan> {
+    return mockBrain.brainScan(this.v2(), streamId, target);
+  }
+  buildDial(streamId: string, draft: DialDraft): Promise<Dial> {
+    return mockBrain.buildDial(this.v2(), streamId, draft);
+  }
+  deleteDial(dialId: string): Promise<void> {
+    return mockBrain.deleteDial(this.v2(), dialId);
   }
 
   async getStatus(): Promise<Status> {

@@ -1,3 +1,5 @@
+import type { HarnessEventV2, Overrides, Trace } from "./v2types";
+export type * from "./v2types";
 // TypeScript mirrors of the JSON the Rust backend produces with serde.
 // Field names are snake_case exactly as serialized; tagged enums use {"type": "..."}.
 // Sources of truth live in crates/harness-core/src (see each comment).
@@ -177,6 +179,10 @@ export interface RespondRequest {
   images: ImageInput[];
   allow_download: boolean;
   force_solo: boolean;
+  /** Version 2: answer as this assistant (absent = the default assistant). */
+  assistant_id?: string | null;
+  /** Version 2: settings for this message only. */
+  overrides?: Overrides | null;
 }
 
 /** harness.rs Reply. */
@@ -190,6 +196,8 @@ export interface Reply {
   decode_tps: number | null;
   completion_tokens: number;
   secs: number;
+  /** Version 2: the X-ray of this answer. */
+  trace?: Trace | null;
 }
 
 /** harness.rs Status. */
@@ -278,7 +286,8 @@ export type HarnessEvent =
   | { type: "agent"; event: AgentEvent }
   | { type: "permission"; request_id: number; request: PermissionRequest }
   | { type: "done"; reply: Reply }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | HarnessEventV2;
 
 /** App-level terminal events that are not part of HarnessEvent. */
 export type AppEvent =

@@ -75,6 +75,14 @@ pub struct ChatOptions {
     pub thinking: Option<bool>,
     /// Pin a llama-server slot (`id_slot`) so a helper reuses its own cache.
     pub slot: Option<i32>,
+    /// Version 2: the user's generation dials (temperature, top_p, top_k, min_p,
+    /// repeat_penalty, presence_penalty, seed; `max_tokens` here wins over
+    /// `self.max_tokens` when set). `sampling.thinking` is not sent: callers map
+    /// it to `thinking`. `temperature` here wins over `self.temperature`.
+    pub sampling: super::sampling::SamplingParams,
+    /// Version 2: ask for per-token confidence with this many alternatives
+    /// (`logprobs: true, top_logprobs: n`); results land in `ChatResult::tokens`.
+    pub top_logprobs: Option<u32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -97,6 +105,9 @@ pub struct ChatResult {
     pub finish_reason: Option<String>,
     pub usage: Usage,
     pub timings: Option<Timings>,
+    /// Version 2: per-token confidence when `ChatOptions::top_logprobs` was set.
+    #[serde(default)]
+    pub tokens: Vec<super::sampling::TokenInfo>,
 }
 
 /// One streamed piece.
@@ -120,6 +131,50 @@ impl std::fmt::Debug for ChatClient {
             .field("base_url", &self.base_url)
             .field("api_key", &self.api_key.as_ref().map(|_| "<hidden>"))
             .finish()
+    }
+}
+
+impl ChatClient {
+    /// Version 2: like `chat_stream`, and also calls `on_token` with each
+    /// token's confidence as it arrives (needs `opts.top_logprobs`). The result's
+    /// `tokens` holds them all.
+    pub async fn chat_stream_tokens(
+        &self,
+        messages: &[ChatMessage],
+        opts: &ChatOptions,
+        on_delta: &mut (dyn FnMut(Delta) + Send),
+        on_token: &mut (dyn FnMut(super::sampling::TokenInfo) + Send),
+    ) -> anyhow::Result<ChatResult> {
+        let _ = (messages, opts, on_delta, on_token);
+        todo!("ChatClient::chat_stream_tokens")
+    }
+
+    /// Version 2: how the model's tokenizer splits `text` (POST /tokenize with pieces).
+    pub async fn tokenize(&self, text: &str) -> anyhow::Result<Vec<super::sampling::TokenPiece>> {
+        let _ = text;
+        todo!("ChatClient::tokenize")
+    }
+
+    /// Version 2: the chat template rendered for these messages (POST
+    /// /apply-template), i.e. the exact text the model reads, with the
+    /// assistant turn opened at the end.
+    pub async fn apply_template(&self, messages: &[ChatMessage], thinking: Option<bool>) -> anyhow::Result<String> {
+        let _ = (messages, thinking);
+        todo!("ChatClient::apply_template")
+    }
+
+    /// Version 2: continue raw text (POST /completion), e.g. a rendered prompt
+    /// plus the start of an answer, to branch an answer from a chosen word.
+    /// Reports per-token confidence when `top_logprobs` is set.
+    pub async fn complete_raw(
+        &self,
+        prompt: &str,
+        sampling: &super::sampling::SamplingParams,
+        top_logprobs: Option<u32>,
+        on_token: &mut (dyn FnMut(super::sampling::TokenInfo) + Send),
+    ) -> anyhow::Result<super::sampling::RawCompletion> {
+        let _ = (prompt, sampling, top_logprobs, on_token);
+        todo!("ChatClient::complete_raw")
     }
 }
 
@@ -171,6 +226,7 @@ impl ChatClient {
             finish_reason: choice.finish_reason,
             usage: parsed.usage.map(RawUsage::into_usage).unwrap_or_default(),
             timings: parsed.timings.map(RawTimings::into_timings),
+            tokens: Vec::new(),
         })
     }
 

@@ -40,6 +40,15 @@ use std::time::Instant;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+// Version 2 facade methods, split by owner so they can be built in parallel:
+// controls, what-if, prompt and token X-ray, branching (v2_controls); brain
+// scan and brain dials (v2_brain). Child modules see `Harness`'s private fields.
+mod v2_brain;
+mod v2_controls;
+
+pub use v2_brain::{BrainTarget, DialDraft};
+pub use v2_controls::{BranchRequest, WhatIf};
+
 /// Picker step 2 options.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -154,6 +163,27 @@ pub struct RespondRequest {
     /// `force_solo` wins when both are set.
     #[serde(default)]
     pub force_team: bool,
+    /// Version 2: answer as this assistant (None = `Controls::default_assistant`).
+    #[serde(default)]
+    pub assistant_id: Option<String>,
+    /// Version 2: one-message overrides (compare lab, "try with these settings").
+    #[serde(default)]
+    pub overrides: Option<Overrides>,
+}
+
+/// Version 2: settings for one message only, on top of the saved controls.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Overrides {
+    /// Use this installed model (skips auto-pick; the X-ray says so).
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub sampling: Option<crate::engine::sampling::SamplingParams>,
+    /// Replace the assistant's brain dials for this message.
+    #[serde(default)]
+    pub dials: Option<Vec<crate::controls::DialSetting>>,
+    #[serde(default)]
+    pub priorities: Option<crate::controls::Priorities>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -170,6 +200,9 @@ pub struct Reply {
     /// Most helper agents seen running at the same moment (0 without a team).
     #[serde(default)]
     pub max_concurrency: u32,
+    /// Version 2: the X-ray of this answer (also emitted as `HarnessEvent::Trace`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace: Option<Box<crate::trace::Trace>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -208,6 +241,14 @@ pub enum HarnessEvent {
     Permission { request_id: u64, request: PermissionRequest },
     Done { reply: Reply },
     Error { message: String },
+    /// Version 2: one X-ray step, as soon as it is known (the live "under the hood" timeline).
+    Step { step: crate::trace::TraceStep },
+    /// Version 2: confidence for the token just written (word-by-word X-ray, live).
+    Token { token: crate::engine::sampling::TokenInfo },
+    /// Version 2: the whole X-ray, just before `Done`.
+    Trace { trace: Box<crate::trace::Trace> },
+    /// Version 2: progress of a brain scan or dial build, in plain words.
+    BrainProgress { message: String },
 }
 
 pub type EventSink = Arc<dyn Fn(HarnessEvent) + Send + Sync>;
@@ -299,6 +340,12 @@ pub struct Harness {
     router: Option<Box<dyn RouterModel>>,
     /// Ids for `HarnessEvent::Permission`.
     permission_ids: Arc<AtomicU64>,
+    /// Version 2: the user's controls and where they are saved.
+    controls: Mutex<crate::controls::Controls>,
+    controls_path: PathBuf,
+    /// Where model files live (shared with version 1 by default).
+    #[allow(dead_code)] // read by the version 2 brain and dial code
+    models_dir: PathBuf,
 }
 
 impl Harness {
@@ -315,6 +362,7 @@ impl Harness {
             bail!("unknown hardware profile {profile:?}; known: {}", hardware::profile_names().join(", "));
         }
         let catalog_path = cfg.data_dir.join("catalog.json");
+        let cfg_controls_path = cfg.data_dir.join("controls.json");
         let catalog = Catalog::load(&catalog_path);
         let models_dir = cfg.models_dir.clone().unwrap_or_else(|| cfg.data_dir.join("models"));
         let store = ModelStore::new(models_dir.clone());
@@ -366,6 +414,9 @@ impl Harness {
             mcp,
             router,
             permission_ids: Arc::new(AtomicU64::new(1)),
+            controls: Mutex::new(crate::controls::Controls::load(&cfg_controls_path)),
+            controls_path: cfg_controls_path,
+            models_dir,
         })
     }
 
@@ -846,6 +897,7 @@ impl Harness {
             completion_tokens,
             secs: started.elapsed().as_secs_f32(),
             max_concurrency,
+            trace: None,
         };
         events(HarnessEvent::Done { reply: reply.clone() });
         Ok(reply)

@@ -8,7 +8,21 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { copyText } from "../ui/clipboard";
 import { toast } from "../ui/toast";
-import type { Backend, FileDropHandler } from "./index";
+import type { Backend, BranchRequest, FileDropHandler } from "./index";
+import type {
+  BrainScan,
+  BrainTarget,
+  Change,
+  Controls,
+  ControlsSection,
+  Dial,
+  DialDraft,
+  Knob,
+  TokenAlt,
+  TokenPiece,
+  UserRequestLite,
+  WhatIf,
+} from "./v2types";
 import type {
   AttachmentData,
   ConversationSummary,
@@ -152,4 +166,67 @@ export class TauriBackend implements Backend {
       toast(copied ? `Link copied. Paste it into your browser: ${url}` : `Open this link in your browser: ${url}`);
     }
   }
+
+  // ---- Version 2 ----------------------------------------------------------
+
+  getControls(): Promise<Controls> {
+    return invoke<Controls>("get_controls");
+  }
+
+  saveControls(controls: Controls): Promise<Change[]> {
+    return invoke<Change[]>("save_controls", { controls });
+  }
+
+  undoChange(changeId: number): Promise<Change> {
+    return invoke<Change>("undo_change", { changeId });
+  }
+
+  resetControls(section: ControlsSection): Promise<Change[]> {
+    return invoke<Change[]>("reset_controls", { section });
+  }
+
+  exportControlsFile(): Promise<string | null> {
+    return invoke<string | null>("export_controls_file");
+  }
+
+  importControlsFile(): Promise<Controls | null> {
+    return invoke<Controls | null>("import_controls_file");
+  }
+
+  listKnobs(): Promise<Knob[]> {
+    return invoke<Knob[]>("list_knobs");
+  }
+
+  whatIf(request: UserRequestLite, controls: Controls, profile: string | null): Promise<WhatIf> {
+    return invoke<WhatIf>("what_if", { request, controls, profile });
+  }
+
+  listProfiles(): Promise<string[]> {
+    return invoke<string[]>("list_profiles");
+  }
+
+  tokenize(modelId: string | null, text: string): Promise<TokenPiece[]> {
+    return invoke<TokenPiece[]>("tokenize_text", { modelId, text });
+  }
+
+  nextWords(modelId: string | null, text: string, topN: number): Promise<TokenAlt[]> {
+    return invoke<TokenAlt[]>("next_words", { modelId, text, topN });
+  }
+
+  branchMessage(streamId: string, request: BranchRequest): Promise<void> {
+    return invoke<void>("branch_message", { streamId, request });
+  }
+
+  brainScan(streamId: string, target: BrainTarget): Promise<BrainScan> {
+    return invoke<BrainScan>("brain_scan", { streamId, target });
+  }
+
+  buildDial(streamId: string, draft: DialDraft): Promise<Dial> {
+    return invoke<Dial>("build_dial", { streamId, draft });
+  }
+
+  deleteDial(dialId: string): Promise<void> {
+    return invoke<void>("delete_dial", { dialId });
+  }
+
 }

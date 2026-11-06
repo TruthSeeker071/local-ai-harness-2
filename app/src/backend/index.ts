@@ -16,6 +16,21 @@ import type {
   Status,
   TaskKind,
 } from "./types";
+import type {
+  BrainScan,
+  BrainTarget,
+  Change,
+  Controls,
+  ControlsSection,
+  Dial,
+  DialDraft,
+  Knob,
+  SamplingParams,
+  TokenAlt,
+  TokenPiece,
+  UserRequestLite,
+  WhatIf,
+} from "./v2types";
 
 export type * from "./types";
 
@@ -27,8 +42,48 @@ export interface FileDropHandler {
   drop(paths: string[]): void;
 }
 
+
+/** Version 2 calls: X-ray, controls, brain. Mirrors the version 2 Tauri commands one to one. */
+export interface BackendV2 {
+  /** All controls (with the change log). */
+  getControls(): Promise<Controls>;
+  /** Validates, applies and saves; returns the plain-language changes it logged. Rejects with the problems when invalid. */
+  saveControls(controls: Controls): Promise<Change[]>;
+  undoChange(changeId: number): Promise<Change>;
+  resetControls(section: ControlsSection): Promise<Change[]>;
+  /** Opens a native save dialog and writes the exported controls; returns the path or null when cancelled. */
+  exportControlsFile(): Promise<string | null>;
+  /** Opens a native open dialog and returns the validated controls to preview (not applied), or null when cancelled. */
+  importControlsFile(): Promise<Controls | null>;
+  /** Every knob with its label, explanation, range and default. */
+  listKnobs(): Promise<Knob[]>;
+  /** What the harness would do for a message under these controls (and optionally a simulated machine). */
+  whatIf(request: UserRequestLite, controls: Controls, profile: string | null): Promise<WhatIf>;
+  /** Simulated machine profiles for what-if ("mac-8gb", "mac-64gb", ...). */
+  listProfiles(): Promise<string[]>;
+  /** How the model's tokenizer splits text. */
+  tokenize(modelId: string | null, text: string): Promise<TokenPiece[]>;
+  /** The model's most likely next words after `text`, for the choice wheel. */
+  nextWords(modelId: string | null, text: string, topN: number): Promise<TokenAlt[]>;
+  /** Rewrites an answer from a chosen word; events (delta, token, step, trace, done) arrive on `streamId`. */
+  branchMessage(streamId: string, request: BranchRequest): Promise<void>;
+  /** Scans the model's layers; brain_progress events arrive on `streamId`. */
+  brainScan(streamId: string, target: BrainTarget): Promise<BrainScan>;
+  /** Builds a brain dial from examples (takes about a minute); brain_progress events arrive on `streamId`. */
+  buildDial(streamId: string, draft: DialDraft): Promise<Dial>;
+  deleteDial(dialId: string): Promise<void>;
+}
+
+/** Version 2 BranchRequest (harness/v2_controls.rs). */
+export interface BranchRequest {
+  request: RespondRequest;
+  answer_prefix: string;
+  model_id: string;
+  sampling?: SamplingParams | null;
+}
+
 /** Everything the UI needs from the backend. Mirrors the Tauri commands one to one. */
-export interface Backend {
+export interface Backend extends BackendV2 {
   /** "tauri" inside the app, "mock" in a plain browser. */
   readonly kind: "tauri" | "mock";
 

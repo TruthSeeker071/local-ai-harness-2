@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 
 pub mod client;
+pub mod sampling;
 
 pub use client::{ChatClient, ChatMessage, ChatOptions, ChatResult, Content, Delta, MsgRole};
 

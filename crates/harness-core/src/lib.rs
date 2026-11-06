@@ -12,6 +12,7 @@
 
 pub mod agents;
 pub mod catalog;
+pub mod controls;
 pub mod engine;
 pub mod eval;
 pub mod feedback;
@@ -20,8 +21,11 @@ pub mod harness;
 pub mod memory;
 pub mod paths;
 pub mod picker;
+pub mod prompt;
 pub mod store;
 pub mod task;
+pub mod trace;
+pub mod xray;
 
 pub use catalog::{Catalog, ModelEntry};
 pub use hardware::HardwareSnapshot;

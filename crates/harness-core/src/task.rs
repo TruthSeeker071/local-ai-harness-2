@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 /// What kind of work a request is. The picker scores models per task kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskKind {
     /// Short conversational message; the fastest good model wins.

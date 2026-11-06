@@ -431,6 +431,11 @@ impl Printer {
                 end_reasoning(&mut st);
                 eprintln!("error: {message}");
             }
+            // Version 2 X-ray events: shown by `harness2 xray` (added later), not by the plain printer.
+            HarnessEvent::Step { .. }
+            | HarnessEvent::Token { .. }
+            | HarnessEvent::Trace { .. }
+            | HarnessEvent::BrainProgress { .. } => {}
         }
     }
 }
