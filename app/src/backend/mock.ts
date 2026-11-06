@@ -408,6 +408,7 @@ export class MockBackend implements Backend {
     const imageNames = req.images.map((i) => i.name);
     const fileNames = req.files.map((f) => f.name);
     let text = answerText(cls.task, req.text, fileNames, imageNames);
+    text = mockControls.styleAnswer(req.assistant_id ?? null, text);
     if (decision.team.mode === "team") {
       text = await this.runTeam(s, text);
     } else {

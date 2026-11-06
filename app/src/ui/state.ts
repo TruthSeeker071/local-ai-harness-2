@@ -93,6 +93,8 @@ export interface Conversation {
   /** Milliseconds since the epoch. */
   updated: number;
   messages: ChatMessage[];
+  /** Version 2: the assistant this chat answers as (absent or null = the default assistant). */
+  assistant_id?: string | null;
 }
 
 /** Title from the first user message: trimmed, one line, at most 80 characters. */
@@ -133,6 +135,7 @@ export function parseConversation(raw: unknown, id: string): Conversation | null
     created: typeof c.created === "number" ? c.created : Date.now(),
     updated: typeof c.updated === "number" ? c.updated : Date.now(),
     messages,
+    assistant_id: typeof c.assistant_id === "string" ? c.assistant_id : null,
   };
 }
 
