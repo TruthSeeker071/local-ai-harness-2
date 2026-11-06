@@ -13,6 +13,7 @@ import type {
   Settings,
   Status,
 } from "../backend";
+import type { TokenInfo, Trace, TraceStep } from "../backend/v2types";
 import { newId } from "./dom";
 import { prettyModelId } from "./format";
 
@@ -63,6 +64,29 @@ export interface LiveState {
   download: DownloadProgress | null;
 }
 
+/** Version 2: an answer rewritten from a chosen word ("branch"). */
+export interface AnswerBranch {
+  id: string;
+  /** The version it was rewritten from: 0 = the original answer, n = branches[n - 1]. */
+  from: number;
+  /** Index of the replaced word piece in that version's word list. */
+  at: number;
+  /** The word piece the model had written there, and the one chosen instead. */
+  replaced: string;
+  word: string;
+  /** Full text: the kept start, the chosen word, then the rewrite. */
+  text: string;
+  /** Word pieces of the full text with the model's confidence. */
+  tokens: TokenInfo[];
+  /** Characters of `text` kept from the earlier version (including the chosen word). */
+  prefixChars: number;
+  status: "streaming" | "done" | "error" | "cancelled";
+  error?: string;
+  reply?: Reply;
+  trace?: Trace;
+  time: number;
+}
+
 export interface AssistantMessage {
   id: string;
   role: "assistant";
@@ -79,6 +103,16 @@ export interface AssistantMessage {
   feedback?: "thumbs_up" | "thumbs_down";
   time: number;
   live?: LiveState;
+  /** Version 2: the X-ray of this answer (from the trace event or the reply). */
+  trace?: Trace;
+  /** Version 2: steps as they arrived; kept only when no trace came. */
+  steps?: TraceStep[];
+  /** Version 2: per-word confidence as it arrived; kept only when the trace has none. */
+  tokens?: TokenInfo[];
+  /** Version 2: answers rewritten from a chosen word. */
+  branches?: AnswerBranch[];
+  /** Version 2: the version shown in the chat: 0 or absent = the original, n = branches[n - 1]. */
+  shown?: number;
 }
 
 export type ChatMessage = UserMessage | AssistantMessage;
@@ -121,6 +155,12 @@ export function parseConversation(raw: unknown, id: string): Conversation | null
       if (m.status === "streaming") {
         m.status = "error";
         m.error = "The app closed before this answer finished.";
+      }
+      for (const b of Array.isArray(m.branches) ? m.branches : []) {
+        if (b.status === "streaming") {
+          b.status = "error";
+          b.error = "The app closed before this rewrite finished.";
+        }
       }
     } else {
       m.attachments ??= [];

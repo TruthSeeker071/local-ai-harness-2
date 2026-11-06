@@ -20,7 +20,9 @@ import type {
   DialDraft,
   Knob,
   TokenAlt,
+  TokenInfo,
   TokenPiece,
+  TraceStep,
   UserRequestLite,
   WhatIf,
 } from "./v2types";
@@ -101,11 +103,6 @@ function writeJson(key: string, value: unknown): void {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
-}
-
-/** Splits text into small chunks that look like model tokens. */
-function tokens(text: string): string[] {
-  return text.match(/\s*\S{1,6}|\s+/g) ?? [text];
 }
 
 /** One running stream: cancellation plus pending permission answers. */
@@ -235,8 +232,13 @@ export class MockBackend implements Backend {
   nextWords(modelId: string | null, text: string, topN: number): Promise<TokenAlt[]> {
     return mockXray.nextWords(this.v2(), modelId, text, topN);
   }
-  branchMessage(streamId: string, request: BranchRequest): Promise<void> {
-    return mockXray.branchMessage(this.v2(), streamId, request);
+  async branchMessage(streamId: string, request: BranchRequest): Promise<void> {
+    this.open(streamId);
+    void mockXray
+      .runBranch(this.v2(), streamId, request)
+      .then((reply) => this.emit(streamId, { type: "done", reply }))
+      .catch((e: unknown) => this.emit(streamId, { type: "error", message: errorText(e) }))
+      .finally(() => this.streams.delete(streamId));
   }
   brainScan(streamId: string, target: BrainTarget): Promise<BrainScan> {
     return mockBrain.brainScan(this.v2(), streamId, target);
@@ -367,13 +369,21 @@ export class MockBackend implements Backend {
 
   private async respond(s: MockStream, req: RespondRequest): Promise<Reply> {
     const started = performance.now();
+    const steps: TraceStep[] = [];
+    const step = (st: TraceStep) => {
+      steps.push(st);
+      this.emit(s.id, { type: "step", step: st });
+    };
     const hw = mockHardware();
+    const controls = await mockXray.readControls(this.v2());
+    step(mockXray.machineStep(hw));
     const fileChars = req.files.reduce((n, f) => n + f.text.length, 0);
     const cls = classify(req.text, fileChars, req.images.length, this.state.settings);
     await s.wait(250);
+    step(mockXray.taskStep(cls, null));
     const installed = this.installedSet();
-    const pick = pickFor(cls, installed, hw, this.loaded, req.allow_download);
-    if (!pick) {
+    const firstPick = pickFor(cls, installed, hw, this.loaded, req.allow_download);
+    if (!firstPick) {
       const wanted = pickFor(cls, installed, hw, this.loaded, true);
       const m = wanted ? mockModel(wanted.model_id) : undefined;
       if (!m) throw new Error(`no model can do ${cls.task} on this machine`);
@@ -390,60 +400,98 @@ export class MockBackend implements Backend {
       });
       throw new Error(`needs download: ${m.id}`);
     }
+    const { pick, notes } = mockXray.applyControls(firstPick, hw, controls, req);
     const decision = decide(cls, pick, hw, this.state.settings, req.force_solo, this.loaded);
     this.emit(s.id, { type: "decided", decision });
     const m = mockModel(pick.model_id)!;
+    const scoreboard = mockXray.buildScoreboard(pick, hw, controls, notes);
+    step(mockXray.chooseStep(pick, scoreboard, (id) => mockModel(id)?.name ?? id));
+    const slots = decision.team.mode === "team" ? decision.team.engine_slots : 1;
+    const memory = mockXray.memoryXray(m.id, pick.context_tokens, slots, hw);
+    step(mockXray.memoryStep(memory));
+    step(mockXray.teamStep(decision.team));
+    const { sampling, thinking } = mockXray.resolveSampling(controls, req, pick.thinking);
+    const prompt = mockXray.buildPrompt(req, controls, pick.context_tokens, thinking);
+    await s.wait(40);
+    step(mockXray.promptStep(prompt));
 
     if (pick.with_mmproj && !this.state.projectors.includes(m.id)) {
       await this.runDownload(s, m.id, true);
     }
+    let loadSecs: number | null = null;
     if (this.loaded !== m.id) {
-      const slots = decision.team.mode === "team" ? decision.team.engine_slots : 1;
       this.emit(s.id, { type: "engine_loading", model_id: m.id, context: pick.context_tokens, slots });
       await s.wait(1400);
       this.loaded = m.id;
-      this.emit(s.id, { type: "engine_ready", model_id: m.id, secs: 1.4 });
+      loadSecs = 1.4;
+      this.emit(s.id, { type: "engine_ready", model_id: m.id, secs: loadSecs });
     }
+    const engine = mockXray.engineXray(m, pick.context_tokens, slots, sampling, thinking, loadSecs !== null, loadSecs, controls, req);
+    step(mockXray.engineStep(engine));
 
     const imageNames = req.images.map((i) => i.name);
     const fileNames = req.files.map((f) => f.name);
     let text = answerText(cls.task, req.text, fileNames, imageNames);
-    if (decision.team.mode === "team") {
-      text = await this.runTeam(s, text);
+    const team = decision.team.mode === "team";
+    const record: TokenInfo[] | null = controls?.xray_words === false ? null : [];
+    let thought: string | null = null;
+    const genStart = performance.now();
+    if (team) {
+      text = await this.runTeam(s, text, record, req.text);
     } else {
-      if (cls.task === "reasoning") {
-        for (const t of tokens(REASONING_TEXT)) {
+      if (thinking) {
+        thought = mockXray.thinkingText(cls.task, REASONING_TEXT, req.text);
+        for (const t of mockXray.splitTokens(thought)) {
           await s.wait(18);
           this.emit(s.id, { type: "reasoning", text: t });
         }
       }
-      await this.stream(s, text, m.tps ?? 20);
+      await this.stream(s, text, m.tps ?? 20, record, req.text);
     }
+    const genSecs = (performance.now() - genStart) / 1000;
+    const completion = mockXray.splitTokens(text).length;
+    const decodeTps = (m.tps ?? 20) * (0.92 + Math.random() * 0.12);
+    const promptTps = 280 + Math.random() * 80;
+    step(mockXray.generateStep(completion, mockXray.wordCount(text), genSecs, decodeTps, record ? mockXray.shareSure(record) : null, team));
+    step(mockXray.learnStep(m.name, decodeTps, cls.task, !team && completion >= 16));
+    engine.prompt_tokens = prompt.used_tokens;
+    engine.completion_tokens = completion;
+    engine.prompt_tps = promptTps;
+    engine.decode_tps = decodeTps;
     const secs = (performance.now() - started) / 1000;
-    const completion = Math.round(text.length / 3.6);
+    const trace = mockXray.makeTrace({ req, controls, steps, scoreboard, memory, prompt, tokens: record, thinking: thought, engine, totalSecs: secs });
+    this.emit(s.id, { type: "trace", trace });
     return {
       text,
       model_id: m.id,
       model_name: m.name,
       task: cls.task,
-      team: decision.team.mode === "team",
-      prompt_tps: 280 + Math.random() * 80,
-      decode_tps: (m.tps ?? 20) * (0.92 + Math.random() * 0.12),
+      team,
+      prompt_tps: promptTps,
+      decode_tps: decodeTps,
       completion_tokens: completion,
       secs,
+      trace,
     };
   }
 
-  private async stream(s: MockStream, text: string, tps: number): Promise<void> {
+  /** Streams `text` as word pieces: a delta per piece, plus its confidence when `record` collects them. */
+  private async stream(s: MockStream, text: string, tps: number, record: TokenInfo[] | null, salt: string): Promise<void> {
     const delay = Math.max(8, Math.min(40, 1000 / (tps * 1.6)));
-    for (const t of tokens(text)) {
+    const pieces = mockXray.splitTokens(text);
+    const infos = record ? mockXray.tokenInfos(pieces, salt) : [];
+    for (let i = 0; i < pieces.length; i++) {
       await s.wait(delay);
-      this.emit(s.id, { type: "delta", text: t });
+      this.emit(s.id, { type: "delta", text: pieces[i]! });
+      if (record) {
+        record.push(infos[i]!);
+        this.emit(s.id, { type: "token", token: infos[i]! });
+      }
     }
   }
 
   /** Lead plans three subtasks, helpers take turns, one asks to write a file. */
-  private async runTeam(s: MockStream, answer: string): Promise<string> {
+  private async runTeam(s: MockStream, answer: string, record: TokenInfo[] | null, salt: string): Promise<string> {
     const agent = (event: Extract<AppEvent, { type: "agent" }>["event"]) => this.emit(s.id, { type: "agent", event });
     agent({ type: "planning" });
     await s.wait(900);
@@ -488,7 +536,7 @@ export class MockBackend implements Backend {
     agent({ type: "merging" });
     await s.wait(700);
     const full = denied ? `${answer}\n\nI did not save notes/summary.md because you said no.` : `${answer}\n\nI saved the notes to \`notes/summary.md\`.`;
-    await this.stream(s, full, 21);
+    await this.stream(s, full, 21, record, salt);
     agent({ type: "done", answer: full });
     return full;
   }
