@@ -1,0 +1,28 @@
+{
+  "model_path": "MODEL",
+  "out_path": "OUT",
+  "positive": [
+    "What a wonderful morning! The sun is shining and everything feels possible.",
+    "I am so happy today, I could sing all the way to work.",
+    "The kids laughed and danced in the garden, and we all joined in.",
+    "Great news: we finished early, so let's celebrate with ice cream!",
+    "Every little thing is going right, and I feel full of energy and joy.",
+    "Our friends surprised us with a party, and it was the best evening ever.",
+    "The flowers are blooming, the birds are singing, and life is beautiful.",
+    "I love this city; every street corner has something delightful to discover.",
+    "We won the game, and the whole team cheered and hugged each other.",
+    "Thank you so much, this gift made my whole week bright and happy."
+  ],
+  "negative": [
+    "What a miserable morning. The sky is gray and nothing seems worth doing.",
+    "I feel so sad today, I could barely drag myself out of bed.",
+    "The house was silent and empty, and nobody came to visit.",
+    "Bad news again: we failed, and there is nothing left to hope for.",
+    "Everything keeps going wrong, and I feel tired, heavy and hopeless.",
+    "Our friends forgot about us, and it was the loneliest evening ever.",
+    "The flowers are dead, the trees are bare, and life feels bleak.",
+    "I hate this city; every street corner reminds me of something painful.",
+    "We lost the game, and the whole team sat in silence, defeated.",
+    "No one called, and the long week dragged on, dark and dreary."
+  ]
+}
