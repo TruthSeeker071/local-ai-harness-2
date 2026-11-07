@@ -6,7 +6,9 @@
 #   app/src-tauri/binaries/lib/*.dylib                        bundle.macOS.frameworks, bundled into Contents/Frameworks
 #   app/src-tauri/binaries/.llama-build                       stamp: pinned build, tarball sha256, staged dylibs
 # It also runs scripts/build-apple-router.sh, which stages the other externalBin
-# (app/src-tauri/binaries/lah-apple-router-aarch64-apple-darwin).
+# (app/src-tauri/binaries/lah-apple-router-aarch64-apple-darwin), and, once the dylibs are
+# staged, scripts/build-brain.sh (app/src-tauri/binaries/lah-brain-aarch64-apple-darwin, the
+# brain scan and brain dial tool, linked against these dylibs).
 #
 # Usage: scripts/fetch-llama-server.sh [--force]
 #   --force   download and stage again even if the pinned build is already staged
@@ -78,6 +80,8 @@ if [[ $FORCE -eq 0 && -f "$STAMP" && -x "$BIN" ]] && [[ "$(head -n 1 "$STAMP")" 
   done < <(tail -n +2 "$STAMP")
   if [[ $intact -eq 1 ]]; then
     log "llama.cpp $LLAMA_BUILD already staged in ${OUT#"$ROOT"/}, nothing to do (--force to redo)"
+    # The brain tool links against the staged dylibs; it rebuilds only when they or its sources change.
+    "$ROOT/scripts/build-brain.sh"
     exit 0
   fi
   log "staged files are incomplete or their signatures are broken, staging again"
@@ -221,3 +225,6 @@ log "minimum macOS: binaries need $need, app declares $min_conf"
 } >"$STAMP"
 
 log "done: ${BIN#"$ROOT"/} and ${LIB#"$ROOT"/}/ ($(du -sh "$OUT" | awk '{print $1}') total)"
+
+# The brain scan and brain dial tool links against the dylibs staged above.
+"$ROOT/scripts/build-brain.sh"

@@ -1623,7 +1623,9 @@ static std::string cmd_steer(const json::Value & req) {
             x *= per_layer;
         }
     }
-    const float recommended = 1.0f;  // calibrated below by the caller's tests; see docs/brain-evidence
+    // Calibrated on Qwen 3.5 2B with a cheerful versus gloomy dial (docs/brain-evidence):
+    // 1 already shifts tone both ways, 1.5 is clear, 3 is heavy, 4 breaks the text.
+    const float recommended = 1.5f;
 
     progress("Saving the dial");
     write_dial(out_path, b, dirs, layer_start, layer_end, recommended, (int) pos.size(), (int) neg.size());
