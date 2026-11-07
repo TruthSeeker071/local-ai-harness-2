@@ -1,6 +1,29 @@
 //! OpenAI-compatible client for llama-server: plain, streaming (SSE) and
 //! schema-forced JSON chat. Schema-forced output uses llama.cpp's grammar
 //! support (`response_format: json_schema`), so even tiny models emit valid JSON.
+//!
+//! Version 2 adds the X-ray's engine side: the user's sampling dials on every
+//! request, per-token confidence (`logprobs`), the tokenizer (`/tokenize`), the
+//! rendered chat template (`/apply-template`) and raw continuation
+//! (`/completion`), used to branch an answer from a chosen word.
+//!
+//! How per-token confidence lines up with the answer (checked on llama-server
+//! 0.6.0, builds 11429 and 11476, Qwen 3.5 2B, `--reasoning-format deepseek`):
+//! - Non-streamed chat returns `logprobs` for every generated token: the
+//!   thinking text, the `</think>` marker, the blank line after it, the answer
+//!   and the end-of-turn token. The client keeps only the tokens that wrote the
+//!   visible answer (`content`): the run of tokens at the end whose text is the
+//!   answer, cut at the answer's first and last character.
+//! - Streamed chat attaches each token's `logprobs` to the chunk whose `delta`
+//!   that token produced (`reasoning_content` or `content`), and sends no chunk
+//!   for tokens that produce no text (`</think>`, the blank line, end of turn).
+//!   The client keeps tokens from `content` chunks only. Tokens from a chunk
+//!   with no text (text the server held back) wait for the next `content`
+//!   chunk and are kept only if they are part of its text.
+//! - Control tokens with no text (end of turn) are never reported.
+//! - The reported probabilities are the model's own distribution before the
+//!   sampling dials reshape it (llama-server's default, `post_sampling_probs`
+//!   off), so they answer "how sure was the model", not "how likely was the dice".
 
 use std::time::Duration;
 
@@ -9,6 +32,8 @@ use base64::Engine as _;
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
+
+use super::sampling::{RawCompletion, SamplingParams, TokenAlt, TokenInfo, TokenPiece};
 
 /// Longest piece of a server body or model output quoted in an error.
 const SNIPPET_CHARS: usize = 400;
@@ -82,6 +107,9 @@ pub struct ChatOptions {
     pub sampling: super::sampling::SamplingParams,
     /// Version 2: ask for per-token confidence with this many alternatives
     /// (`logprobs: true, top_logprobs: n`); results land in `ChatResult::tokens`.
+    /// `Some(0)` reports each token's own confidence without alternatives
+    /// (llama-server sends no log probabilities at all for `top_logprobs: 0`,
+    /// so the client asks for 1 and drops it).
     pub top_logprobs: Option<u32>,
 }
 
@@ -143,38 +171,75 @@ impl ChatClient {
         messages: &[ChatMessage],
         opts: &ChatOptions,
         on_delta: &mut (dyn FnMut(Delta) + Send),
-        on_token: &mut (dyn FnMut(super::sampling::TokenInfo) + Send),
+        on_token: &mut (dyn FnMut(TokenInfo) + Send),
     ) -> anyhow::Result<ChatResult> {
-        let _ = (messages, opts, on_delta, on_token);
-        todo!("ChatClient::chat_stream_tokens")
+        let body = request_body(messages, opts, true)?;
+        let resp = self.post_json("/v1/chat/completions", &body).await?;
+        let mut stream = resp.bytes_stream();
+        let mut parser = SseParser { alts: wants_alternatives(opts.top_logprobs), ..Default::default() };
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.context("reading the llama-server stream")?;
+            if parser.push(&chunk, on_delta, on_token)? {
+                break;
+            }
+        }
+        parser.finish(on_delta, on_token)
     }
 
-    /// Version 2: how the model's tokenizer splits `text` (POST /tokenize with pieces).
-    pub async fn tokenize(&self, text: &str) -> anyhow::Result<Vec<super::sampling::TokenPiece>> {
-        let _ = text;
-        todo!("ChatClient::tokenize")
+    /// Version 2: how the model's tokenizer splits `text` (POST /tokenize with
+    /// pieces). The pieces' texts join back to `text`: a character split
+    /// across tokens (emoji, some accents) appears whole in the token that
+    /// completes it, and the earlier tokens show only what they complete.
+    pub async fn tokenize(&self, text: &str) -> anyhow::Result<Vec<TokenPiece>> {
+        let resp = self.post_json("/tokenize", &json!({"content": text, "with_pieces": true})).await?;
+        let body = resp.text().await.context("reading the llama-server tokenize response")?;
+        parse_tokenize(&body)
     }
 
     /// Version 2: the chat template rendered for these messages (POST
     /// /apply-template), i.e. the exact text the model reads, with the
     /// assistant turn opened at the end.
     pub async fn apply_template(&self, messages: &[ChatMessage], thinking: Option<bool>) -> anyhow::Result<String> {
-        let _ = (messages, thinking);
-        todo!("ChatClient::apply_template")
+        let mut body = Map::new();
+        body.insert("messages".into(), serde_json::to_value(messages)?);
+        if let Some(thinking) = thinking {
+            body.insert("chat_template_kwargs".into(), json!({"enable_thinking": thinking}));
+        }
+        let resp = self.post_json("/apply-template", &Value::Object(body)).await?;
+        let text = resp.text().await.context("reading the llama-server apply-template response")?;
+        #[derive(Deserialize)]
+        struct Rendered {
+            prompt: String,
+        }
+        let parsed: Rendered = serde_json::from_str(&text)
+            .with_context(|| format!("unexpected llama-server apply-template response: {}", snippet(&text)))?;
+        Ok(parsed.prompt)
     }
 
     /// Version 2: continue raw text (POST /completion), e.g. a rendered prompt
     /// plus the start of an answer, to branch an answer from a chosen word.
-    /// Reports per-token confidence when `top_logprobs` is set.
+    /// Reports per-token confidence when `top_logprobs` is set, to `on_token`
+    /// as tokens arrive and in the result. Special tokens in `prompt` (chat
+    /// markers like `<|im_start|>`) are read as markers, as in a chat request.
+    /// `sampling.thinking` is not used (the prompt already decides it).
     pub async fn complete_raw(
         &self,
         prompt: &str,
-        sampling: &super::sampling::SamplingParams,
+        sampling: &SamplingParams,
         top_logprobs: Option<u32>,
-        on_token: &mut (dyn FnMut(super::sampling::TokenInfo) + Send),
-    ) -> anyhow::Result<super::sampling::RawCompletion> {
-        let _ = (prompt, sampling, top_logprobs, on_token);
-        todo!("ChatClient::complete_raw")
+        on_token: &mut (dyn FnMut(TokenInfo) + Send),
+    ) -> anyhow::Result<RawCompletion> {
+        let body = completion_body(prompt, sampling, top_logprobs);
+        let resp = self.post_json("/completion", &body).await?;
+        let mut stream = resp.bytes_stream();
+        let mut parser = CompletionParser { alts: wants_alternatives(top_logprobs), ..Default::default() };
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.context("reading the llama-server completion stream")?;
+            if parser.push(&chunk, on_token)? {
+                break;
+            }
+        }
+        parser.finish(on_token)
     }
 }
 
