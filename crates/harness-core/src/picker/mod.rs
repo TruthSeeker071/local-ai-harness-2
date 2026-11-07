@@ -22,7 +22,7 @@ pub mod rules;
 pub mod score;
 
 pub use rules::classify_rules;
-pub use score::{default_model, pick};
+pub use score::{default_model, pick, pick_scored};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -86,6 +86,22 @@ pub trait RouterModel: Send + Sync {
     async fn classify(&self, req: &UserRequest, rules: &Classification) -> anyhow::Result<Classification>;
 }
 
+/// Version 2: the user's task rules first (a match decides the task and skips
+/// the router), then `classify`.
+pub async fn classify_with(
+    req: &UserRequest,
+    router: Option<&dyn RouterModel>,
+    threshold: f32,
+    controls: Option<&crate::controls::Controls>,
+) -> Classification {
+    if let Some(c) = controls
+        && c.matching_rule(&req.text).is_some()
+    {
+        return rules::classify_with_user_rules(req, Some(c));
+    }
+    classify(req, router, threshold).await
+}
+
 /// Rules first; the router only runs when rule confidence is below `threshold`.
 /// Router errors fall back to the rules result.
 pub async fn classify(
@@ -118,6 +134,9 @@ pub struct PickContext<'a> {
     pub allow_download: bool,
     /// Restrict to curated models (the app) or allow the whole catalog (CLI).
     pub curated_only: bool,
+    /// Version 2: the user's controls (priorities, pins, blocks). None scores
+    /// exactly like version 1.
+    pub controls: Option<&'a crate::controls::Controls>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -134,7 +153,15 @@ pub struct ScoreBreakdown {
     pub installed: f32,
     /// Penalty multiplier for battery or heat, 0..1.
     pub conditions: f32,
+    /// Version 2: share of the machine's memory left free with the model
+    /// loaded, 0.05..1 (counts only with a headroom priority above 0).
+    #[serde(default = "one")]
+    pub headroom: f32,
     pub total: f32,
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

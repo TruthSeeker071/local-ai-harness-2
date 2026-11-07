@@ -204,6 +204,35 @@ fn graded(hits: usize, base: f32, step: f32, max: f32) -> f32 {
     (base + step * hits.saturating_sub(1) as f32).min(max)
 }
 
+/// Version 2: the user's own rules run before the built-in ones. When an
+/// enabled rule's word or phrase appears in the message, the rule decides the
+/// task (confidence 1, recorded first in the signals as "your rule: ...");
+/// everything else (images, context needed, tools) still comes from the
+/// built-in rules. Without a match this is `classify_rules`.
+pub fn classify_with_user_rules(req: &UserRequest, controls: Option<&crate::controls::Controls>) -> Classification {
+    let mut cls = classify_rules(req);
+    let Some((rule, word)) = controls.and_then(|c| c.matching_rule_word(&req.text)) else {
+        return cls;
+    };
+    if rule.treat_as != cls.task {
+        let input = cls.context_tokens_needed.saturating_sub(answer_room(cls.task));
+        cls.context_tokens_needed = input.saturating_add(answer_room(rule.treat_as));
+    }
+    cls.task = rule.treat_as;
+    cls.confidence = 1.0;
+    cls.source = ClassifierSource::Rules;
+    let research = rule.treat_as == TaskKind::Research;
+    cls.splittable = research && rule.splittable;
+    cls.needs_tools |= research;
+    let what = if rule.note.trim().is_empty() {
+        format!("the message mentions '{word}'")
+    } else {
+        format!("\"{}\" (the message mentions '{word}')", rule.note.trim())
+    };
+    cls.signals.insert(0, format!("your rule: {what}"));
+    cls
+}
+
 /// Classify by rules: image -> Vision, code signals -> Code, long input ->
 /// LongDocument, multi-part research asks -> Research, math/planning -> Reasoning,
 /// otherwise Chat. Confidence reflects how clear the signals are.

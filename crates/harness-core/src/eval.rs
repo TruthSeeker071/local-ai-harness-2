@@ -232,6 +232,7 @@ impl PickJudge {
                     speeds: None,
                     allow_download: true,
                     curated_only: true,
+                    controls: None,
                 };
                 picker::pick(cls, &ctx).map(|p| p.model_id).map_err(|e| e.to_string())
             })

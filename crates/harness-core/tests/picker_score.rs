@@ -99,6 +99,7 @@ fn run(hw: &HardwareSnapshot, cat: &Catalog, c: &Classification) -> Pick {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     pick(c, &ctx).unwrap_or_else(|e| panic!("{:?} {:?}: {e}", hw.simulated, c.task))
 }
@@ -376,6 +377,7 @@ fn curated_only_hides_uncurated_models() {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     let curated = pick(&cls(TaskKind::Code), &ctx).unwrap();
     assert_eq!(curated.model_id, "qwen3.6-27b");
@@ -398,6 +400,7 @@ fn without_downloads_only_installed_models_are_picked() {
         speeds: None,
         allow_download: false,
         curated_only: true,
+        controls: None,
     };
     let p = pick(&cls(TaskKind::Chat), &ctx).unwrap();
     assert_eq!(p.model_id, "qwen3.5-4b");
@@ -421,6 +424,7 @@ fn installed_bonus_breaks_near_ties_only() {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     let p = pick(&cls(TaskKind::Chat), &ctx).unwrap();
     assert_eq!(p.model_id, "qwen3.5-9b", "a small bonus must not beat a clearly better model");
@@ -442,6 +446,7 @@ fn nothing_fits_on_a_tiny_machine() {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     match pick(&cls(TaskKind::Chat), &ctx) {
         Err(PickError::NothingFits(msg)) => assert!(msg.contains("GB"), "{msg}"),
@@ -465,6 +470,7 @@ fn no_projector_anywhere_means_no_capable_model() {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     assert_eq!(pick(&cls(TaskKind::Vision), &ctx).unwrap_err(), PickError::NoCapableModel(TaskKind::Vision));
 }
@@ -492,6 +498,7 @@ fn thumbs_down_streak_flips_a_close_decision() {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     let p = pick(&cls(TaskKind::Chat), &ctx).unwrap();
     assert_ne!(p.model_id, "qwen3.5-9b");
@@ -526,6 +533,7 @@ fn feedback_never_selects_a_model_that_does_not_fit() {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     for task in TaskKind::ALL {
         let p = pick(&cls(task), &ctx).unwrap();
@@ -550,6 +558,7 @@ fn measured_speed_replaces_the_estimate() {
         speeds: Some(&speeds),
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     let p = pick(&cls(TaskKind::Chat), &ctx).unwrap();
     assert_eq!(p.model_id, "qwen3.5-9b");
@@ -617,6 +626,7 @@ fn default_model_is_the_typical_chat_pick() {
             speeds: None,
             allow_download: false,
             curated_only: true,
+            controls: None,
         };
         let p = default_model(&ctx).unwrap();
         assert_eq!(p.task, TaskKind::Chat);
@@ -767,6 +777,7 @@ fn default_model_ignores_a_busy_machine() {
             speeds: None,
             allow_download: true,
             curated_only: true,
+            controls: None,
         };
         default_model(&ctx).unwrap()
     };

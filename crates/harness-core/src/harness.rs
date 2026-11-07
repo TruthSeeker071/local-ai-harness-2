@@ -708,6 +708,7 @@ impl Harness {
             speeds: Some(&fb.data.speeds),
             allow_download,
             curated_only: self.cfg.curated_only,
+            controls: None,
         };
         let mut pick = picker::pick(&cls, &ctx)?;
         let mut kept_loaded = false;
@@ -758,6 +759,7 @@ impl Harness {
             speeds: Some(&fb.data.speeds),
             allow_download: true,
             curated_only: self.cfg.curated_only,
+            controls: None,
         };
         Ok(picker::default_model(&ctx)?)
     }
@@ -773,6 +775,7 @@ impl Harness {
             speeds: Some(&fb.data.speeds),
             allow_download: false,
             curated_only: self.cfg.curated_only,
+            controls: None,
         };
         let req = UserRequest { text: "Hello! How are you today?".to_string(), ..Default::default() };
         picker::pick(&picker::classify_rules(&req), &ctx)
@@ -1341,6 +1344,7 @@ fn keep_loaded(cls: &Classification, ctx: &PickContext, best: &Pick, loaded_id: 
         speeds: ctx.speeds,
         allow_download: false,
         curated_only: ctx.curated_only,
+        controls: ctx.controls,
     };
     let mut kept = picker::pick(cls, &sub).ok()?;
     if !kept.fit.fits() || kept.score.total < KEEP_LOADED_SHARE * best.score.total {
@@ -1584,6 +1588,7 @@ mod tests {
             speeds: None,
             allow_download: false,
             curated_only: true,
+            controls: None,
         };
         let cls = picker::classify_rules(&UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() });
         let best = picker::pick(&cls, &ctx).unwrap();
@@ -1622,6 +1627,7 @@ mod tests {
             speeds: None,
             allow_download: false,
             curated_only: true,
+            controls: None,
         };
         let cls = picker::classify_rules(&UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() });
         let best = picker::pick(&cls, &ctx).unwrap();
@@ -1642,6 +1648,7 @@ mod tests {
             speeds: None,
             allow_download: false,
             curated_only: true,
+            controls: None,
         };
         let cls = as_team_task(picker::classify_rules(&UserRequest {
             text: "Compare the three cities described in the workspace files.".into(),

@@ -335,6 +335,7 @@ fn helpers_never_split_a_lead_that_fits_the_gpu() {
             speeds: None,
             allow_download: true,
             curated_only: true,
+            controls: None,
         };
         let pick = picker::pick(&cls, &ctx).unwrap();
         assert_ne!(pick.fit, memory::FitVerdict::Split, "{profile}: the lead alone fits the GPU");

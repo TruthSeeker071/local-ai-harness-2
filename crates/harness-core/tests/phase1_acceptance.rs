@@ -105,6 +105,7 @@ fn pick_on(hw: &HardwareSnapshot, cat: &Catalog, cls: &Classification) -> Pick {
         speeds: None,
         allow_download: true,
         curated_only: true,
+        controls: None,
     };
     picker::pick(cls, &ctx).unwrap_or_else(|e| panic!("{:?} on {:?}: no pick: {e:?}", cls.task, hw.simulated))
 }

@@ -6,13 +6,21 @@
 //! unconstrained pick is computed first and caps the size of the constrained one.
 //! Models compete on their default (4-bit) file; plugged in and cool, the winner
 //! moves to its 8-bit file when that fits comfortably and stays fast enough.
+//!
+//! Version 2: the user's priorities are exponents on the factors (quality^q x
+//! fit x speed^s x feedback x installed x conditions^b x headroom^h, where
+//! headroom rewards memory left free and has exponent 0 by default, so the
+//! default controls score exactly like version 1). Blocked models are rejected
+//! ("blocked by you"); a model pinned for the task is used when it fits.
 use super::rules::fmt_thousands;
 use super::{Candidate, Classification, ClassifierSource, Pick, PickContext, PickError, ScoreBreakdown};
 use crate::catalog::{ModelEntry, ModelFile, Role};
+use crate::controls::Priorities;
 use crate::feedback::SpeedTable;
 use crate::hardware::{HardwareSnapshot, PowerSource, ThermalState};
 use crate::memory::{self, CONTEXT_STEP, FitReport, FitVerdict, MIN_CONTEXT};
 use crate::task::TaskKind;
+use crate::trace::{Factor, ScoreRow, Scoreboard};
 use std::cmp::Ordering;
 
 /// Multiplier for models already on disk (no download wait).
@@ -33,6 +41,10 @@ pub const TYPICAL_CHAT_CONTEXT: u32 = 16_384;
 pub const HIGH_QUANT: &str = "Q8_0";
 /// Start of the reason added when the pick moved to `HIGH_QUANT`.
 pub const HIGH_QUANT_REASON: &str = "Uses the 8-bit file";
+/// Rejection reason for a model the user blocked.
+pub const BLOCKED_REASON: &str = "blocked by you";
+/// Least headroom factor (a model that leaves almost nothing free).
+pub const MIN_HEADROOM: f32 = 0.05;
 
 /// Context to start the engine with when the model allows it, before capping.
 pub fn default_context(task: TaskKind, needed: u32) -> u32 {
@@ -143,6 +155,8 @@ enum Status {
     NoFit,
     NotDownloaded,
     Incapable,
+    /// The user blocked it.
+    Blocked,
 }
 
 struct Scored<'a> {
@@ -164,12 +178,23 @@ struct Scored<'a> {
     score: ScoreBreakdown,
     status: Status,
     rejected: Option<String>,
+    /// The user's priorities (exponents on quality, speed, conditions, headroom).
+    prio: Priorities,
+    /// What its status would be if the user had not blocked it.
+    unblocked: Option<Status>,
 }
 
 impl Scored<'_> {
+    /// Everything but battery and heat, with the user's priorities applied.
     fn nominal_total(&self) -> f32 {
         let s = &self.score;
-        s.quality * s.fit * s.speed * s.feedback * s.installed
+        let p = &self.prio;
+        s.quality.powf(p.quality) * s.fit * s.speed.powf(p.speed) * s.feedback * s.installed * s.headroom.powf(p.headroom)
+    }
+
+    /// The full score: `nominal_total` times battery and heat.
+    fn full_total(&self) -> f32 {
+        self.nominal_total() * self.score.conditions.powf(self.prio.battery)
     }
 
     fn candidate(&self) -> Candidate {
@@ -322,6 +347,10 @@ fn evaluate<'a>(
     };
     let feedback = ctx.feedback.map(|f| f.adjustment(&m.id, task)).unwrap_or(1.0);
     let bonus = if installed_bonus && installed { INSTALLED_BONUS } else { 1.0 };
+    let headroom = headroom_factor(hw, report.need.total());
+    let blocked = ctx.controls.is_some_and(|c| c.models.blocked.iter().any(|b| b == &m.id));
+    let (status, rejected, unblocked) =
+        if blocked { (Status::Blocked, Some(BLOCKED_REASON.to_string()), Some(status)) } else { (status, rejected, None) };
 
     let mut s = Scored {
         entry: m,
@@ -342,10 +371,13 @@ fn evaluate<'a>(
             feedback,
             installed: bonus,
             conditions: 1.0,
+            headroom,
             total: 0.0,
         },
         status,
         rejected,
+        prio: priorities(ctx),
+        unblocked,
     };
     if s.status == Status::Viable {
         s.score.total = s.nominal_total();
@@ -381,7 +413,8 @@ fn upgrade_quant(best: &mut Scored, cls: &Classification, ctx: &PickContext, hw:
     best.tps = tps;
     best.measured = measured;
     best.score.speed = (t / target_tps).min(1.0).powf(power).max(0.05);
-    best.score.total = best.nominal_total() * best.score.conditions;
+    best.score.headroom = headroom_factor(hw, best.report.need.total());
+    best.score.total = best.full_total();
     true
 }
 
@@ -391,8 +424,9 @@ fn pick_inner(
     hw: &HardwareSnapshot,
     allow_download: bool,
     installed_bonus: bool,
-) -> Result<Pick, PickError> {
+) -> Result<(Pick, Scoreboard), PickError> {
     let task = cls.task;
+    let prio = priorities(ctx);
     let mut all: Vec<Scored> = ctx
         .catalog
         .models
@@ -401,6 +435,12 @@ fn pick_inner(
         .map(|m| evaluate(m, cls, ctx, hw, allow_download, installed_bonus))
         .collect();
 
+    if !all.iter().any(|c| c.status == Status::Viable) && all.iter().any(|c| c.unblocked == Some(Status::Viable)) {
+        return Err(PickError::NothingFits(format!(
+            "every model that could do {} here is blocked by you (unblock one in Controls, Models)",
+            task_noun(task)
+        )));
+    }
     if !all.iter().any(|c| c.status < Status::NotDownloaded) {
         return Err(PickError::NoCapableModel(task));
     }
@@ -419,12 +459,13 @@ fn pick_inner(
     }
 
     // Unconstrained pick first: battery and heat may only choose smaller.
+    // A battery priority of 0 ignores battery and heat completely.
     all.sort_by(by_total);
     let nominal = all.iter().find(|c| c.status == Status::Viable).expect("viable exists");
     let nominal_id = nominal.entry.id.clone();
     let nominal_name = nominal.entry.name.clone();
     let nominal_weights = nominal.weights;
-    let constrained = hw.is_constrained();
+    let constrained = hw.is_constrained() && prio.battery > 0.0;
     let mut switched_hot = false;
     if constrained {
         let hot = hw.thermal >= ThermalState::Serious;
@@ -435,7 +476,7 @@ fn pick_inner(
         let cause = conditions_cause(hw);
         for c in all.iter_mut().filter(|c| c.status == Status::Viable) {
             c.score.conditions = conditions_factor(hw, c.entry, c.file);
-            c.score.total = c.nominal_total() * c.score.conditions;
+            c.score.total = c.full_total();
             if c.weights > limit {
                 c.status = Status::Conditions;
                 c.rejected = Some(format!("set aside while the Mac is {cause}: larger than the plugged-in choice"));
@@ -454,9 +495,55 @@ fn pick_inner(
             }
         })
     });
+
+    // The user's pin for this task wins when the model can run it here.
+    let mut notes = Vec::new();
+    let mut pinned = false;
+    if let Some(pin) = ctx.controls.and_then(|c| c.models.pinned.get(&task)) {
+        let pin_name = ctx.catalog.get(pin).map_or_else(|| pin.clone(), |m| m.name.clone());
+        match all.iter().position(|c| &c.entry.id == pin) {
+            Some(i) if matches!(all[i].status, Status::Viable | Status::Conditions) => {
+                let mut chosen = all.remove(i);
+                if chosen.status == Status::Conditions {
+                    chosen.status = Status::Viable;
+                    chosen.rejected = None;
+                    notes.push(format!(
+                        "Your pin for {}: {pin_name}, used although the Mac is {} (it is larger than the plugged-in choice).",
+                        task_noun(task),
+                        conditions_cause(hw)
+                    ));
+                } else {
+                    notes.push(format!("Your pin for {}: {pin_name}.", task_noun(task)));
+                }
+                all.insert(0, chosen);
+                pinned = true;
+            }
+            Some(i) => notes.push(format!(
+                "Your pin for {} ({pin_name}) was not used because it {}; the app chose automatically instead.",
+                task_noun(task),
+                all[i].rejected.as_deref().map_or("cannot be used here".to_string(), plain_rejection)
+            )),
+            None => notes.push(format!(
+                "Your pin for {} ({pin_name}) was not used because that model is not available here; the app chose automatically instead.",
+                task_noun(task)
+            )),
+        }
+    }
+    let blocked: Vec<&str> = all.iter().filter(|c| c.status == Status::Blocked).map(|c| c.entry.name.as_str()).collect();
+    if !blocked.is_empty() {
+        notes.push(format!("Left out because you blocked {}: {}.", if blocked.len() == 1 { "it" } else { "them" }, blocked.join(", ")));
+    }
+
     let upgraded = !constrained && upgrade_quant(&mut all[0], cls, ctx, hw);
     let best = &all[0];
-    let mut reasons = reasons(cls, best, &all, hw, constrained, &nominal_id, &nominal_name, switched_hot);
+    let mut reasons = if pinned {
+        pinned_reasons(cls, best, hw)
+    } else {
+        reasons(cls, best, &all, hw, constrained, &nominal_id, &nominal_name, switched_hot)
+    };
+    if pinned {
+        reasons.insert(1, notes[0].clone());
+    }
     if upgraded {
         reasons.push(format!(
             "{HIGH_QUANT_REASON} ({}, {:.1} GB) instead of the default 4-bit one: it fits comfortably and stays fast enough, \
@@ -466,8 +553,13 @@ fn pick_inner(
         ));
     }
     let alternatives = all.iter().skip(1).take(MAX_ALTERNATIVES).map(Scored::candidate).collect();
+    let board = Scoreboard {
+        task: Some(task),
+        rows: all.iter().enumerate().map(|(i, c)| score_row(c, cls, hw, i == 0)).collect(),
+        notes,
+    };
 
-    Ok(Pick {
+    let pick = Pick {
         model_id: best.entry.id.clone(),
         quant: best.file.quant.clone(),
         context_tokens: best.context,
@@ -481,7 +573,175 @@ fn pick_inner(
         needs_download: !best.installed,
         reasons,
         alternatives,
-    })
+    };
+    Ok((pick, board))
+}
+
+/// "does not fit: ..." as a clause after "because it".
+fn plain_rejection(why: &str) -> String {
+    if let Some(rest) = why.strip_prefix("does not fit: ") {
+        format!("does not fit in memory ({rest})")
+    } else if why.starts_with("cannot ") {
+        why.to_string()
+    } else if why.starts_with("not ") {
+        format!("is {why}")
+    } else if why.starts_with("request-sorting") {
+        format!("is a {why}")
+    } else {
+        format!("was {why}")
+    }
+}
+
+/// Reasons for a pinned model: the task, the pin, memory, speed, context.
+fn pinned_reasons(cls: &Classification, best: &Scored, hw: &HardwareSnapshot) -> Vec<String> {
+    let mut out = Vec::new();
+    let lead = if cls.confidence >= 0.75 { "This looks like" } else { "This is probably" };
+    if cls.signals.is_empty() {
+        out.push(format!("{lead} {}.", task_phrase(cls.task)));
+    } else {
+        out.push(format!("{lead} {} ({}).", task_phrase(cls.task), cls.signals.join(", ")));
+    }
+    out.push(format!(
+        "Uses about {:.1} of {:.1} GB available to AI{}.",
+        gb(best.report.need.total()),
+        gb(hw.ai_budget_bytes),
+        if best.report.verdict == FitVerdict::Tight { "; that is a tight fit, so other big apps may slow it down" } else { "" }
+    ));
+    match best.tps {
+        Some(t) if best.measured => out.push(format!("About {t:.0} tokens/s on this machine (measured).")),
+        Some(t) => out.push(format!("About {t:.0} tokens/s on this machine (estimated from memory bandwidth).")),
+        None => out.push("Speed on this hardware is not known yet.".to_string()),
+    }
+    out.push(format!("Context set to {} tokens.", fmt_thousands(best.context as u64)));
+    if cls.task == TaskKind::Reasoning && best.entry.thinking_toggle {
+        out.push("Thinking mode is on, so it works through the problem before answering.".to_string());
+    }
+    if !best.installed {
+        out.push(format!("Needs a one-time download of about {:.1} GB.", gb(best.weights)));
+    }
+    out
+}
+
+/// The user's priorities, or version 1's when there are no controls.
+fn priorities(ctx: &PickContext) -> Priorities {
+    ctx.controls.map(|c| c.priorities).unwrap_or_default()
+}
+
+/// Share of this machine's memory left free for other apps with the model
+/// loaded, at least `MIN_HEADROOM`.
+pub fn headroom_factor(hw: &HardwareSnapshot, need_bytes: u64) -> f32 {
+    let total = hw.total_memory_bytes.max(1) as f64;
+    let free = (total - need_bytes as f64) / total;
+    (free as f32).clamp(MIN_HEADROOM, 1.0)
+}
+
+/// One scoreboard row with every factor, its weight and a plain explanation.
+fn score_row(c: &Scored, cls: &Classification, hw: &HardwareSnapshot, chosen: bool) -> ScoreRow {
+    let s = &c.score;
+    let p = &c.prio;
+    let task = cls.task;
+    let (target, _) = speed_target(task);
+    let factor = |key: &str, label: &str, value: f32, weight: f32, explain: String| Factor {
+        key: key.to_string(),
+        label: label.to_string(),
+        value,
+        weight,
+        explain,
+    };
+    let fit_explain = match c.report.verdict {
+        FitVerdict::Comfortable => format!(
+            "Fits comfortably: needs about {:.1} of the {:.1} GB this Mac can use for AI.",
+            gb(c.report.need.total()),
+            gb(hw.ai_budget_bytes)
+        ),
+        FitVerdict::Tight => format!(
+            "A tight fit: needs about {:.1} of {:.1} GB, so other big apps may slow it down.",
+            gb(c.report.need.total()),
+            gb(hw.ai_budget_bytes)
+        ),
+        FitVerdict::Split => "Only fits split between the graphics chip and the main processor, which is slower.".to_string(),
+        FitVerdict::NoFit => format!("Does not fit: {}.", c.report.reason),
+    };
+    let fit_explain = if c.short_context {
+        format!("{fit_explain} It cannot hold the whole conversation, which costs points.")
+    } else if c.busy < 1.0 {
+        format!("{fit_explain} Other apps hold a lot of memory right now, which costs points.")
+    } else {
+        fit_explain
+    };
+    let speed_explain = match c.tps {
+        Some(t) => format!(
+            "About {t:.0} tokens per second here ({}); {target:.0} feels fast enough for {}.",
+            if c.measured { "measured" } else { "estimated from memory speed" },
+            task_noun(task)
+        ),
+        None => "Its speed on this machine is not known yet.".to_string(),
+    };
+    let feedback_explain = if (s.feedback - 1.0).abs() < 0.005 {
+        "No thumbs up or down for this kind of question yet, so no change.".to_string()
+    } else if s.feedback > 1.0 {
+        format!("Your thumbs up for {} move it up (x{:.2}).", task_noun(task), s.feedback)
+    } else {
+        format!("Your thumbs down and retries for {} move it down (x{:.2}).", task_noun(task), s.feedback)
+    };
+    let conditions_explain = if s.conditions >= 0.9995 {
+        if hw.is_constrained() && p.battery == 0.0 {
+            "You set battery and heat to not matter, so no change.".to_string()
+        } else if hw.is_constrained() {
+            format!("The Mac is {}, but this choice was not marked down.", conditions_cause(hw))
+        } else {
+            "Plugged in and cool, so no change.".to_string()
+        }
+    } else {
+        format!("The Mac is {}, so bigger models are marked down to save power and heat.", conditions_cause(hw))
+    };
+    let headroom_explain = format!(
+        "Leaves about {:.0}% of this Mac's {:.0} GB free for other apps.{}",
+        s.headroom * 100.0,
+        gb(hw.total_memory_bytes),
+        if p.headroom == 0.0 { " It does not count unless you raise \"Leave memory free\"." } else { "" }
+    );
+    ScoreRow {
+        model_id: c.entry.id.clone(),
+        name: c.entry.name.clone(),
+        installed: c.installed,
+        fit: c.report.verdict,
+        factors: vec![
+            factor(
+                "quality",
+                "Good at this task",
+                s.quality,
+                p.quality,
+                if c.quality > 0.0 {
+                    format!("Scores {:.0} out of 100 on public tests for {}.", c.quality, task_noun(task))
+                } else {
+                    "Cannot do this kind of task.".to_string()
+                },
+            ),
+            factor("fit", "Fits in memory", s.fit, 1.0, fit_explain),
+            factor("speed", "Fast enough", s.speed, p.speed, speed_explain),
+            factor("feedback", "Your ratings", s.feedback, 1.0, feedback_explain),
+            factor(
+                "installed",
+                "Already downloaded",
+                s.installed,
+                1.0,
+                if s.installed > 1.0 {
+                    "Already on this Mac, so a small bonus: no download wait.".to_string()
+                } else if c.installed {
+                    "Already on this Mac.".to_string()
+                } else {
+                    "Not downloaded yet.".to_string()
+                },
+            ),
+            factor("conditions", "Battery and heat", s.conditions, p.battery, conditions_explain),
+            factor("headroom", "Leaves memory free", s.headroom, p.headroom, headroom_explain),
+        ],
+        total: if c.status == Status::Viable { s.total } else { 0.0 },
+        chosen,
+        rejected: if chosen { None } else { c.rejected.clone() },
+        tokens_per_sec: c.tps,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -629,6 +889,13 @@ fn reasons(
 /// Best model for this classification on this machine. Never returns a model
 /// that does not fit. Sets context length and thinking mode.
 pub fn pick(cls: &Classification, ctx: &PickContext) -> Result<Pick, PickError> {
+    pick_scored(cls, ctx).map(|(pick, _)| pick)
+}
+
+/// `pick`, plus the scoreboard behind it: every candidate (chosen first,
+/// rejected last) with each factor, the user's weight on it and a plain
+/// explanation, and notes on pins and blocks.
+pub fn pick_scored(cls: &Classification, ctx: &PickContext) -> Result<(Pick, Scoreboard), PickError> {
     pick_inner(cls, ctx, ctx.hardware, ctx.allow_download, true)
 }
 
@@ -655,6 +922,6 @@ pub fn default_model(ctx: &PickContext) -> Result<Pick, PickError> {
     hw.thermal = ThermalState::Nominal;
     // What the machine deserves, not what happens to be free at first launch.
     hw.available_memory_bytes = hw.total_memory_bytes;
-    pick_inner(&cls, ctx, &hw, true, false)
+    pick_inner(&cls, ctx, &hw, true, false).map(|(pick, _)| pick)
 }
 

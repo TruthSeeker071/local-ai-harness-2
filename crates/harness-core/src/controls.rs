@@ -848,11 +848,16 @@ impl Controls {
     /// rule with a word or phrase that appears in `text`, ignoring case, at the
     /// start of a word ("art" matches "artist", not "start").
     pub fn matching_rule(&self, text: &str) -> Option<&TaskRule> {
+        self.matching_rule_word(text).map(|(r, _)| r)
+    }
+
+    /// `matching_rule`, with the word or phrase that matched (trimmed, as the user typed it).
+    pub fn matching_rule_word(&self, text: &str) -> Option<(&TaskRule, &str)> {
         let hay = text.to_lowercase();
-        self.rules.iter().filter(|r| r.enabled).find(|r| {
-            r.when_contains.iter().any(|w| {
+        self.rules.iter().filter(|r| r.enabled).find_map(|r| {
+            r.when_contains.iter().find_map(|w| {
                 let needle = w.trim().to_lowercase();
-                !needle.is_empty() && mentions(&hay, &needle)
+                (!needle.is_empty() && mentions(&hay, &needle)).then_some((r, w.trim()))
             })
         })
     }

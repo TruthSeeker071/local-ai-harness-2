@@ -435,6 +435,7 @@ fn matrix(h: &Harness, json: bool) {
                 speeds: None,
                 allow_download: true,
                 curated_only: h.config().curated_only,
+                controls: None,
             };
             let (pick, team, error) = match picker::pick(&cls, &pctx) {
                 Ok(p) => {
