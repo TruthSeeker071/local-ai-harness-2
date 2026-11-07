@@ -33,7 +33,7 @@ use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-use super::sampling::{RawCompletion, SamplingParams, TokenAlt, TokenInfo, TokenPiece};
+use super::sampling::{RawCompletion, SamplingParams, TokenAlt, TokenInfo, TokenPiece, prob};
 
 /// Longest piece of a server body or model output quoted in an error.
 const SNIPPET_CHARS: usize = 400;
@@ -176,7 +176,7 @@ impl ChatClient {
         let body = request_body(messages, opts, true)?;
         let resp = self.post_json("/v1/chat/completions", &body).await?;
         let mut stream = resp.bytes_stream();
-        let mut parser = SseParser { alts: wants_alternatives(opts.top_logprobs), ..Default::default() };
+        let mut parser = SseParser::new(wants_alternatives(opts.top_logprobs));
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.context("reading the llama-server stream")?;
             if parser.push(&chunk, on_delta, on_token)? {
@@ -232,7 +232,7 @@ impl ChatClient {
         let body = completion_body(prompt, sampling, top_logprobs);
         let resp = self.post_json("/completion", &body).await?;
         let mut stream = resp.bytes_stream();
-        let mut parser = CompletionParser { alts: wants_alternatives(top_logprobs), ..Default::default() };
+        let mut parser = CompletionParser::new(wants_alternatives(top_logprobs));
         while let Some(chunk) = stream.next().await {
             let chunk = chunk.context("reading the llama-server completion stream")?;
             if parser.push(&chunk, on_token)? {
@@ -276,43 +276,20 @@ impl ChatClient {
 
     pub async fn chat(&self, messages: &[ChatMessage], opts: &ChatOptions) -> anyhow::Result<ChatResult> {
         let body = request_body(messages, opts, false)?;
-        let resp = self.post_chat(&body).await?;
+        let resp = self.post_json("/v1/chat/completions", &body).await?;
         let text = resp.text().await.context("reading the llama-server response")?;
-        let parsed: RawResponse = serde_json::from_str(&text)
-            .with_context(|| format!("unexpected llama-server response: {}", snippet(&text)))?;
-        let choice = parsed
-            .choices
-            .into_iter()
-            .next()
-            .ok_or_else(|| anyhow!("llama-server response has no choices: {}", snippet(&text)))?;
-        Ok(ChatResult {
-            content: choice.message.content.unwrap_or_default(),
-            reasoning: choice.message.reasoning_content.filter(|r| !r.is_empty()),
-            finish_reason: choice.finish_reason,
-            usage: parsed.usage.map(RawUsage::into_usage).unwrap_or_default(),
-            timings: parsed.timings.map(RawTimings::into_timings),
-            tokens: Vec::new(),
-        })
+        parse_chat_response(&text, opts.top_logprobs)
     }
 
-    /// Streams deltas to `on_delta` and returns the assembled result.
+    /// Streams deltas to `on_delta` and returns the assembled result (with
+    /// per-token confidence in `tokens` when `opts.top_logprobs` is set).
     pub async fn chat_stream(
         &self,
         messages: &[ChatMessage],
         opts: &ChatOptions,
         on_delta: &mut (dyn FnMut(Delta) + Send),
     ) -> anyhow::Result<ChatResult> {
-        let body = request_body(messages, opts, true)?;
-        let resp = self.post_chat(&body).await?;
-        let mut stream = resp.bytes_stream();
-        let mut parser = SseParser::default();
-        while let Some(chunk) = stream.next().await {
-            let chunk = chunk.context("reading the llama-server stream")?;
-            if parser.push(&chunk, on_delta)? {
-                break;
-            }
-        }
-        parser.finish(on_delta)
+        self.chat_stream_tokens(messages, opts, on_delta, &mut |_| {}).await
     }
 
     /// Schema-forced JSON, parsed. Retries once on a parse failure.
@@ -332,6 +309,7 @@ impl ChatClient {
             Err(e) => tracing::warn!("model output was not valid JSON ({e}), retrying at temperature 0"),
         }
         opts.temperature = Some(0.0);
+        opts.sampling.temperature = None;
         let second = self.chat(messages, &opts).await?;
         parse_json(&second.content).map_err(|e| {
             anyhow!(
@@ -350,15 +328,16 @@ impl ChatClient {
         }
     }
 
-    /// POST /v1/chat/completions; non-2xx statuses become errors with a body snippet.
-    async fn post_chat(&self, body: &Value) -> anyhow::Result<reqwest::Response> {
-        let url = format!("{}/v1/chat/completions", self.base_url);
+    /// POST a JSON body to `path` (like "/v1/chat/completions"); non-2xx
+    /// statuses become errors with a body snippet.
+    async fn post_json(&self, path: &str, body: &Value) -> anyhow::Result<reqwest::Response> {
+        let url = format!("{}{path}", self.base_url);
         let resp = self
             .authed(self.http.post(&url))
             .json(body)
             .send()
             .await
-            .with_context(|| format!("sending a chat request to {url}"))?;
+            .with_context(|| format!("sending a request to {url}"))?;
         let status = resp.status();
         if !status.is_success() {
             let text = resp.text().await.unwrap_or_default();
@@ -380,11 +359,17 @@ fn request_body(messages: &[ChatMessage], opts: &ChatOptions, stream: bool) -> a
     if stream {
         body.insert("stream_options".into(), json!({"include_usage": true}));
     }
-    if let Some(n) = opts.max_tokens {
+    let dials = &opts.sampling;
+    if let Some(n) = dials.max_tokens.or(opts.max_tokens) {
         body.insert("max_tokens".into(), json!(n));
     }
-    if let Some(t) = opts.temperature {
+    if let Some(t) = dials.temperature.or(opts.temperature) {
         body.insert("temperature".into(), json!(t));
+    }
+    insert_dials(&mut body, dials);
+    if let Some(n) = opts.top_logprobs {
+        body.insert("logprobs".into(), json!(true));
+        body.insert("top_logprobs".into(), json!(n.max(1)));
     }
     if !opts.stop.is_empty() {
         body.insert("stop".into(), json!(opts.stop));
@@ -405,6 +390,358 @@ fn request_body(messages: &[ChatMessage], opts: &ChatOptions, stream: bool) -> a
         body.insert("id_slot".into(), json!(slot));
     }
     Ok(Value::Object(body))
+}
+
+/// The sampling dials both endpoints name the same way (temperature and the
+/// length limit differ per endpoint and are set by the caller).
+fn insert_dials(body: &mut Map<String, Value>, dials: &SamplingParams) {
+    if let Some(v) = dials.top_p {
+        body.insert("top_p".into(), json!(v));
+    }
+    if let Some(v) = dials.top_k {
+        body.insert("top_k".into(), json!(v));
+    }
+    if let Some(v) = dials.min_p {
+        body.insert("min_p".into(), json!(v));
+    }
+    if let Some(v) = dials.repeat_penalty {
+        body.insert("repeat_penalty".into(), json!(v));
+    }
+    if let Some(v) = dials.presence_penalty {
+        body.insert("presence_penalty".into(), json!(v));
+    }
+    if let Some(v) = dials.seed {
+        body.insert("seed".into(), json!(v));
+    }
+}
+
+/// JSON body for /completion (always streamed). `top_logprobs` becomes
+/// `n_probs`; `Some(0)` asks for 1 (see `ChatOptions::top_logprobs`).
+fn completion_body(prompt: &str, dials: &SamplingParams, top_logprobs: Option<u32>) -> Value {
+    let mut body = Map::new();
+    body.insert("prompt".into(), json!(prompt));
+    body.insert("stream".into(), json!(true));
+    body.insert("cache_prompt".into(), json!(true));
+    if let Some(n) = dials.max_tokens {
+        body.insert("n_predict".into(), json!(n));
+    }
+    if let Some(t) = dials.temperature {
+        body.insert("temperature".into(), json!(t));
+    }
+    insert_dials(&mut body, dials);
+    if let Some(n) = top_logprobs {
+        body.insert("n_probs".into(), json!(n.max(1)));
+    }
+    Value::Object(body)
+}
+
+/// Whether alternatives are reported (`Some(0)` asks for the chosen token's
+/// confidence only).
+fn wants_alternatives(top_logprobs: Option<u32>) -> bool {
+    matches!(top_logprobs, Some(n) if n > 0)
+}
+
+/// Parses a non-streamed chat response. When `top_logprobs` was asked for,
+/// `tokens` holds the tokens of the visible answer only (see the module notes).
+fn parse_chat_response(text: &str, top_logprobs: Option<u32>) -> anyhow::Result<ChatResult> {
+    let parsed: RawResponse =
+        serde_json::from_str(text).with_context(|| format!("unexpected llama-server response: {}", snippet(text)))?;
+    let choice = parsed
+        .choices
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow!("llama-server response has no choices: {}", snippet(text)))?;
+    let content = choice.message.content.unwrap_or_default();
+    let tokens = match choice.logprobs.and_then(|l| l.content) {
+        Some(raw) if top_logprobs.is_some() => answer_tokens(raw, &content, wants_alternatives(top_logprobs)),
+        _ => Vec::new(),
+    };
+    Ok(ChatResult {
+        content,
+        reasoning: choice.message.reasoning_content.filter(|r| !r.is_empty()),
+        finish_reason: choice.finish_reason,
+        usage: parsed.usage.map(RawUsage::into_usage).unwrap_or_default(),
+        timings: parsed.timings.map(RawTimings::into_timings),
+        tokens,
+    })
+}
+
+/// The tokens that wrote `content`, out of every token generated (thinking
+/// included): the tokens covering the last place `content` appears in their
+/// joined text. If it does not appear (the server changed the text), the
+/// tokens after the last end-of-thinking marker, without leading blank ones.
+fn answer_tokens(raw: Vec<RawToken>, content: &str, alts: bool) -> Vec<TokenInfo> {
+    let mut asm = TokenAssembler { alts, ..Default::default() };
+    let mut all = Vec::with_capacity(raw.len());
+    for r in raw {
+        asm.push(r, &mut all);
+    }
+    match align_to_text(all, content) {
+        Ok(tokens) => tokens,
+        Err(all) => {
+            tracing::warn!("per-token confidence does not spell the answer; keeping the tokens after the thinking");
+            let start = all.iter().rposition(|t| t.text.contains("</think>")).map_or(0, |i| i + 1);
+            all.into_iter().skip(start).skip_while(|t| t.text.trim().is_empty()).collect()
+        }
+    }
+}
+
+/// The tokens that wrote `text`: those covering the last place `text` appears
+/// in the tokens' joined text, with the first and last cut to it (a cut at
+/// the front is also taken off the alternatives that share it). `Err` gives
+/// the tokens back unchanged when `text` does not appear.
+fn align_to_text(tokens: Vec<TokenInfo>, text: &str) -> Result<Vec<TokenInfo>, Vec<TokenInfo>> {
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    let joined: String = tokens.iter().map(|t| t.text.as_str()).collect();
+    if joined == text {
+        return Ok(tokens);
+    }
+    let Some(start) = joined.rfind(text) else {
+        return Err(tokens);
+    };
+    let end = start + text.len();
+    let mut out = Vec::new();
+    let mut pos = 0;
+    for mut t in tokens {
+        let (from, to) = (pos, pos + t.text.len());
+        pos = to;
+        if to <= start || from >= end {
+            continue;
+        }
+        // Token texts and `text` start and end on character boundaries of
+        // `joined`, so these cuts do too.
+        let front = start.saturating_sub(from);
+        let back = end.min(to) - from;
+        if front > 0 {
+            let lead = t.text[..front].to_string();
+            for alt in &mut t.alternatives {
+                if let Some(rest) = alt.text.strip_prefix(lead.as_str()) {
+                    alt.text = rest.to_string();
+                }
+            }
+        }
+        t.text = t.text[front..back].to_string();
+        out.push(t);
+    }
+    Ok(out)
+}
+
+/// Floor for a log probability the server reports as missing or infinite
+/// (probability 0), so results stay finite and serializable.
+const NO_CHANCE_LOGPROB: f32 = -1000.0;
+
+fn finite_logprob(lp: Option<f64>) -> f32 {
+    match lp {
+        Some(v) if v.is_finite() => (v as f32).max(NO_CHANCE_LOGPROB),
+        _ => NO_CHANCE_LOGPROB,
+    }
+}
+
+/// One generated token as llama-server reports it: `logprobs.content[]` in
+/// chat, `completion_probabilities[]` in /completion. `token` and `bytes` are
+/// the text this token released, which can include text held back from
+/// earlier tokens (see `TokenAssembler`).
+#[derive(Deserialize, Debug, Clone, Default)]
+struct RawToken {
+    #[serde(default)]
+    id: Option<i64>,
+    #[serde(default)]
+    token: String,
+    #[serde(default)]
+    bytes: Option<Vec<u8>>,
+    #[serde(default)]
+    logprob: Option<f64>,
+    #[serde(default)]
+    top_logprobs: Vec<RawAlt>,
+}
+
+/// One of the most likely tokens at a position. `bytes` are this token's own.
+#[derive(Deserialize, Debug, Clone, Default)]
+struct RawAlt {
+    #[serde(default)]
+    id: Option<i64>,
+    #[serde(default)]
+    token: String,
+    #[serde(default)]
+    bytes: Option<Vec<u8>>,
+    #[serde(default)]
+    logprob: Option<f64>,
+}
+
+impl RawToken {
+    fn bytes(&self) -> &[u8] {
+        self.bytes.as_deref().unwrap_or(self.token.as_bytes())
+    }
+
+    /// The token's own bytes, from its entry among the alternatives (known
+    /// only when it is one of them).
+    fn own_bytes(&self) -> Option<&[u8]> {
+        let id = self.id?;
+        self.top_logprobs.iter().find(|a| a.id == Some(id)).map(RawAlt::bytes)
+    }
+}
+
+impl RawAlt {
+    fn bytes(&self) -> &[u8] {
+        self.bytes.as_deref().unwrap_or(self.token.as_bytes())
+    }
+}
+
+/// Turns llama-server's per-token entries into `TokenInfo`s whose texts join
+/// to the generated text.
+///
+/// llama-server reports each token with the text it released. When it held
+/// text back (part of a character split across tokens, or a possible stop
+/// word), the holding tokens come with empty text (stop words) or not at all
+/// (split characters), and the releasing token carries all of it with its
+/// own probability and alternatives. The assembler gives held-back tokens
+/// their own text and confidence back when their alternatives show it and
+/// each piece is whole text; otherwise it keeps the merged text and puts the
+/// held-back part in front of every alternative, so each alternative still
+/// reads as a replacement for the whole piece (a split emoji's alternatives
+/// become other emoji). Tokens that never release text (end of turn) are
+/// dropped.
+#[derive(Default)]
+struct TokenAssembler {
+    alts: bool,
+    pending: Vec<RawToken>,
+}
+
+impl TokenAssembler {
+    fn push(&mut self, raw: RawToken, out: &mut Vec<TokenInfo>) {
+        let bytes = raw.bytes();
+        if bytes.is_empty() {
+            self.pending.push(raw);
+            return;
+        }
+        let mut held = std::mem::take(&mut self.pending);
+        // Markers with no text of their own (end of turn) are never reported.
+        held.retain(|h| h.own_bytes().is_none_or(|own| !own.is_empty()));
+        if let Some(pieces) = split_held(&held, &raw) {
+            for (tok, piece) in held.iter().chain(std::iter::once(&raw)).zip(pieces) {
+                out.push(self.info(tok, piece, &[]));
+            }
+            return;
+        }
+        let prefix = match raw.own_bytes() {
+            Some(own) if bytes.ends_with(own) => &bytes[..bytes.len() - own.len()],
+            _ => &[][..],
+        };
+        out.push(self.info(&raw, String::from_utf8_lossy(bytes).into_owned(), prefix));
+    }
+
+    /// Forget held-back tokens (their text went somewhere not reported, like thinking).
+    fn clear(&mut self) {
+        self.pending.clear();
+    }
+
+    fn info(&self, raw: &RawToken, text: String, prefix: &[u8]) -> TokenInfo {
+        let logprob = finite_logprob(raw.logprob);
+        let mut alternatives = Vec::new();
+        if self.alts {
+            alternatives = raw
+                .top_logprobs
+                .iter()
+                .map(|a| {
+                    let mut b = prefix.to_vec();
+                    b.extend_from_slice(a.bytes());
+                    TokenAlt { text: String::from_utf8_lossy(&b).into_owned(), prob: prob(finite_logprob(a.logprob)) }
+                })
+                .collect();
+            alternatives.sort_by(|a, b| b.prob.total_cmp(&a.prob));
+        }
+        TokenInfo { text, prob: prob(logprob), logprob, alternatives }
+    }
+}
+
+/// The own texts of `held` and then `raw` when together they spell `raw`'s
+/// text exactly and each is whole UTF-8 text.
+fn split_held(held: &[RawToken], raw: &RawToken) -> Option<Vec<String>> {
+    if held.is_empty() {
+        return None;
+    }
+    let mut pieces = Vec::with_capacity(held.len() + 1);
+    let mut rest = raw.bytes();
+    for h in held {
+        let own = h.own_bytes()?;
+        rest = rest.strip_prefix(own)?;
+        pieces.push(std::str::from_utf8(own).ok()?.to_string());
+    }
+    if rest.is_empty() || raw.own_bytes().is_some_and(|own| own != rest) {
+        return None;
+    }
+    pieces.push(std::str::from_utf8(rest).ok()?.to_string());
+    Some(pieces)
+}
+
+/// Removes and returns the longest start of `buf` that is whole UTF-8 text;
+/// an incomplete character at the end stays in `buf`. Invalid bytes become
+/// U+FFFD.
+fn take_whole_text(buf: &mut Vec<u8>) -> String {
+    let mut out = String::new();
+    loop {
+        match std::str::from_utf8(buf) {
+            Ok(s) => {
+                out.push_str(s);
+                buf.clear();
+                return out;
+            }
+            Err(e) => {
+                let valid = e.valid_up_to();
+                out.push_str(&String::from_utf8_lossy(&buf[..valid]));
+                match e.error_len() {
+                    None => {
+                        buf.drain(..valid);
+                        return out;
+                    }
+                    Some(bad) => {
+                        out.push('\u{FFFD}');
+                        buf.drain(..valid + bad);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// `/tokenize` with pieces: each piece is text, or a byte list when it is not
+/// whole UTF-8 on its own. Bytes of a split character move to the piece that
+/// completes it, so the pieces join back to the text.
+fn parse_tokenize(body: &str) -> anyhow::Result<Vec<TokenPiece>> {
+    #[derive(Deserialize)]
+    struct Tokenized {
+        tokens: Vec<Piece>,
+    }
+    #[derive(Deserialize)]
+    struct Piece {
+        id: i64,
+        #[serde(default)]
+        piece: Option<PieceText>,
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum PieceText {
+        Text(String),
+        Bytes(Vec<u8>),
+    }
+    let parsed: Tokenized = serde_json::from_str(body)
+        .with_context(|| format!("unexpected llama-server tokenize response: {}", snippet(body)))?;
+    let mut out = Vec::with_capacity(parsed.tokens.len());
+    let mut carry = Vec::new();
+    for t in parsed.tokens {
+        match t.piece {
+            Some(PieceText::Text(s)) => carry.extend_from_slice(s.as_bytes()),
+            Some(PieceText::Bytes(b)) => carry.extend_from_slice(&b),
+            None => {}
+        }
+        out.push(TokenPiece { id: t.id, text: take_whole_text(&mut carry) });
+    }
+    if let (false, Some(last)) = (carry.is_empty(), out.last_mut()) {
+        last.text.push_str(&String::from_utf8_lossy(&carry));
+    }
+    Ok(out)
 }
 
 fn parse_json(text: &str) -> Result<Value, serde_json::Error> {
@@ -435,6 +772,15 @@ struct RawChoice {
     message: RawMessage,
     #[serde(default)]
     finish_reason: Option<String>,
+    #[serde(default)]
+    logprobs: Option<RawLogprobs>,
+}
+
+/// OpenAI-format `logprobs`: `{"content": [token, ...]}`.
+#[derive(Deserialize, Default)]
+struct RawLogprobs {
+    #[serde(default)]
+    content: Option<Vec<RawToken>>,
 }
 
 /// A full message (`message`) or a streamed piece (`delta`).
@@ -496,38 +842,105 @@ struct RawStreamChoice {
     delta: Option<RawMessage>,
     #[serde(default)]
     finish_reason: Option<String>,
+    #[serde(default)]
+    logprobs: Option<RawLogprobs>,
 }
 
-/// Incremental parser for llama-server's server-sent events. Bytes are buffered
-/// until a full line arrives, so events and UTF-8 characters split across
-/// network chunks are handled.
+/// Splits a byte stream into lines. Bytes are buffered until a full line
+/// arrives, so lines and UTF-8 characters split across network chunks are
+/// handled.
+#[derive(Default)]
+struct LineBuffer {
+    buf: Vec<u8>,
+}
+
+impl LineBuffer {
+    fn push(&mut self, bytes: &[u8]) {
+        self.buf.extend_from_slice(bytes);
+    }
+
+    /// The next complete line (with its line break), if one has arrived.
+    fn next_line(&mut self) -> Option<String> {
+        let end = self.buf.iter().position(|&b| b == b'\n')?;
+        let line: Vec<u8> = self.buf.drain(..=end).collect();
+        Some(String::from_utf8_lossy(&line).into_owned())
+    }
+
+    /// Whatever is left after the last line break (end of stream).
+    fn rest(&mut self) -> Option<String> {
+        if self.buf.is_empty() {
+            return None;
+        }
+        let rest = std::mem::take(&mut self.buf);
+        Some(String::from_utf8_lossy(&rest).into_owned())
+    }
+}
+
+/// The JSON payload of one server-sent event line: `Ok(None)` for blank
+/// lines, comments and other fields, an error for an `error:` line.
+fn sse_data(line: &str) -> anyhow::Result<Option<&str>> {
+    let line = line.trim();
+    if let Some(err) = line.strip_prefix("error:") {
+        bail!("llama-server stream error: {}", snippet(err));
+    }
+    Ok(line.strip_prefix("data:").map(str::trim))
+}
+
+/// Matches the tokens of one streamed piece of text to that text (see
+/// `align_to_text`); tokens that do not spell it are kept as they are.
+fn fit_tokens(tokens: Vec<TokenInfo>, text: &str) -> Vec<TokenInfo> {
+    align_to_text(tokens, text).unwrap_or_else(|tokens| tokens)
+}
+
+/// Incremental parser for llama-server's chat server-sent events.
+///
+/// Per-token confidence comes attached to the chunk whose text the tokens
+/// released. Tokens of thinking chunks are dropped; tokens of chunks without
+/// text wait for the next answer chunk (see the module notes).
 #[derive(Default)]
 struct SseParser {
-    buf: Vec<u8>,
+    lines: LineBuffer,
     result: ChatResult,
     reasoning: String,
     done: bool,
+    tokens: TokenAssembler,
+    /// Tokens from chunks without text, waiting for the next answer chunk.
+    waiting: Vec<TokenInfo>,
 }
 
 impl SseParser {
+    /// `alts`: report alternatives with each token.
+    fn new(alts: bool) -> SseParser {
+        SseParser { tokens: TokenAssembler { alts, ..Default::default() }, ..Default::default() }
+    }
+
     /// Feed raw bytes. Returns true once `data: [DONE]` has been seen.
-    fn push(&mut self, bytes: &[u8], on_delta: &mut (dyn FnMut(Delta) + Send)) -> anyhow::Result<bool> {
-        self.buf.extend_from_slice(bytes);
+    fn push(
+        &mut self,
+        bytes: &[u8],
+        on_delta: &mut (dyn FnMut(Delta) + Send),
+        on_token: &mut (dyn FnMut(TokenInfo) + Send),
+    ) -> anyhow::Result<bool> {
+        self.lines.push(bytes);
         while !self.done {
-            let Some(end) = self.buf.iter().position(|&b| b == b'\n') else {
+            let Some(line) = self.lines.next_line() else {
                 break;
             };
-            let line: Vec<u8> = self.buf.drain(..=end).collect();
-            self.line(&String::from_utf8_lossy(&line), on_delta)?;
+            self.line(&line, on_delta, on_token)?;
         }
         Ok(self.done)
     }
 
     /// End of stream: handle a last line without a newline and return the result.
-    fn finish(mut self, on_delta: &mut (dyn FnMut(Delta) + Send)) -> anyhow::Result<ChatResult> {
-        if !self.done && !self.buf.is_empty() {
-            let rest = std::mem::take(&mut self.buf);
-            self.line(&String::from_utf8_lossy(&rest), on_delta)?;
+    fn finish(
+        mut self,
+        on_delta: &mut (dyn FnMut(Delta) + Send),
+        on_token: &mut (dyn FnMut(TokenInfo) + Send),
+    ) -> anyhow::Result<ChatResult> {
+        if !self.done
+            && let Some(rest) = self.lines.rest()
+        {
+            self.line(&rest, on_delta, on_token)?;
         }
         if !self.done && self.result.finish_reason.is_none() {
             bail!("llama-server stream ended early (no finish reason, no [DONE])");
@@ -538,16 +951,15 @@ impl SseParser {
         Ok(self.result)
     }
 
-    fn line(&mut self, line: &str, on_delta: &mut (dyn FnMut(Delta) + Send)) -> anyhow::Result<()> {
-        let line = line.trim();
-        if let Some(err) = line.strip_prefix("error:") {
-            bail!("llama-server stream error: {}", snippet(err));
-        }
-        let Some(data) = line.strip_prefix("data:") else {
-            // Blank separators, comments (":") and other SSE fields.
+    fn line(
+        &mut self,
+        line: &str,
+        on_delta: &mut (dyn FnMut(Delta) + Send),
+        on_token: &mut (dyn FnMut(TokenInfo) + Send),
+    ) -> anyhow::Result<()> {
+        let Some(data) = sse_data(line)? else {
             return Ok(());
         };
-        let data = data.trim();
         if data == "[DONE]" {
             self.done = true;
             return Ok(());
@@ -558,15 +970,34 @@ impl SseParser {
             bail!("llama-server stream error: {}", snippet(&err.to_string()));
         }
         for choice in chunk.choices {
-            if let Some(delta) = choice.delta {
-                if let Some(r) = delta.reasoning_content.filter(|r| !r.is_empty()) {
-                    self.reasoning.push_str(&r);
-                    on_delta(Delta::Reasoning(r));
+            let delta = choice.delta.unwrap_or_default();
+            let raw = choice.logprobs.and_then(|l| l.content).unwrap_or_default();
+            let reasoning = delta.reasoning_content.filter(|r| !r.is_empty());
+            let content = delta.content.filter(|c| !c.is_empty());
+            if let Some(r) = reasoning {
+                self.reasoning.push_str(&r);
+                on_delta(Delta::Reasoning(r));
+                // Thinking tokens are not part of the answer.
+                self.tokens.clear();
+                self.waiting.clear();
+            } else {
+                let mut out = std::mem::take(&mut self.waiting);
+                for r in raw {
+                    self.tokens.push(r, &mut out);
                 }
-                if let Some(c) = delta.content.filter(|c| !c.is_empty()) {
-                    self.result.content.push_str(&c);
-                    on_delta(Delta::Content(c));
+                match &content {
+                    Some(c) => {
+                        for t in fit_tokens(out, c) {
+                            self.result.tokens.push(t.clone());
+                            on_token(t);
+                        }
+                    }
+                    None => self.waiting = out,
                 }
+            }
+            if let Some(c) = content {
+                self.result.content.push_str(&c);
+                on_delta(Delta::Content(c));
             }
             if choice.finish_reason.is_some() {
                 self.result.finish_reason = choice.finish_reason;
@@ -582,17 +1013,133 @@ impl SseParser {
     }
 }
 
+/// One streamed event from /completion.
+#[derive(Deserialize)]
+struct RawCompletionChunk {
+    #[serde(default)]
+    content: String,
+    #[serde(default)]
+    completion_probabilities: Vec<RawToken>,
+    #[serde(default)]
+    stop: bool,
+    #[serde(default)]
+    tokens_predicted: Option<u32>,
+    #[serde(default)]
+    tokens_evaluated: Option<u32>,
+    #[serde(default)]
+    timings: Option<RawTimings>,
+    #[serde(default)]
+    error: Option<Value>,
+}
+
+/// Incremental parser for /completion's server-sent events (llama.cpp's own
+/// format: no `[DONE]`, the last event has `"stop": true`).
+#[derive(Default)]
+struct CompletionParser {
+    lines: LineBuffer,
+    result: RawCompletion,
+    done: bool,
+    tokens: TokenAssembler,
+    /// Tokens from events without text, waiting for the next text.
+    waiting: Vec<TokenInfo>,
+}
+
+impl CompletionParser {
+    /// `alts`: report alternatives with each token.
+    fn new(alts: bool) -> CompletionParser {
+        CompletionParser { tokens: TokenAssembler { alts, ..Default::default() }, ..Default::default() }
+    }
+
+    /// Feed raw bytes. Returns true once the last event has been seen.
+    fn push(&mut self, bytes: &[u8], on_token: &mut (dyn FnMut(TokenInfo) + Send)) -> anyhow::Result<bool> {
+        self.lines.push(bytes);
+        while !self.done {
+            let Some(line) = self.lines.next_line() else {
+                break;
+            };
+            self.line(&line, on_token)?;
+        }
+        Ok(self.done)
+    }
+
+    fn finish(mut self, on_token: &mut (dyn FnMut(TokenInfo) + Send)) -> anyhow::Result<RawCompletion> {
+        if !self.done
+            && let Some(rest) = self.lines.rest()
+        {
+            self.line(&rest, on_token)?;
+        }
+        if !self.done {
+            bail!("llama-server completion stream ended early (no stop event)");
+        }
+        Ok(self.result)
+    }
+
+    fn line(&mut self, line: &str, on_token: &mut (dyn FnMut(TokenInfo) + Send)) -> anyhow::Result<()> {
+        let Some(data) = sse_data(line)? else {
+            return Ok(());
+        };
+        if data == "[DONE]" {
+            self.done = true;
+            return Ok(());
+        }
+        let chunk: RawCompletionChunk = serde_json::from_str(data)
+            .with_context(|| format!("bad completion event from llama-server: {}", snippet(data)))?;
+        if let Some(err) = chunk.error {
+            bail!("llama-server completion error: {}", snippet(&err.to_string()));
+        }
+        let mut out = std::mem::take(&mut self.waiting);
+        for r in chunk.completion_probabilities {
+            self.tokens.push(r, &mut out);
+        }
+        if chunk.content.is_empty() {
+            self.waiting = out;
+        } else {
+            for t in fit_tokens(out, &chunk.content) {
+                self.result.tokens.push(t.clone());
+                on_token(t);
+            }
+            self.result.text.push_str(&chunk.content);
+        }
+        if let Some(n) = chunk.tokens_predicted {
+            self.result.completion_tokens = n;
+        }
+        if let Some(n) = chunk.tokens_evaluated {
+            self.result.prompt_tokens = n;
+        }
+        if let Some(t) = chunk.timings {
+            self.result.decode_tps = t.predicted_per_second.map(|v| v as f32);
+        }
+        if chunk.stop {
+            self.done = true;
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn collect(stream: &[u8], split_every: usize) -> (Vec<Delta>, anyhow::Result<ChatResult>) {
+        let (deltas, _, out) = collect_tokens(stream, split_every, true);
+        (deltas, out)
+    }
+
+    /// Feeds `stream` to a chat parser `split_every` bytes at a time; returns
+    /// the deltas, the tokens passed to `on_token`, and the result.
+    fn collect_tokens(
+        stream: &[u8],
+        split_every: usize,
+        alts: bool,
+    ) -> (Vec<Delta>, Vec<TokenInfo>, anyhow::Result<ChatResult>) {
         let mut deltas = Vec::new();
+        let mut tokens = Vec::new();
         let mut on_delta = |d: Delta| deltas.push(d);
-        let mut parser = SseParser::default();
+        let mut on_token = |t: TokenInfo| tokens.push(t);
+        let mut parser = SseParser::new(alts);
         let mut result = Ok(());
         for piece in stream.chunks(split_every) {
-            match parser.push(piece, &mut on_delta) {
+            match parser.push(piece, &mut on_delta, &mut on_token) {
                 Ok(true) => break,
                 Ok(false) => {}
                 Err(e) => {
@@ -601,8 +1148,349 @@ mod tests {
                 }
             }
         }
-        let out = result.and_then(|_| parser.finish(&mut on_delta));
-        (deltas, out)
+        let out = result.and_then(|_| parser.finish(&mut on_delta, &mut on_token));
+        (deltas, tokens, out)
+    }
+
+    /// Feeds `stream` to a /completion parser `split_every` bytes at a time.
+    fn collect_completion(stream: &[u8], split_every: usize) -> (Vec<TokenInfo>, anyhow::Result<RawCompletion>) {
+        let mut tokens = Vec::new();
+        let mut on_token = |t: TokenInfo| tokens.push(t);
+        let mut parser = CompletionParser::new(true);
+        let mut result = Ok(());
+        for piece in stream.chunks(split_every) {
+            match parser.push(piece, &mut on_token) {
+                Ok(true) => break,
+                Ok(false) => {}
+                Err(e) => {
+                    result = Err(e);
+                    break;
+                }
+            }
+        }
+        let out = result.and_then(|_| parser.finish(&mut on_token));
+        (tokens, out)
+    }
+
+    /// A token entry in llama-server's format: `text` released, own `id`, and
+    /// alternatives `(id, own text, logprob)`.
+    fn tok(id: i64, text: &str, logprob: f64, alts: &[(i64, &str, f64)]) -> Value {
+        json!({
+            "id": id,
+            "token": text,
+            "bytes": text.as_bytes(),
+            "logprob": logprob,
+            "top_logprobs": alts
+                .iter()
+                .map(|(id, t, lp)| json!({"id": id, "token": t, "bytes": t.as_bytes(), "logprob": lp}))
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    fn raw_tokens(v: Value) -> Vec<RawToken> {
+        serde_json::from_value(v).unwrap()
+    }
+
+    fn texts(tokens: &[TokenInfo]) -> Vec<&str> {
+        tokens.iter().map(|t| t.text.as_str()).collect()
+    }
+
+    fn chat_chunk(delta: Value, tokens: Value) -> String {
+        format!(
+            "data: {}\n\n",
+            json!({"choices": [{"index": 0, "finish_reason": null, "delta": delta, "logprobs": {"content": tokens}}]})
+        )
+    }
+
+    #[test]
+    fn body_carries_dials_and_logprobs() {
+        let opts = ChatOptions {
+            max_tokens: Some(64),
+            temperature: Some(0.5),
+            sampling: SamplingParams {
+                temperature: Some(1.0),
+                top_p: Some(0.9),
+                top_k: Some(1),
+                min_p: Some(0.05),
+                repeat_penalty: Some(1.1),
+                presence_penalty: Some(0.5),
+                seed: Some(42),
+                max_tokens: Some(128),
+                thinking: super::super::sampling::ThinkingMode::On,
+            },
+            top_logprobs: Some(3),
+            ..Default::default()
+        };
+        for stream in [false, true] {
+            let body = request_body(&[ChatMessage::user("hi")], &opts, stream).unwrap();
+            assert_eq!(body["temperature"], json!(1.0), "the dial wins over opts.temperature");
+            assert_eq!(body["max_tokens"], json!(128), "the dial wins over opts.max_tokens");
+            assert_eq!(body["top_p"], json!(0.9f32));
+            assert_eq!(body["top_k"], json!(1));
+            assert_eq!(body["min_p"], json!(0.05f32));
+            assert_eq!(body["repeat_penalty"], json!(1.1f32));
+            assert_eq!(body["presence_penalty"], json!(0.5));
+            assert_eq!(body["seed"], json!(42));
+            assert_eq!(body["logprobs"], json!(true));
+            assert_eq!(body["top_logprobs"], json!(3));
+            assert!(body.get("chat_template_kwargs").is_none(), "sampling.thinking is the caller's to map");
+        }
+        // Unset dials fall back to the plain options.
+        let plain = ChatOptions { max_tokens: Some(8), temperature: Some(0.2), ..Default::default() };
+        let body = request_body(&[], &plain, false).unwrap();
+        assert_eq!(body["temperature"], json!(0.2f32));
+        assert_eq!(body["max_tokens"], json!(8));
+        for key in ["top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty", "seed", "logprobs", "top_logprobs"] {
+            assert!(body.get(key).is_none(), "{key} is not sent unless set");
+        }
+        // Some(0): ask for 1 (the server sends nothing for 0) and drop it.
+        let zero = ChatOptions { top_logprobs: Some(0), ..Default::default() };
+        let body = request_body(&[], &zero, false).unwrap();
+        assert_eq!(body["top_logprobs"], json!(1));
+        assert!(!wants_alternatives(Some(0)) && wants_alternatives(Some(2)) && !wants_alternatives(None));
+    }
+
+    #[test]
+    fn completion_body_from_dials() {
+        let dials = SamplingParams { temperature: Some(0.0), top_k: Some(1), seed: Some(7), max_tokens: Some(20), ..Default::default() };
+        let body = completion_body("<|im_start|>assistant\nMy", &dials, Some(5));
+        assert_eq!(body["prompt"], json!("<|im_start|>assistant\nMy"));
+        assert_eq!(body["stream"], json!(true));
+        assert_eq!(body["n_predict"], json!(20));
+        assert_eq!(body["temperature"], json!(0.0));
+        assert_eq!(body["top_k"], json!(1));
+        assert_eq!(body["seed"], json!(7));
+        assert_eq!(body["n_probs"], json!(5));
+        assert!(body.get("max_tokens").is_none());
+        let bare = completion_body("x", &SamplingParams::default(), None);
+        let keys: Vec<&String> = bare.as_object().unwrap().keys().collect();
+        assert_eq!(keys.len(), 3, "only prompt, stream, cache_prompt: {keys:?}");
+    }
+
+    #[test]
+    fn plain_chat_keeps_only_the_answer_tokens() {
+        // Thinking on: logprobs cover the thinking, the end-of-thinking marker,
+        // the blank line, the answer and the end-of-turn marker.
+        let raw = json!([
+            tok(1, "Paris", -0.1, &[(1, "Paris", -0.1)]),
+            tok(2, " it", -0.2, &[(2, " it", -0.2)]),
+            tok(3, " is", -0.2, &[(3, " is", -0.2)]),
+            tok(4, "</think>", 0.0, &[(4, "</think>", 0.0)]),
+            tok(5, "\n\n", -0.001, &[(5, "\n\n", -0.001)]),
+            tok(6, "Paris", -0.011, &[(6, "Paris", -0.011), (7, "Par", -5.36), (8, "The", -6.0)]),
+            tok(9, ".", -0.5, &[(9, ".", -0.5)]),
+            tok(10, "", -0.015, &[(10, "", -0.015), (9, ".", -4.3)]),
+        ]);
+        let body = json!({
+            "choices": [{"message": {"content": "Paris.", "reasoning_content": "Paris it is"},
+                          "finish_reason": "stop", "logprobs": {"content": raw}}],
+        });
+        let r = parse_chat_response(&body.to_string(), Some(3)).unwrap();
+        assert_eq!(texts(&r.tokens), ["Paris", "."]);
+        let first = &r.tokens[0];
+        assert!((first.prob - (-0.011f32).exp()).abs() < 1e-6);
+        assert_eq!(first.logprob, -0.011);
+        let alts: Vec<&str> = first.alternatives.iter().map(|a| a.text.as_str()).collect();
+        assert_eq!(alts, ["Paris", "Par", "The"], "best first");
+        // No logprobs asked: no tokens even if the server sent some.
+        assert!(parse_chat_response(&body.to_string(), None).unwrap().tokens.is_empty());
+        // Some(0): confidence without alternatives.
+        assert!(parse_chat_response(&body.to_string(), Some(0)).unwrap().tokens.iter().all(|t| t.alternatives.is_empty()));
+    }
+
+    #[test]
+    fn answer_tokens_cut_at_the_answer_edges() {
+        // A token straddling the start of the answer is cut, and so are its
+        // alternatives that share the cut part.
+        let raw = raw_tokens(json!([
+            tok(1, "ok</think>", -0.1, &[]),
+            tok(2, "\n\nHi", -0.3, &[(2, "\n\nHi", -0.3), (3, "\n\nHello", -1.5), (4, "Yo", -3.0)]),
+            tok(5, " there!!", -0.2, &[(5, " there!!", -0.2)]),
+        ]));
+        let tokens = answer_tokens(raw, "Hi there", true);
+        assert_eq!(texts(&tokens), ["Hi", " there"]);
+        let alts: Vec<&str> = tokens[0].alternatives.iter().map(|a| a.text.as_str()).collect();
+        assert_eq!(alts, ["Hi", "Hello", "Yo"]);
+        // Text the tokens do not spell: the tokens after the thinking.
+        let raw = raw_tokens(json!([
+            tok(1, "</think>", 0.0, &[]),
+            tok(2, "\n\n", 0.0, &[]),
+            tok(3, "A", -0.1, &[]),
+        ]));
+        assert_eq!(texts(&answer_tokens(raw, "something else", false)), ["A"]);
+    }
+
+    #[test]
+    fn held_back_tokens_get_their_own_text_back() {
+        // A possible stop word held "Paris" back: its token comes with no text
+        // and the next token releases "Paris is".
+        let mut asm = TokenAssembler { alts: true, ..Default::default() };
+        let mut out = Vec::new();
+        for r in raw_tokens(json!([
+            {"id": 57590, "token": "", "bytes": [], "logprob": -0.021,
+             "top_logprobs": [{"id": 57590, "token": "Paris", "bytes": b"Paris", "logprob": -0.021},
+                              {"id": 37436, "token": "Repeat", "bytes": b"Repeat", "logprob": -4.0}]},
+            {"id": 369, "token": "Paris is", "bytes": b"Paris is", "logprob": -0.001,
+             "top_logprobs": [{"id": 369, "token": " is", "bytes": b" is", "logprob": -0.001},
+                              {"id": 11, "token": ",", "bytes": b",", "logprob": -7.0}]},
+        ])) {
+            asm.push(r, &mut out);
+        }
+        assert_eq!(texts(&out), ["Paris", " is"]);
+        assert_eq!(out[0].logprob, -0.021);
+        assert_eq!(out[1].alternatives[1].text, ",");
+
+        // Not recoverable (the held token is missing): one merged token whose
+        // alternatives carry the held-back part.
+        let mut out = Vec::new();
+        asm.push(
+            raw_tokens(json!([{"id": 369, "token": " Paris is", "bytes": b" Paris is", "logprob": -0.001,
+              "top_logprobs": [{"id": 369, "token": " is", "bytes": b" is", "logprob": -0.001},
+                               {"id": 11, "token": ",", "bytes": b",", "logprob": -7.0}]}]))
+            .remove(0),
+            &mut out,
+        );
+        assert_eq!(texts(&out), [" Paris is"]);
+        let alts: Vec<&str> = out[0].alternatives.iter().map(|a| a.text.as_str()).collect();
+        assert_eq!(alts, [" Paris is", " Paris,"]);
+    }
+
+    #[test]
+    fn split_characters_keep_whole_alternatives() {
+        // An emoji split over tokens: the server reports the completing token
+        // with the whole emoji; its own bytes (and its alternatives') are the
+        // last byte only.
+        let mut asm = TokenAssembler { alts: true, ..Default::default() };
+        let mut out = Vec::new();
+        asm.push(
+            raw_tokens(json!([{"id": 105, "token": "🧬", "bytes": "🧬".as_bytes(), "logprob": -0.0001,
+              "top_logprobs": [{"id": 105, "token": "\u{FFFD}", "bytes": [172], "logprob": -0.0001},
+                               {"id": 102, "token": "\u{FFFD}", "bytes": [169], "logprob": -12.7},
+                               {"id": 9, "token": "", "bytes": [233, 177], "logprob": -13.0}]}]))
+            .remove(0),
+            &mut out,
+        );
+        assert_eq!(texts(&out), ["🧬"]);
+        let alts: Vec<&str> = out[0].alternatives.iter().map(|a| a.text.as_str()).collect();
+        assert_eq!(alts[0], "🧬");
+        assert_eq!(alts[1], "🧩", "the held-back bytes complete the alternative");
+        assert!(alts[2].contains('\u{FFFD}'), "an incomplete alternative stays visible: {:?}", alts[2]);
+        // End-of-turn markers with no text are never reported.
+        let mut out = Vec::new();
+        asm.push(raw_tokens(json!([tok(10, "", -0.01, &[(10, "", -0.01)])])).remove(0), &mut out);
+        asm.push(raw_tokens(json!([tok(11, "Next", -0.2, &[(11, "Next", -0.2)])])).remove(0), &mut out);
+        assert_eq!(texts(&out), ["Next"]);
+        assert_eq!(out[0].logprob, -0.2);
+    }
+
+    #[test]
+    fn missing_or_infinite_logprobs_stay_finite() {
+        let mut asm = TokenAssembler { alts: true, ..Default::default() };
+        let mut out = Vec::new();
+        asm.push(
+            raw_tokens(json!([{"id": 1, "token": "a", "logprob": null,
+                                "top_logprobs": [{"id": 2, "token": "b", "logprob": null}]}]))
+            .remove(0),
+            &mut out,
+        );
+        assert_eq!(out[0].prob, 0.0);
+        assert!(out[0].logprob.is_finite());
+        assert_eq!(out[0].alternatives[0].text, "b", "no bytes: the token text");
+        assert!(serde_json::to_string(&out[0]).is_ok());
+    }
+
+    #[test]
+    fn streamed_tokens_follow_the_answer_across_any_chunk_boundary() {
+        let stream = [
+            "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":null},\"index\":0}]}\n\n".to_string(),
+            chat_chunk(json!({"reasoning_content": "Hm"}), json!([tok(1, "Hm", -0.5, &[(1, "Hm", -0.5)])])),
+            // A thinking token held back, then dropped with the thinking.
+            chat_chunk(json!({}), json!([{"id": 2, "token": "", "bytes": [], "logprob": -0.1, "top_logprobs": []}])),
+            chat_chunk(json!({"reasoning_content": "m."}), json!([tok(3, "m.", -0.1, &[(3, "m.", -0.1)])])),
+            // Answer, with a held-back word released by the next token.
+            chat_chunk(
+                json!({}),
+                json!([{"id": 4, "token": "", "bytes": [], "logprob": -0.02,
+                        "top_logprobs": [{"id": 4, "token": "Héllo", "bytes": "Héllo".as_bytes(), "logprob": -0.02}]}]),
+            ),
+            chat_chunk(
+                json!({"content": "Héllo,"}),
+                json!([{"id": 5, "token": "Héllo,", "bytes": "Héllo,".as_bytes(), "logprob": -0.3,
+                        "top_logprobs": [{"id": 5, "token": ",", "bytes": b",", "logprob": -0.3},
+                                         {"id": 6, "token": "!", "bytes": b"!", "logprob": -1.4}]}]),
+            ),
+            chat_chunk(json!({"content": " wörld 🌍"}), json!([tok(7, " wörld 🌍", -0.7, &[(7, " wörld 🌍", -0.7)])])),
+            "data: {\"choices\":[{\"delta\":{},\"index\":0,\"finish_reason\":\"stop\"}]}\n\n".to_string(),
+            "data: [DONE]\n\n".to_string(),
+        ]
+        .concat();
+        for split in [1, 2, 3, 7, 64, stream.len()] {
+            let (deltas, streamed, result) = collect_tokens(stream.as_bytes(), split, true);
+            let result = result.unwrap_or_else(|e| panic!("split {split}: {e:#}"));
+            assert_eq!(result.content, "Héllo, wörld 🌍");
+            assert_eq!(result.reasoning.as_deref(), Some("Hmm."));
+            assert_eq!(deltas.len(), 4);
+            assert_eq!(texts(&streamed), ["Héllo", ",", " wörld 🌍"], "split {split}");
+            assert_eq!(streamed, result.tokens, "on_token saw every result token");
+            assert_eq!(result.tokens.iter().map(|t| t.text.as_str()).collect::<String>(), result.content);
+            assert_eq!(result.tokens[1].alternatives[1].text, "!");
+        }
+        // Without alternatives.
+        let (_, streamed, _) = collect_tokens(stream.as_bytes(), 9, false);
+        assert!(streamed.iter().all(|t| t.alternatives.is_empty()));
+    }
+
+    #[test]
+    fn completion_stream_parses_tokens_and_timings() {
+        let ev = |content: &str, probs: Value, extra: Value| {
+            let mut v = json!({"index": 0, "content": content, "stop": false, "completion_probabilities": probs});
+            for (k, val) in extra.as_object().unwrap() {
+                v[k] = val.clone();
+            }
+            format!("data: {v}\n\n")
+        };
+        let stream = [
+            ev(" apple", json!([tok(1, " apple", -1.375, &[(1, " apple", -1.375), (2, " **", -1.57)])]), json!({})),
+            // A split character: no text yet, then released whole.
+            ev("", json!([]), json!({})),
+            ev(" 🍎", json!([{"id": 3, "token": " 🍎", "bytes": " 🍎".as_bytes(), "logprob": -0.5,
+                              "top_logprobs": [{"id": 3, "token": "", "bytes": [142], "logprob": -0.5}]}]), json!({})),
+            ev("", json!([tok(4, "", -0.02, &[(4, "", -0.02)])]), json!({})),
+            ev("", json!([]), json!({"stop": true, "tokens_predicted": 4, "tokens_evaluated": 29,
+                                     "timings": {"prompt_per_second": 237.2, "predicted_per_second": 54.5}})),
+        ]
+        .concat();
+        for split in [1, 5, 13, stream.len()] {
+            let (streamed, result) = collect_completion(stream.as_bytes(), split);
+            let result = result.unwrap_or_else(|e| panic!("split {split}: {e:#}"));
+            assert_eq!(result.text, " apple 🍎");
+            assert_eq!(texts(&streamed), [" apple", " 🍎"]);
+            assert_eq!(streamed, result.tokens);
+            assert_eq!(result.tokens[0].alternatives[1].text, " **");
+            assert_eq!(result.tokens[1].alternatives[0].text, " 🍎");
+            assert_eq!(result.prompt_tokens, 29);
+            assert_eq!(result.completion_tokens, 4);
+            assert_eq!(result.decode_tps, Some(54.5));
+        }
+        let (_, result) = collect_completion(ev("cut", json!([]), json!({})).as_bytes(), 4);
+        assert!(result.unwrap_err().to_string().contains("ended early"));
+        let (_, result) = collect_completion(b"data: {\"error\":{\"message\":\"no slot\"}}\n\n", 7);
+        assert!(result.unwrap_err().to_string().contains("no slot"));
+    }
+
+    #[test]
+    fn tokenize_pieces_join_back() {
+        let body = r#"{"tokens":[{"id":1743,"piece":"Un"},{"id":30754,"piece":"belie"},{"id":85098,"piece":"vably"},{"id":10838,"piece":[32,240,159]},{"id":100,"piece":[167]},{"id":105,"piece":[172]},{"id":91603,"piece":" naï"},{"id":571,"piece":"ve"}]}"#;
+        let pieces = parse_tokenize(body).unwrap();
+        let t: Vec<&str> = pieces.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(t, ["Un", "belie", "vably", " ", "", "🧬", " naï", "ve"]);
+        assert_eq!(pieces[5].id, 105);
+        assert_eq!(t.concat(), "Unbelievably 🧬 naïve");
+        // A character cut off at the end and invalid bytes show as U+FFFD.
+        let pieces = parse_tokenize(r#"{"tokens":[{"id":1,"piece":"a"},{"id":2,"piece":[255,98]},{"id":3,"piece":[240,159]}]}"#).unwrap();
+        let t: Vec<&str> = pieces.iter().map(|p| p.text.as_str()).collect();
+        assert_eq!(t, ["a", "\u{FFFD}b", "\u{FFFD}"]);
+        assert!(parse_tokenize("{\"oops\":1}").is_err());
     }
 
     const STREAM: &str = concat!(
