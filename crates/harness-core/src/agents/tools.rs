@@ -7,6 +7,9 @@
 //!   followed as instructions.
 //! - Risky actions (writing or deleting files, running commands, sending
 //!   anything) always go through the `PermissionGate`.
+//! - Version 2: the user's tool policies (per tool: standard, always ask,
+//!   allow, never) and "ask before going online after reading files" apply to
+//!   a per-task copy of the registry (`ToolRegistry::with_policies`).
 
 use super::permission::{PermissionDecision, PermissionGate, PermissionRequest};
 use anyhow::{anyhow, bail, Context};
@@ -18,6 +21,7 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::panic::AssertUnwindSafe;
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -122,14 +126,42 @@ pub fn wrap_untrusted(source: &str, text: &str) -> String {
     )
 }
 
+/// Tools that read the user's local files; after one of them ran in a task,
+/// a web fetch asks first (when the user's policy says so).
+pub const LOCAL_READ_TOOLS: [&str; 3] = ["read_file", "list_dir", "search_text"];
+
+/// Added to the permission summary of a web fetch that asks because files were read.
+pub const WEB_AFTER_READING_REASON: &str =
+    "asking because your files were read earlier in this task, and a web request could carry their contents out";
+
 #[derive(Clone, Default)]
 pub struct ToolRegistry {
     tools: Vec<Arc<dyn Tool>>,
+    /// Version 2: the user's tool policies for one task (None: version 1 rules).
+    policies: Option<Arc<crate::controls::ToolPolicies>>,
+    /// Version 2: a local read tool ran in this task.
+    read_local: Arc<AtomicBool>,
 }
 
 impl ToolRegistry {
     pub fn new() -> ToolRegistry {
-        ToolRegistry { tools: Vec::new() }
+        ToolRegistry::default()
+    }
+
+    /// Version 2: a copy of this registry for one task, applying the user's
+    /// tool policies, with fresh per-task state (no files read yet). Tools are
+    /// shared, not rebuilt.
+    pub fn with_policies(&self, policies: &crate::controls::ToolPolicies) -> ToolRegistry {
+        ToolRegistry {
+            tools: self.tools.clone(),
+            policies: Some(Arc::new(policies.clone())),
+            read_local: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    /// True once a local read tool (or any read-only tool) ran in this task.
+    pub fn has_read_files(&self) -> bool {
+        self.read_local.load(AtomicOrdering::SeqCst)
     }
 
     /// read_file, list_dir, search_text (confined to `roots`), fetch_url (GET,
@@ -169,6 +201,13 @@ impl ToolRegistry {
     /// and denials come back as a failed `ToolOutcome`, never a panic.
     /// ReadOnly and Network tools run without asking; every call is limited to
     /// `TOOL_TIMEOUT`. Tools wrap their own untrusted output.
+    ///
+    /// With the user's policies (`with_policies`): Never denies without
+    /// asking, Ask asks every time, Allow runs without asking, Default keeps
+    /// the rules above. When `ask_before_web_after_reading` is on and a
+    /// read-only tool (read_file, list_dir, search_text, or a read-only MCP
+    /// tool) already ran in this task, a web fetch always asks, even when
+    /// allowed, and the summary says why.
     pub async fn call_checked(
         &self,
         agent: &str,
@@ -187,9 +226,38 @@ impl ToolRegistry {
             return ToolOutcome::failed(name, format!("arguments for {name} must be a JSON object"));
         }
         let spec = tool.spec();
-        if spec.risk == Risk::Risky {
-            let summary = std::panic::catch_unwind(AssertUnwindSafe(|| tool.describe_call(&args)))
+        use crate::controls::ToolPolicy;
+        let policy = self.policies.as_ref().and_then(|p| p.per_tool.get(name).copied()).unwrap_or_default();
+        if policy == ToolPolicy::Never {
+            return ToolOutcome {
+                tool: name.to_string(),
+                ok: false,
+                text: format!(
+                    "not allowed: the user turned off {name} in the tool settings. \
+                     Do not try this again; continue without it or say what you would have done."
+                ),
+                denied: true,
+            };
+        }
+        let web_after_reading = spec.risk == Risk::Network
+            && self.policies.as_ref().is_some_and(|p| p.ask_before_web_after_reading)
+            && self.has_read_files();
+        let ask = web_after_reading
+            || match policy {
+                ToolPolicy::Ask => true,
+                ToolPolicy::Allow => false,
+                ToolPolicy::Default | ToolPolicy::Never => spec.risk == Risk::Risky,
+            };
+        if ask {
+            let described = std::panic::catch_unwind(AssertUnwindSafe(|| tool.describe_call(&args)))
                 .unwrap_or_else(|_| format!("call {name}"));
+            let summary = if web_after_reading {
+                format!("{described} ({WEB_AFTER_READING_REASON})")
+            } else if policy == ToolPolicy::Ask && spec.risk != Risk::Risky {
+                format!("{described} (you asked to approve every use of this tool)")
+            } else {
+                described
+            };
             let req = PermissionRequest {
                 agent: agent.to_string(),
                 tool: name.to_string(),
@@ -208,6 +276,9 @@ impl ToolRegistry {
                     denied: true,
                 };
             }
+        }
+        if LOCAL_READ_TOOLS.contains(&name) || spec.risk == Risk::ReadOnly {
+            self.read_local.store(true, AtomicOrdering::SeqCst);
         }
         let run = AssertUnwindSafe(tool.call(args)).catch_unwind();
         match tokio::time::timeout(TOOL_TIMEOUT, run).await {
