@@ -4,13 +4,22 @@
 // screens never overwrite each other's work.
 
 import type { Backend, Change, Controls, Knob, ModelRow } from "../../backend";
-import { KNOBS, clone } from "./model";
+import { KNOBS, clone, diffControls, validateControls, type ChangeDraft, type Namer } from "./model";
 
 /** Top-level controls fields a screen can own. */
 export type OwnedKey = Exclude<keyof Controls, "changes" | "schema_version">;
 
 export const CONTROLS_KEYS: OwnedKey[] = ["priorities", "rules", "models", "generation", "tools", "team", "xray_words"];
 export const ASSISTANT_KEYS: OwnedKey[] = ["assistants", "default_assistant", "memory"];
+/** What an import replaces (brain dials stay: their files live on the Mac that made them). */
+export const IMPORT_KEYS: OwnedKey[] = [...CONTROLS_KEYS, ...ASSISTANT_KEYS];
+
+/** `base` with the `keys` sections taken from `draft`. */
+export function merged(base: Controls, draft: Controls, keys: OwnedKey[]): Controls {
+  const next = clone(base);
+  for (const k of keys) (next as unknown as Record<string, unknown>)[k] = clone((draft as unknown as Record<string, unknown>)[k]);
+  return next;
+}
 
 class ControlsHub {
   private backend: Backend | null = null;
@@ -76,6 +85,23 @@ class ControlsHub {
 
   modelName(id: string): string {
     return this.models.find((m) => m.id === id)?.name ?? id;
+  }
+
+  /** Names models the way the change log does. */
+  get namer(): Namer {
+    return { model: (id) => this.modelName(id) };
+  }
+
+  /** Unsaved changes in plain words: the `keys` sections of `draft` against the saved controls. */
+  pending(draft: Controls, keys: OwnedKey[]): ChangeDraft[] {
+    if (!this.saved) return [];
+    return diffControls(this.saved, merged(this.saved, draft, keys), this.knobs, this.namer);
+  }
+
+  /** Problems that would stop a save, in plain words. */
+  problems(draft: Controls, keys: OwnedKey[]): string[] {
+    if (!this.saved) return [];
+    return validateControls(merged(this.saved, draft, keys));
   }
 }
 

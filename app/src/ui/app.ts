@@ -1,18 +1,33 @@
-// The app shell: boots the backend, shows the first-run screen or the chat
-// (sidebar, chat column, settings drawer), wires keyboard shortcuts and file
-// drops, and runs the E2E flow from get_e2e_config.
+// The app shell: boots the backend, shows the first-run screen or the
+// version 2 shell (navigation sidebar, the chat and the other screens, version
+// 1's settings drawer), wires keyboard shortcuts and file drops, and runs the
+// E2E flow from get_e2e_config.
 
 import type { Backend, E2eConfig } from "../backend";
+import { assistantsView } from "./assistants";
+import { brainView } from "./brain";
 import { ChatController, type Finished } from "./chat/controller";
 import { ChatView } from "./chat/view";
+import { compareView } from "./compare";
+import { controlsView } from "./controls";
+import { hub } from "./controls/store";
 import { h, setChildren } from "./dom";
+import { historyView } from "./history";
 import { icon } from "./icons";
 import { PermissionDialog } from "./permission";
 import { SettingsDrawer } from "./settings";
 import { SetupView } from "./setup";
-import { Sidebar } from "./sidebar";
+import { Sidebar, type NavItem } from "./sidebar";
 import { Store, Streams } from "./state";
 import { toast } from "./toast";
+import { vicon } from "./views/icons";
+import type { View, ViewId } from "./views/registry";
+import { shell } from "./views/shell";
+
+/** The chat is built by the app itself; the other screens mount from their modules. */
+const CHAT_ITEM: NavItem = { id: "chat", title: "Chat", blurb: "Talk with the AI. Everything stays on this Mac." };
+const SCREENS: View[] = [assistantsView, controlsView, brainView, compareView, historyView];
+const NAV: NavItem[] = [CHAT_ITEM, ...SCREENS.map((v) => ({ id: v.id, title: v.title, blurb: v.blurb }))];
 
 /** How often the machine card refreshes (power, heat) while idle. */
 const STATUS_EVERY_MS = 60_000;
@@ -28,6 +43,11 @@ export class App {
   private view: ChatView | null = null;
   private settings: SettingsDrawer;
   private shell: HTMLElement | null = null;
+  private sidebar: Sidebar | null = null;
+  private screenHost = h("div", { class: "screen-host", hidden: true });
+  private unmount: (() => void) | null = null;
+  private viewId: ViewId = "chat";
+  private titleEl = h("div", { class: "topbar-title" });
   private e2e: E2eConfig = { autosend: null, exit_after: false };
 
   constructor(
@@ -44,6 +64,15 @@ export class App {
 
   /** Loads the status and shows the right screen. */
   async start(): Promise<void> {
+    hub.attach(this.backend);
+    shell.store = this.store;
+    shell.openSettings = () => this.settings.open();
+    shell.go = (id) => this.go(id);
+    shell.dirty = (id, on) => this.sidebar?.setUnsaved(id, on);
+    if (this.backend.kind === "mock") {
+      // Browser demo only: lets a tester drive the mock from the console.
+      (window as unknown as Record<string, unknown>).__lah2 = { backend: this.backend, hub, go: (id: ViewId) => this.go(id) };
+    }
     setChildren(this.root, h("div", { class: "boot", role: "status" }, h("span", { class: "spinner" }), h("span", { text: "Checking this Mac..." })));
     try {
       await this.streams.attach(this.backend);
@@ -141,32 +170,42 @@ export class App {
   private async showChat(): Promise<void> {
     const view = new ChatView(this.backend, this.store, this.chat);
     this.view = view;
-    const menu = h("button", { class: "icon-btn menu-btn", type: "button", "aria-label": "Show chats", "aria-expanded": "false", onclick: () => this.toggleSidebar() }, icon("menu", 18));
-    const settingsBtn = h("button", { class: "icon-btn", type: "button", "aria-label": "Settings", title: "Settings (Command ,)", onclick: () => this.settings.open() }, icon("sliders", 18));
-    const title = h("div", { class: "topbar-title" });
-    const sidebar = new Sidebar(this.store, this.chat, {
-      picked: () => this.toggleSidebar(false),
-    });
+    const menu = h("button", { class: "icon-btn menu-btn", type: "button", "aria-label": "Show navigation", "aria-expanded": "false", onclick: () => this.toggleSidebar() }, icon("menu", 18));
+    const settingsBtn = h("button", { class: "icon-btn", type: "button", "aria-label": "App settings", title: "App settings (Command ,)", onclick: () => this.settings.open() }, vicon("gear", 18));
+    const sidebar = new Sidebar(
+      this.store,
+      this.chat,
+      {
+        picked: () => this.toggleSidebar(false),
+        go: (id) => this.go(id),
+        openSettings: () => this.settings.open(),
+      },
+      NAV,
+    );
+    this.sidebar = sidebar;
     const scrim = h("div", { class: "sidebar-scrim", onclick: () => this.toggleSidebar(false) });
     this.shell = h(
       "div",
       { class: "shell" },
       sidebar.el,
       scrim,
-      h("main", { class: "main" }, h("header", { class: "topbar" }, menu, title, settingsBtn), view.el),
+      h("main", { class: "main", id: "main" }, h("header", { class: "topbar" }, menu, this.titleEl, settingsBtn), view.el, this.screenHost),
     );
     setChildren(this.root, this.shell);
-    const renderTitle = () => {
-      title.textContent = this.store.current?.title || "New chat";
-    };
-    this.store.on("current", renderTitle);
-    this.store.on("conversations", renderTitle);
-    renderTitle();
+    this.store.on("current", () => this.renderTitle());
+    this.store.on("conversations", () => this.renderTitle());
+    this.renderTitle();
+    void hub.load().catch((e: unknown) => console.warn(`Could not load the controls: ${errText(e)}`));
 
     document.addEventListener("keydown", (e) => this.onKey(e));
     await this.backend.onFileDrop({
-      hover: (active) => view.setDropHover(active),
-      drop: (paths) => void view.composer.addPaths(paths),
+      hover: (active) => {
+        if (this.viewId === "chat") view.setDropHover(active);
+      },
+      drop: (paths) => {
+        this.go("chat");
+        void view.composer.addPaths(paths);
+      },
     });
     setInterval(() => {
       if (this.store.busyIn === null && !document.hidden) void this.chat.refreshStatus();
@@ -174,8 +213,58 @@ export class App {
 
     await this.chat.loadList();
     this.chat.newChat();
-    if (this.e2e.autosend) await this.runE2e(this.e2e.autosend, view);
+    if (this.e2e.autosend) {
+      await this.runE2e(this.e2e.autosend, view);
+      return;
+    }
+    const wanted = location.hash.slice(1) as ViewId;
+    if (NAV.some((v) => v.id === wanted) && wanted !== "chat") this.go(wanted, false);
     else view.composer.focus();
+  }
+
+  private renderTitle(): void {
+    this.titleEl.textContent = this.viewId === "chat" ? this.store.current?.title || "New chat" : (NAV.find((v) => v.id === this.viewId)?.title ?? "");
+  }
+
+  /** Shows a screen. The chat stays alive underneath, so an answer keeps streaming. */
+  private go(id: ViewId, focus = true): void {
+    if (!this.view || !this.sidebar) return;
+    if (id === this.viewId && (id === "chat" || this.unmount)) return;
+    this.unmount?.();
+    this.unmount = null;
+    this.screenHost.replaceChildren();
+    this.viewId = id;
+    const chatEl = this.view.el;
+    if (id === "chat") {
+      this.screenHost.hidden = true;
+      chatEl.hidden = false;
+      if (focus) this.view.composer.focus();
+    } else {
+      chatEl.hidden = true;
+      this.screenHost.hidden = false;
+      const screen = SCREENS.find((v) => v.id === id)!;
+      const root = h("div", { class: "view-root", "data-view": id });
+      this.screenHost.append(root);
+      this.screenHost.scrollTop = 0;
+      try {
+        this.unmount = screen.mount(root, this.backend);
+      } catch (e) {
+        setChildren(root, h("p", { class: "msg-error", role: "alert" }, icon("alert", 16), h("span", { text: `This screen could not open: ${errText(e)}` })));
+        this.unmount = () => undefined;
+      }
+      if (focus) {
+        // Screen readers hear the new screen's title; keyboard users start at the top.
+        this.screenHost.setAttribute("tabindex", "-1");
+        this.screenHost.focus({ preventScroll: true });
+      }
+    }
+    this.sidebar.setView(id);
+    this.renderTitle();
+    try {
+      history.replaceState(null, "", id === "chat" ? location.pathname + location.search : `#${id}`);
+    } catch {
+      // Not allowed here: the screen still changes.
+    }
   }
 
   private toggleSidebar(force?: boolean): void {
@@ -191,7 +280,11 @@ export class App {
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
       this.chat.newChat();
+      this.go("chat");
       this.view?.composer.focus();
+    } else if (mod && !e.shiftKey && !e.altKey && /^[1-6]$/.test(e.key)) {
+      e.preventDefault();
+      this.go(NAV[Number(e.key) - 1]!.id);
     } else if (mod && e.key === ",") {
       e.preventDefault();
       this.settings.open();
@@ -209,6 +302,7 @@ export class App {
       });
     });
     this.chat.newChat();
+    this.go("chat", false);
     view.composer.setText(text);
     await view.composer.submit();
     await this.finishE2e(await result);

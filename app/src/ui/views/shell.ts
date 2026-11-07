@@ -11,10 +11,13 @@ export interface ShellHooks {
   openSettings(): void;
   /** Shared app state (status, models, current chat), or null before the chat starts. */
   store: Store | null;
+  /** Marks a screen as having unsaved changes (the navigation shows a dot). */
+  dirty(id: ViewId, unsaved: boolean): void;
 }
 
 export const shell: ShellHooks = {
   go: () => undefined,
   openSettings: () => undefined,
   store: null,
+  dirty: () => undefined,
 };
