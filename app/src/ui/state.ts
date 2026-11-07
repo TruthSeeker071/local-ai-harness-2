@@ -13,6 +13,7 @@ import type {
   Settings,
   Status,
 } from "../backend";
+import type { DialSetting } from "../backend/v2types";
 import { newId } from "./dom";
 import { prettyModelId } from "./format";
 
@@ -93,6 +94,14 @@ export interface Conversation {
   /** Milliseconds since the epoch. */
   updated: number;
   messages: ChatMessage[];
+  /** Version 2: brain dials switched on for this chat only (all built for `model_id`). */
+  dials?: ChatDials | null;
+}
+
+/** Brain dials on for one chat; they force the chat onto the model they were built for. */
+export interface ChatDials {
+  model_id: string;
+  on: DialSetting[];
 }
 
 /** Title from the first user message: trimmed, one line, at most 80 characters. */
@@ -133,7 +142,16 @@ export function parseConversation(raw: unknown, id: string): Conversation | null
     created: typeof c.created === "number" ? c.created : Date.now(),
     updated: typeof c.updated === "number" ? c.updated : Date.now(),
     messages,
+    dials: parseChatDials(c.dials),
   };
+}
+
+function parseChatDials(raw: unknown): ChatDials | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as Partial<ChatDials>;
+  if (typeof d.model_id !== "string" || !Array.isArray(d.on)) return null;
+  const on = d.on.filter((x): x is DialSetting => !!x && typeof x.dial_id === "string" && typeof x.strength === "number");
+  return on.length ? { model_id: d.model_id, on } : null;
 }
 
 /** The saved form: transient fields removed. */

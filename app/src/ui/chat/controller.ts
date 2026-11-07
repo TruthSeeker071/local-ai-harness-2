@@ -20,6 +20,7 @@ import {
 } from "../state";
 import { announce, toast } from "../toast";
 import type { Part } from "./message";
+import { chatDialOverrides } from "../brain/chatdials";
 
 /** How the controller tells the view what changed. */
 export interface ChatUi {
@@ -275,6 +276,7 @@ export class ChatController {
       images,
       allow_download: false,
       force_solo: false,
+      overrides: chatDialOverrides(conv),
     };
   }
 

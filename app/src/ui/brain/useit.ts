@@ -6,7 +6,7 @@ import type { Change, Controls, Dial } from "../../backend/v2types";
 import { h, setChildren } from "../dom";
 import { icon } from "../icons";
 import { announce } from "../toast";
-import { modelName } from "./data";
+import { getControls, modelName, saveControls, undoChange } from "./data";
 import { labelWithHelp } from "./explain";
 import { errText } from "./run";
 import { signed } from "./words";
@@ -52,13 +52,13 @@ export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, contro
       const id = select.value;
       add.disabled = remove.disabled = true;
       try {
-        const next = structuredClone(await backend.getControls());
+        const next = structuredClone(await getControls(backend));
         const a = next.assistants.find((x) => x.id === id);
         if (!a) throw new Error("That assistant no longer exists.");
         a.dials = a.dials.filter((d) => d.dial_id !== dial.id);
         const s = Math.round(Number(strength.value) * 10) / 10;
         if (mode === "set") a.dials.push({ dial_id: dial.id, strength: s });
-        const changes = await backend.saveControls(next);
+        const changes = await saveControls(backend, next);
         Object.assign(controls, next);
         const assistant = assistants.find((x) => x.id === id);
         if (assistant) assistant.dials = a.dials;
@@ -92,8 +92,8 @@ export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, contro
     undo.addEventListener("click", async () => {
       undo.disabled = true;
       try {
-        for (const c of [...changes].reverse()) await backend.undoChange(c.id);
-        const fresh = await backend.getControls();
+        for (const c of [...changes].reverse()) await undoChange(backend, c.id);
+        const fresh = await getControls(backend);
         Object.assign(controls, fresh);
         setChildren(result, h("p", { class: "bx-ok", text: "Undone." }));
         announce("Undone.");

@@ -8,7 +8,7 @@
 // strengths. `dialTone` lets MockBackend.sendMessage give tone-shifted answers
 // for overrides.dials (see its comment).
 
-import type { BrainScan, BrainTarget, Dial, DialDraft, DialSetting, LensGuess, LensLayer, LensPosition } from "../v2types";
+import type { Assistant, BrainScan, BrainTarget, Change, Controls, Dial, DialDraft, DialSetting, LensGuess, LensLayer, LensPosition } from "../v2types";
 import type { MockV2Context } from "./context";
 import { addDial, removeDial } from "./controls";
 
@@ -288,7 +288,7 @@ export async function brainScan(ctx: MockV2Context, streamId: string, target: Br
 const DIALS_KEY = "lah2-mock-dials";
 
 /** One dial that exists before the user builds any, so the demo has something to test. */
-const DEMO_DIALS: Dial[] = [
+export const DEMO_DIALS: Dial[] = [
   {
     id: "cheerful-vs-gloomy-7c1e",
     name: "Cheerful",
@@ -317,6 +317,25 @@ const DEMO_DIALS: Dial[] = [
     created: "2026-10-28T09:14:00Z",
   },
 ];
+
+const FALLBACK_KEY = "lah2-mock-brain-fallback";
+const SEEDED_KEY = "lah2-mock-demo-dials-seeded";
+
+function resetRequested(): boolean {
+  try {
+    return new URLSearchParams(location.search).has("mock-reset");
+  } catch {
+    return false;
+  }
+}
+
+if (resetRequested()) {
+  try {
+    for (const k of [DIALS_KEY, FALLBACK_KEY, SEEDED_KEY]) localStorage.removeItem(k);
+  } catch {
+    // Nothing saved.
+  }
+}
 
 function readDials(): Dial[] {
   try {
@@ -431,6 +450,9 @@ export async function deleteDial(ctx: MockV2Context, dialId: string): Promise<vo
     store.splice(i, 1);
     saveDials();
   }
+  const fb = fallbackState();
+  for (const a of fb.assistants) a.dials = a.dials.filter((d) => d.dial_id !== dialId);
+  saveFallback();
   try {
     removeDial(dialId);
     removed = true;
@@ -438,6 +460,142 @@ export async function deleteDial(ctx: MockV2Context, dialId: string): Promise<vo
     fallbackNote(e);
   }
   if (!removed) throw new Error("That brain dial no longer exists.");
+}
+
+// ---- Demo dial in the controls mock -------------------------------------------------
+
+/**
+ * The controls mock starts with no dials. Once it is built, add the demo dial
+ * to it one time, so the brain dials screen has something to try. Until then
+ * addDial throws and nothing is seeded (the fallback below shows the dial).
+ */
+function seedDemoDials(): void {
+  try {
+    if (localStorage.getItem(SEEDED_KEY)) return;
+  } catch {
+    return;
+  }
+  try {
+    for (const d of localDials()) if (DEMO_DIALS.some((x) => x.id === d.id)) addDial(structuredClone(d));
+    localStorage.setItem(SEEDED_KEY, "1");
+  } catch {
+    // Controls mock not built yet: try again next time the app loads.
+  }
+}
+
+seedDemoDials();
+
+// ---- Fallback controls ------------------------------------------------------------
+//
+// Only used while mock-v2/controls.ts still throws "not built yet" (the Controls
+// engineer replaces it). The brain screens call these through ui/brain/data.ts
+// so they keep working in the browser demo: dials come from this module's store,
+// two sample assistants can take a dial, and changes can be undone.
+
+interface FallbackState {
+  assistants: Assistant[];
+  changes: Change[];
+}
+
+function sampleAssistants(): Assistant[] {
+  const base = { examples: [], format: "free" as const, sampling: { thinking: "auto" as const }, model: null, use_memory: true };
+  return [
+    { id: "writing-helper", name: "Writing helper", icon: "", instructions: "Help me write clear, friendly emails and notes.", dials: [], ...base },
+    { id: "study-buddy", name: "Study buddy", icon: "", instructions: "Explain things patiently, step by step, like a tutor.", dials: [], ...base, format: "step_by_step" },
+  ];
+}
+
+let fallback: FallbackState | null = null;
+
+function fallbackState(): FallbackState {
+  if (fallback) return fallback;
+  try {
+    const raw = localStorage.getItem(FALLBACK_KEY);
+    if (raw) fallback = JSON.parse(raw) as FallbackState;
+  } catch {
+    // Start fresh.
+  }
+  fallback ??= { assistants: sampleAssistants(), changes: [] };
+  return fallback;
+}
+
+function saveFallback(): void {
+  try {
+    localStorage.setItem(FALLBACK_KEY, JSON.stringify(fallbackState()));
+  } catch {
+    // In memory only.
+  }
+}
+
+/** Controls as the brain screens need them: the dials and the assistants. */
+export function fallbackControls(): Controls {
+  const fb = fallbackState();
+  return structuredClone({
+    schema_version: 1,
+    priorities: { quality: 1, speed: 1, battery: 1, headroom: 1 },
+    rules: [],
+    models: { pinned: {}, blocked: [] },
+    generation: { thinking: "auto" },
+    tools: { per_tool: {}, ask_before_web_after_reading: true },
+    team: { mode: "auto", max_helpers: null },
+    assistants: fb.assistants,
+    default_assistant: null,
+    memory: [],
+    dials: localDials(),
+    xray_words: true,
+    changes: fb.changes,
+  } satisfies Controls);
+}
+
+function dialName(id: string): string {
+  return localDials().find((d) => d.id === id)?.name ?? "a brain dial";
+}
+
+function strengthText(s: number): string {
+  return `${s > 0 ? "+" : ""}${s.toFixed(1)}`;
+}
+
+/** Saves the assistants' brain dials (the only part the brain screens change) and logs them in plain words. */
+export function fallbackSaveControls(next: Controls): Change[] {
+  const fb = fallbackState();
+  const made: Change[] = [];
+  let id = fb.changes.reduce((n, c) => Math.max(n, c.id), 0) + 1;
+  const at = new Date().toISOString();
+  for (const a of next.assistants) {
+    const cur = fb.assistants.find((x) => x.id === a.id);
+    if (!cur) continue;
+    const before = cur.dials;
+    const after = a.dials.map((d) => ({ dial_id: d.dial_id, strength: d.strength }));
+    if (JSON.stringify(before) === JSON.stringify(after)) continue;
+    const added = after.filter((d) => !before.some((b) => b.dial_id === d.dial_id));
+    const removed = before.filter((b) => !after.some((d) => d.dial_id === b.dial_id));
+    const moved = after.filter((d) => before.some((b) => b.dial_id === d.dial_id && b.strength !== d.strength));
+    const parts = [
+      ...added.map((d) => `now uses the brain dial "${dialName(d.dial_id)}" at ${strengthText(d.strength)}`),
+      ...removed.map((d) => `no longer uses the brain dial "${dialName(d.dial_id)}"`),
+      ...moved.map((d) => `uses "${dialName(d.dial_id)}" at ${strengthText(d.strength)} instead of ${strengthText(before.find((b) => b.dial_id === d.dial_id)!.strength)}`),
+    ];
+    made.push({ id: id++, at, what: `${a.name} ${parts.join(", and ")}.`, path: `assistants.${a.id}.dials`, before, after, undone: false });
+    cur.dials = after;
+  }
+  fb.changes.push(...made);
+  saveFallback();
+  return structuredClone(made);
+}
+
+/** Puts back what a fallback change replaced. */
+export function fallbackUndoChange(changeId: number): Change {
+  const fb = fallbackState();
+  const c = fb.changes.find((x) => x.id === changeId);
+  if (!c) throw new Error("That change is no longer in the history.");
+  if (c.undone) throw new Error("That change was already undone.");
+  const assistantId = c.path.split(".")[1];
+  const a = fb.assistants.find((x) => x.id === assistantId);
+  if (!a) throw new Error("That assistant no longer exists.");
+  a.dials = structuredClone(c.before as DialSetting[]);
+  c.undone = true;
+  saveFallback();
+  return structuredClone(c);
 }
 
 // ---- Dial effects for sendMessage -----------------------------------------------
@@ -555,7 +713,7 @@ export function dialTone(overridesDials: DialSetting[] | null | undefined, promp
       }
     }
     if (mag < 0.25) continue;
-    const base = text ?? baseText ?? "";
+    const base: string = text ?? baseText ?? "";
     if (!base) continue;
     if (family === "custom") {
       const side = dir === "more" ? dial.positive : dial.negative;

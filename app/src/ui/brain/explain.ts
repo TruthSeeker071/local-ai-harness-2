@@ -2,7 +2,7 @@
 // concept opens a short paragraph (with optional "Learn more" depth), and a
 // "Show details" disclosure for numbers. One explainer is open at a time.
 
-import { h } from "../dom";
+import { type Child, h } from "../dom";
 
 export interface Concept {
   title: string;
@@ -182,6 +182,6 @@ export function labelWithHelp(text: string, key: ConceptKey, tag: "span" | "h3" 
 }
 
 /** A "Show details" disclosure. */
-export function details(summary: string, ...body: (Node | null)[]): HTMLDetailsElement {
+export function details(summary: string, ...body: Child[]): HTMLDetailsElement {
   return h("details", { class: "bx-details" }, h("summary", { text: summary }), h("div", { class: "bx-details-body" }, ...body));
 }

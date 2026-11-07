@@ -1,7 +1,7 @@
 // Shared data for the brain dial screens: controls (dials, assistants) and models.
 
 import type { Backend, ModelRow } from "../../backend";
-import type { Controls, Dial } from "../../backend/v2types";
+import type { Change, Controls, Dial } from "../../backend/v2types";
 import { prettyModelId } from "../format";
 
 export interface DialData {
@@ -10,8 +10,46 @@ export interface DialData {
 }
 
 export async function loadDialData(backend: Backend): Promise<DialData> {
-  const [controls, models] = await Promise.all([backend.getControls(), backend.listModels()]);
+  const [controls, models] = await Promise.all([getControls(backend), backend.listModels()]);
   return { controls, models };
+}
+
+// ---- Controls, with a browser-demo fallback ---------------------------------
+//
+// In a plain browser, the controls part of the mock may not be built yet (it
+// throws "not built yet"). Then the brain mock's own small store stands in, so
+// these screens still work. Inside the app the real calls are always used.
+
+type BrainMock = typeof import("../../backend/mock-v2/brain");
+
+async function fallbackFor(backend: Backend, e: unknown): Promise<BrainMock> {
+  const msg = e instanceof Error ? e.message : String(e);
+  if (backend.kind !== "mock" || !/not built yet/.test(msg)) throw e;
+  return import("../../backend/mock-v2/brain");
+}
+
+export async function getControls(backend: Backend): Promise<Controls> {
+  try {
+    return await backend.getControls();
+  } catch (e) {
+    return (await fallbackFor(backend, e)).fallbackControls();
+  }
+}
+
+export async function saveControls(backend: Backend, controls: Controls): Promise<Change[]> {
+  try {
+    return await backend.saveControls(controls);
+  } catch (e) {
+    return (await fallbackFor(backend, e)).fallbackSaveControls(controls);
+  }
+}
+
+export async function undoChange(backend: Backend, changeId: number): Promise<Change> {
+  try {
+    return await backend.undoChange(changeId);
+  } catch (e) {
+    return (await fallbackFor(backend, e)).fallbackUndoChange(changeId);
+  }
 }
 
 /** Installed models that can chat (routers excluded), smallest first. */
