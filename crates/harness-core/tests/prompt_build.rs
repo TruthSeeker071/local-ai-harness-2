@@ -138,12 +138,13 @@ fn history_goes_first_oldest_first_then_examples_last_first() {
     assert!(dropped.note.contains("oldest messages are dropped first"), "{}", dropped.note);
     assert!(built.xray.used_tokens <= 600);
 
-    // Less room: all history goes, then examples from the last one.
-    let built = build(&input(260));
+    // Less room (one example costs about 122 tokens): all history goes, then
+    // examples from the last one, keeping only the first.
+    let built = build(&input(360));
     assert!(built.xray.parts.iter().filter(|p| p.kind == K::History).all(|p| !p.included));
     let ex: Vec<bool> = built.xray.parts.iter().filter(|p| p.kind == K::Example).map(|p| p.included).collect();
     assert_eq!(ex, vec![true, true, false, false, false, false], "{ex:?}");
-    assert!(built.xray.used_tokens <= 160);
+    assert!(built.xray.used_tokens <= 260);
     assert_eq!(built.messages.len(), 1 + 2 + 1);
 }
 

@@ -92,6 +92,24 @@ fn cut_to_tokens(text: &str, max_tokens: u32) -> String {
     chars[..lo].iter().collect()
 }
 
+/// The file block holding the longest start of `text` (with the cut mark)
+/// whose estimate is at most `max_tokens`, and how many characters it kept.
+/// The whole block is measured, since its fence changes the estimate.
+fn cut_file(name: &str, text: &str, max_tokens: u32) -> Option<(String, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let block = |n: usize| {
+        let kept: String = chars[..n].iter().collect();
+        file_block(name, &format!("{}\n{CUT_MARK}", kept.trim_end()))
+    };
+    let (mut lo, mut hi) = (0usize, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if estimate_tokens(&block(mid)) <= max_tokens { lo = mid } else { hi = mid - 1 }
+    }
+    let kept: String = chars[..lo].iter().collect();
+    if kept.trim().is_empty() { None } else { Some((block(lo), lo)) }
+}
+
 /// Build the prompt; never exceeds `context_tokens - answer_room` by its own
 /// estimate (picker::rules::estimate_tokens).
 pub fn build(input: &PromptInput) -> BuiltPrompt {
@@ -139,18 +157,14 @@ pub fn build(input: &PromptInput) -> BuiltPrompt {
                 room_for_files -= p.tokens;
                 continue;
             }
-            let wrapper = estimate_tokens(&file_block(&f.name, CUT_MARK));
-            let keep = room_for_files.saturating_sub(wrapper);
-            let kept = cut_to_tokens(&f.text, keep);
-            if kept.trim().is_empty() {
+            let Some((block, n)) = cut_file(&f.name, &f.text, room_for_files) else {
                 p.included = false;
                 p.tokens = 0;
                 p.note = "Left out: this file did not fit in the model's working memory (context), even after cutting.".to_string();
                 continue;
-            }
+            };
             let total = f.text.chars().count();
-            let n = kept.chars().count();
-            p.text = file_block(&f.name, &format!("{}\n{CUT_MARK}", kept.trim_end()));
+            p.text = block;
             p.tokens = estimate_tokens(&p.text);
             p.note = format!(
                 "Cut to fit the model's working memory (context): kept the first {n} of {total} characters."
