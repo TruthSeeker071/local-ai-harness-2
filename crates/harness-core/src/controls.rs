@@ -304,8 +304,258 @@ pub struct Knob {
 /// priorities, every generation dial, thinking, team mode and max helpers, the
 /// web-after-reading safety switch, word-by-word X-ray.
 pub fn knobs() -> Vec<Knob> {
-    todo!("controls::knobs")
+    use KnobKind::*;
+    let none = serde_json::Value::Null;
+    vec![
+        // How the app decides.
+        knob(
+            "priorities.quality",
+            "Answer quality",
+            "How much the app cares about choosing the model that scores best on public tests for your kind of question.",
+            "Lower: quality counts less, so faster or smaller models win more often. Higher: the strongest model that fits wins more often, even when it is slower. 0 ignores quality.",
+            "quality priority (exponent on the benchmark score)",
+            Slider,
+            (Some(0.0), Some(2.0), Some(0.1)),
+            serde_json::json!(1.0),
+            "Harness",
+        ),
+        knob(
+            "priorities.speed",
+            "Speed",
+            "How much the app cares about how quickly the words appear on screen.",
+            "Lower: slower but stronger models are fine. Higher: faster models win more often. 0 ignores speed.",
+            "speed priority (exponent on the tokens-per-second factor)",
+            Slider,
+            (Some(0.0), Some(2.0), Some(0.1)),
+            serde_json::json!(1.0),
+            "Harness",
+        ),
+        knob(
+            "priorities.battery",
+            "Battery and heat",
+            "How much the app prefers smaller models while your Mac is on battery or getting warm. It changes nothing while the Mac is plugged in and cool.",
+            "Lower: keeps using big models on battery. Higher: switches to smaller, lighter models sooner. 0 ignores battery and heat completely.",
+            "conditions priority (exponent on the battery and heat factor)",
+            Slider,
+            (Some(0.0), Some(2.0), Some(0.1)),
+            serde_json::json!(1.0),
+            "Harness",
+        ),
+        knob(
+            "priorities.headroom",
+            "Leave memory free",
+            "How much the app prefers models that leave memory free for your other apps.",
+            "0 (the default): no preference, so the app may use most of the memory set aside for AI. Higher: smaller models win more often and your other apps stay quick.",
+            "headroom priority (exponent on the free-memory factor)",
+            Slider,
+            (Some(0.0), Some(2.0), Some(0.1)),
+            serde_json::json!(0.0),
+            "Harness",
+        ),
+        // How the model writes.
+        knob(
+            "generation.temperature",
+            "Creativity",
+            "How adventurous the model is when it chooses each next word. At 0 it always takes the word it finds most likely.",
+            "Lower: steadier, more predictable answers that come out the same way each time. Higher: more varied and surprising answers, with more mistakes. Above about 1.2 answers can drift into nonsense.",
+            "temperature",
+            Slider,
+            (Some(0.0), Some(2.0), Some(0.05)),
+            none.clone(),
+            "Model",
+        ),
+        knob(
+            "generation.top_p",
+            "Focus",
+            "Before each word, the model keeps only its most likely options that together make up this share of its confidence, and picks among those.",
+            "Lower (like 0.5): sticks to safe, likely words. Higher (1.0): every word stays possible.",
+            "top-p (nucleus sampling)",
+            Slider,
+            (Some(0.0), Some(1.0), Some(0.01)),
+            none.clone(),
+            "Model",
+        ),
+        knob(
+            "generation.top_k",
+            "Word choices kept",
+            "Before each word, the model keeps only this many of its most likely options. 0 means no limit.",
+            "Lower (like 5): plainer, more predictable wording. Higher, or 0: more variety.",
+            "top-k",
+            Number,
+            (Some(0.0), Some(1000.0), Some(1.0)),
+            none.clone(),
+            "Model",
+        ),
+        knob(
+            "generation.min_p",
+            "Drop unlikely words",
+            "Throws away any word that is less than this share as likely as the model's favorite word.",
+            "Higher (like 0.2): only strong candidates survive, so answers are safer. Lower, or 0: rare words stay possible.",
+            "min-p",
+            Slider,
+            (Some(0.0), Some(1.0), Some(0.01)),
+            none.clone(),
+            "Model",
+        ),
+        knob(
+            "generation.repeat_penalty",
+            "Avoid repeating",
+            "Makes words the model has just used a little less likely to be used again.",
+            "1 means no effect. Higher (like 1.2): fewer loops and repeated phrases, but it may avoid words it really needs. Below 1 encourages repeating.",
+            "repeat penalty",
+            Slider,
+            (Some(0.5), Some(2.0), Some(0.05)),
+            none.clone(),
+            "Model",
+        ),
+        knob(
+            "generation.presence_penalty",
+            "Try new topics",
+            "Nudges the model away from anything it has already mentioned, so it moves on to new points.",
+            "0 means no effect. Positive: covers more different points. Negative: stays with what it already said.",
+            "presence penalty",
+            Slider,
+            (Some(-2.0), Some(2.0), Some(0.1)),
+            none.clone(),
+            "Model",
+        ),
+        knob(
+            "generation.max_tokens",
+            "Answer length limit",
+            "The longest answer the model may write, counted in tokens (a token is a word or a piece of a word; 100 tokens is about 75 English words).",
+            "Lower: answers stop sooner, sometimes in the middle of a sentence. Higher: room for long answers. Empty: as long as the conversation memory allows.",
+            "max tokens",
+            Number,
+            (Some(16.0), Some(32768.0), Some(16.0)),
+            none.clone(),
+            "Model",
+        ),
+        Knob {
+            choices: vec![
+                ("auto".to_string(), "Automatic".to_string()),
+                ("on".to_string(), "On".to_string()),
+                ("off".to_string(), "Off".to_string()),
+            ],
+            ..knob(
+                "generation.thinking",
+                "Think first",
+                "Some models can write out their reasoning before they answer. You can read that reasoning in the X-ray.",
+                "Automatic: on for math and reasoning questions, on models that can do it. On: slower but more careful answers. Off: answers start right away.",
+                "thinking mode (enable_thinking)",
+                Choice,
+                (None, None, None),
+                serde_json::json!("auto"),
+                "Model",
+            )
+        },
+        knob(
+            "generation.seed",
+            "Fixed seed",
+            "A number that fixes the model's dice rolls. With the same seed, the same settings and the same message, you get the same answer again.",
+            "Empty: a fresh roll every time. Any number: repeatable answers, handy when comparing settings.",
+            "seed",
+            Number,
+            (Some(0.0), Some(4_294_967_295.0), Some(1.0)),
+            none.clone(),
+            "Model",
+        ),
+        knob(
+            "xray_words",
+            "Word-by-word confidence",
+            "Asks the model how sure it was of each word it wrote, and which other words it almost chose.",
+            "On: click any word of an answer to see the words it almost chose. Off: the word view stays empty.",
+            "logprobs and top_logprobs (5 alternatives per word)",
+            Toggle,
+            (None, None, None),
+            serde_json::json!(true),
+            "Model",
+        ),
+        // Teams.
+        Knob {
+            choices: vec![
+                ("auto".to_string(), "Automatic".to_string()),
+                ("never".to_string(), "Never".to_string()),
+            ],
+            ..knob(
+                "team.mode",
+                "Helper teams",
+                "For big research tasks with separate parts, the app can split the work between several helper copies of a model that work at the same time.",
+                "Automatic: a team when the task splits into parts and the Mac has room. Never: one model always answers alone.",
+                "agent team mode",
+                Choice,
+                (None, None, None),
+                serde_json::json!("auto"),
+                "Harness",
+            )
+        },
+        knob(
+            "team.max_helpers",
+            "Most helpers at once",
+            "The largest number of helpers that may work at the same time.",
+            "Lower: less memory and heat, but teamwork takes longer. Empty: as many as the Mac can afford.",
+            "maximum parallel helper agents",
+            Number,
+            (Some(1.0), Some(MAX_HELPERS as f32), Some(1.0)),
+            none,
+            "Harness",
+        ),
+        // Safety.
+        knob(
+            "tools.ask_before_web_after_reading",
+            "Ask before going online after reading your files",
+            "Once a helper has read one of your files in a task, it must ask you before it opens any web page in that same task.",
+            "On (recommended): a web request cannot quietly carry your file contents to a website. Off: web pages open without asking, as in version 1.",
+            "fetch_url permission after read_file, list_dir or search_text",
+            Toggle,
+            (None, None, None),
+            serde_json::json!(true),
+            "Safety",
+        ),
+    ]
 }
+
+#[allow(clippy::too_many_arguments)]
+fn knob(
+    path: &str,
+    label: &str,
+    explain: &str,
+    effect: &str,
+    technical: &str,
+    kind: KnobKind,
+    (min, max, step): (Option<f32>, Option<f32>, Option<f32>),
+    default: serde_json::Value,
+    group: &str,
+) -> Knob {
+    Knob {
+        path: path.to_string(),
+        label: label.to_string(),
+        explain: explain.to_string(),
+        effect: effect.to_string(),
+        technical: technical.to_string(),
+        kind,
+        min,
+        max,
+        step,
+        choices: Vec::new(),
+        default,
+        group: group.to_string(),
+    }
+}
+
+/// Most assistants kept.
+pub const MAX_ASSISTANTS: usize = 64;
+/// Longest assistant instructions, in characters.
+pub const MAX_INSTRUCTIONS_CHARS: usize = 8000;
+/// Brain dial strengths stay within -this..=this.
+pub const MAX_DIAL_STRENGTH: f32 = 4.0;
+/// `TeamPrefs::max_helpers` at most.
+pub const MAX_HELPERS: u32 = 16;
+/// Longest id (rules, assistants, memory notes, dials).
+pub const MAX_ID_CHARS: usize = 64;
+
+/// Sections `Controls::reset` accepts.
+pub const SECTIONS: [&str; 10] =
+    ["priorities", "rules", "models", "generation", "tools", "team", "assistants", "memory", "dials", "all"];
 
 /// Problems found by `Controls::validate`, in plain words.
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -316,31 +566,172 @@ impl Controls {
     /// Load `path`; a missing file gives defaults; a corrupt or invalid file is
     /// moved to `*.corrupt` and defaults are returned (with a warning logged).
     pub fn load(path: &Path) -> Controls {
-        // Minimal version so `Harness::open` works while the full one
-        // (validation, moving corrupt files aside) is built.
-        match std::fs::read(path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-                tracing::warn!("controls file {} unreadable ({e}); using defaults", path.display());
+        let bytes = match std::fs::read(path) {
+            Ok(b) => b,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Controls::default(),
+            Err(e) => {
+                tracing::warn!("cannot read controls file {} ({e}); using defaults", path.display());
+                return Controls::default();
+            }
+        };
+        let parsed = serde_json::from_slice::<Controls>(&bytes)
+            .map_err(|e| format!("not valid settings: {e}"))
+            .and_then(|c| c.validate().map(|()| c).map_err(|e| e.to_string()));
+        match parsed {
+            Ok(c) => c,
+            Err(why) => {
+                let aside = corrupt_path(path);
+                match std::fs::rename(path, &aside) {
+                    Ok(()) => tracing::warn!(
+                        "controls file {} is unusable ({why}); moved it to {} and using defaults",
+                        path.display(),
+                        aside.display()
+                    ),
+                    Err(e) => tracing::warn!(
+                        "controls file {} is unusable ({why}) and could not be moved aside ({e}); using defaults",
+                        path.display()
+                    ),
+                }
                 Controls::default()
-            }),
-            Err(_) => Controls::default(),
+            }
         }
     }
 
     /// Validate, then write atomically (temp file + rename).
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        let _ = path;
-        todo!("Controls::save")
+        use anyhow::Context;
+        use std::io::Write;
+        self.validate()?;
+        let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        let json = serde_json::to_vec_pretty(self).context("writing the controls as JSON")?;
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "controls.json".into());
+        let tmp = dir.join(format!(".{name}.tmp-{}", std::process::id()));
+        let result = (|| -> anyhow::Result<()> {
+            let mut f = std::fs::File::create(&tmp).with_context(|| format!("creating {}", tmp.display()))?;
+            f.write_all(&json)?;
+            f.sync_all()?;
+            std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        result
     }
 
     /// Ranges (priorities 0..=2, temperature 0..=2, top_p 0..=1, top_k <= 1000,
-    /// min_p 0..=1, repeat_penalty 0.5..=2, max_tokens 16..=32768), unique ids,
-    /// rules with at least one word, pins and blocks name catalog-style ids,
+    /// min_p 0..=1, repeat_penalty 0.5..=2, presence_penalty -2..=2, max_tokens
+    /// 16..=32768), unique ids (1 to 64 characters, no dots or spaces), rules
+    /// with at least one word, pins and blocks name catalog-style ids,
     /// assistant names non-empty and at most 64 assistants, instructions at most
-    /// 8000 characters, dial files are plain relative paths under "dials/"
-    /// (no "..", not absolute), dial strengths within -4..=4.
+    /// 8000 characters, the default assistant exists, max helpers 1..=16, dial
+    /// files are plain relative paths under "dials/" (no "..", not absolute),
+    /// dial strengths within -4..=4.
     pub fn validate(&self) -> Result<(), InvalidControls> {
-        todo!("Controls::validate")
+        let mut errs: Vec<String> = Vec::new();
+        if self.schema_version > CONTROLS_SCHEMA_VERSION {
+            errs.push(format!(
+                "they were made by a newer version of the app (settings format {}, this app reads up to {})",
+                self.schema_version, CONTROLS_SCHEMA_VERSION
+            ));
+        }
+        let p = &self.priorities;
+        for (path, v) in [
+            ("priorities.quality", p.quality),
+            ("priorities.speed", p.speed),
+            ("priorities.headroom", p.headroom),
+            ("priorities.battery", p.battery),
+        ] {
+            check_range(&mut errs, "", label_of(path), v, 0.0, 2.0);
+        }
+        check_sampling(&mut errs, "", &self.generation);
+
+        check_ids(&mut errs, "rule", self.rules.iter().map(|r| r.id.as_str()));
+        for r in &self.rules {
+            if !r.when_contains.iter().any(|w| !w.trim().is_empty()) {
+                errs.push(format!("the rule \"{}\" needs at least one word to look for", r.id));
+            }
+        }
+
+        for (task, id) in &self.models.pinned {
+            if !is_model_id(id) {
+                errs.push(format!("the model pinned for {} (\"{id}\") is not a model id", task_noun(*task)));
+            }
+        }
+        for id in &self.models.blocked {
+            if !is_model_id(id) {
+                errs.push(format!("the blocked model \"{id}\" is not a model id"));
+            }
+        }
+        for name in self.tools.per_tool.keys() {
+            if name.trim().is_empty() || name.chars().any(char::is_control) {
+                errs.push("a tool setting has no tool name".to_string());
+            }
+        }
+        if let Some(n) = self.team.max_helpers
+            && !(1..=MAX_HELPERS).contains(&n)
+        {
+            errs.push(format!("Most helpers at once must be between 1 and {MAX_HELPERS} (it is {n})"));
+        }
+
+        if self.assistants.len() > MAX_ASSISTANTS {
+            errs.push(format!("there can be at most {MAX_ASSISTANTS} assistants (there are {})", self.assistants.len()));
+        }
+        check_ids(&mut errs, "assistant", self.assistants.iter().map(|a| a.id.as_str()));
+        for a in &self.assistants {
+            let who = if a.name.trim().is_empty() { a.id.clone() } else { a.name.clone() };
+            if a.name.trim().is_empty() {
+                errs.push(format!("the assistant \"{}\" needs a name", a.id));
+            }
+            let chars = a.instructions.chars().count();
+            if chars > MAX_INSTRUCTIONS_CHARS {
+                errs.push(format!(
+                    "the instructions of assistant {who} are too long ({chars} characters, at most {MAX_INSTRUCTIONS_CHARS})"
+                ));
+            }
+            check_sampling(&mut errs, &format!("assistant {who}: "), &a.sampling);
+            for d in &a.dials {
+                check_range(&mut errs, &format!("assistant {who}: "), "brain dial strength", d.strength, -MAX_DIAL_STRENGTH, MAX_DIAL_STRENGTH);
+            }
+            if let Some(m) = &a.model
+                && !is_model_id(m)
+            {
+                errs.push(format!("the model of assistant {who} (\"{m}\") is not a model id"));
+            }
+        }
+        if let Some(d) = &self.default_assistant
+            && self.assistant(d).is_none()
+        {
+            errs.push(format!("the default assistant \"{d}\" does not exist"));
+        }
+
+        check_ids(&mut errs, "memory note", self.memory.iter().map(|m| m.id.as_str()));
+        for m in &self.memory {
+            if m.text.trim().is_empty() {
+                errs.push(format!("the memory note \"{}\" is empty", m.id));
+            }
+        }
+
+        check_ids(&mut errs, "brain dial", self.dials.iter().map(|d| d.id.as_str()));
+        for d in &self.dials {
+            if !is_dial_file(&d.file) {
+                errs.push(format!(
+                    "the brain dial {} points to a file outside the dials folder ({})",
+                    d.name,
+                    d.file.display()
+                ));
+            }
+            check_range(&mut errs, &format!("brain dial {}: ", d.name), "recommended strength", d.recommended_strength, -MAX_DIAL_STRENGTH, MAX_DIAL_STRENGTH);
+            if d.layer_start > d.layer_end {
+                errs.push(format!("the brain dial {} has its first layer after its last", d.name));
+            }
+            if !is_model_id(&d.model_id) {
+                errs.push(format!("the brain dial {} names no valid model (\"{}\")", d.name, d.model_id));
+            }
+        }
+
+        if errs.is_empty() { Ok(()) } else { Err(InvalidControls(errs)) }
     }
 
     /// Replace `self` with `next` and log one plain-language Change per
@@ -349,36 +740,100 @@ impl Controls {
     /// 'I am vegetarian'"). The change log itself is never diffed. Returns the
     /// new changes. Validates first; on error nothing changes.
     pub fn apply(&mut self, next: Controls, now: &str) -> Result<Vec<Change>, InvalidControls> {
-        let _ = (next, now);
-        todo!("Controls::apply")
+        let mut next = next;
+        next.schema_version = CONTROLS_SCHEMA_VERSION;
+        next.validate()?;
+        let diffs = diff(self, &next);
+        let mut id = self.next_change_id();
+        let mut made = Vec::new();
+        for (path, before, after) in diffs {
+            let what = describe(&path, &before, &after, self, &next);
+            made.push(Change { id, at: now.to_string(), what, path, before, after, undone: false });
+            id += 1;
+        }
+        next.changes = std::mem::take(&mut self.changes);
+        next.changes.extend(made.iter().cloned());
+        trim_log(&mut next.changes);
+        *self = next;
+        Ok(made)
     }
 
     /// Undo one change (restore its `before` value at its `path`), logging the
     /// undo itself as a new change and marking the old one undone.
     pub fn undo(&mut self, change_id: u64, now: &str) -> anyhow::Result<Change> {
-        let _ = (change_id, now);
-        todo!("Controls::undo")
+        let Some(old) = self.changes.iter().find(|c| c.id == change_id).cloned() else {
+            anyhow::bail!("that change is no longer in the history");
+        };
+        if old.undone {
+            anyhow::bail!("that change was already undone");
+        }
+        let current = get_path(self, &old.path)?;
+        let mut next = set_path(self, &old.path, &old.before)?;
+        next.validate().map_err(|e| anyhow::anyhow!("undoing it would leave settings that cannot be used: {}", e.0.join("; ")))?;
+        let change = Change {
+            id: self.next_change_id(),
+            at: now.to_string(),
+            what: format!("Undid: {}", old.what),
+            path: old.path.clone(),
+            before: current,
+            after: old.before.clone(),
+            undone: false,
+        };
+        next.changes = std::mem::take(&mut self.changes);
+        if let Some(c) = next.changes.iter_mut().find(|c| c.id == change_id) {
+            c.undone = true;
+        }
+        next.changes.push(change.clone());
+        trim_log(&mut next.changes);
+        *self = next;
+        Ok(change)
     }
 
     /// Reset one section ("priorities", "rules", "models", "generation",
     /// "tools", "team", "assistants", "memory", "dials", or "all") to defaults,
-    /// logged as changes. "all" keeps the change log.
+    /// logged as changes. "all" keeps the change log. Resetting "assistants"
+    /// also clears the default assistant.
     pub fn reset(&mut self, section: &str, now: &str) -> anyhow::Result<Vec<Change>> {
-        let _ = (section, now);
-        todo!("Controls::reset")
+        let d = Controls::default();
+        let mut next = self.clone();
+        match section {
+            "priorities" => next.priorities = d.priorities,
+            "rules" => next.rules = d.rules,
+            "models" => next.models = d.models,
+            "generation" => next.generation = d.generation,
+            "tools" => next.tools = d.tools,
+            "team" => next.team = d.team,
+            "assistants" => {
+                next.assistants = d.assistants;
+                next.default_assistant = None;
+            }
+            "memory" => next.memory = d.memory,
+            "dials" => next.dials = d.dials,
+            "all" => next = d,
+            other => anyhow::bail!("there is no settings section called \"{other}\" (known: {})", SECTIONS.join(", ")),
+        }
+        self.apply(next, now).map_err(|e| anyhow::anyhow!("{e}"))
     }
 
     /// Export as pretty JSON without the change log (dial vector files are not
     /// included: dials are exported as recipes and rebuilt on import).
     pub fn export_json(&self) -> String {
-        todo!("Controls::export_json")
+        let mut out = self.clone();
+        out.changes.clear();
+        out.schema_version = CONTROLS_SCHEMA_VERSION;
+        serde_json::to_string_pretty(&out).unwrap_or_else(|_| "{}".to_string())
     }
 
     /// Parse an exported file and validate it. Never applied automatically: the
-    /// caller shows the result and applies it with `apply`.
+    /// caller shows the result and applies it with `apply`. An imported file
+    /// never brings a change log.
     pub fn import_json(json: &str) -> Result<Controls, InvalidControls> {
-        let _ = json;
-        todo!("Controls::import_json")
+        let mut c: Controls = serde_json::from_str(json).map_err(|e| {
+            InvalidControls(vec![format!("this file is not a settings export from this app ({e})")])
+        })?;
+        c.changes.clear();
+        c.validate()?;
+        Ok(c)
     }
 
     pub fn assistant(&self, id: &str) -> Option<&Assistant> {
@@ -389,9 +844,624 @@ impl Controls {
         self.dials.iter().find(|d| d.id == id)
     }
 
-    /// The user's rule that matches `text` first, if any.
+    /// The user's rule that matches `text` first, if any: the first enabled
+    /// rule with a word or phrase that appears in `text`, ignoring case, at the
+    /// start of a word ("art" matches "artist", not "start").
     pub fn matching_rule(&self, text: &str) -> Option<&TaskRule> {
-        let _ = text;
-        todo!("Controls::matching_rule")
+        let hay = text.to_lowercase();
+        self.rules.iter().filter(|r| r.enabled).find(|r| {
+            r.when_contains.iter().any(|w| {
+                let needle = w.trim().to_lowercase();
+                !needle.is_empty() && mentions(&hay, &needle)
+            })
+        })
+    }
+
+    fn next_change_id(&self) -> u64 {
+        self.changes.iter().map(|c| c.id).max().map_or(1, |m| m + 1)
+    }
+}
+
+/// `needle` occurs in `hay` starting at a word boundary.
+fn mentions(hay: &str, needle: &str) -> bool {
+    let mut from = 0;
+    while let Some(i) = hay[from..].find(needle) {
+        let at = from + i;
+        let starts_word = hay[..at].chars().next_back().is_none_or(|c| !c.is_alphanumeric());
+        let first_is_word = needle.chars().next().is_some_and(char::is_alphanumeric);
+        if starts_word || !first_is_word {
+            return true;
+        }
+        from = at + needle.chars().next().map_or(1, char::len_utf8);
+    }
+    false
+}
+
+fn corrupt_path(path: &Path) -> PathBuf {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "controls.json".into());
+    path.with_file_name(format!("{name}.corrupt"))
+}
+
+fn trim_log(changes: &mut Vec<Change>) {
+    if changes.len() > MAX_CHANGES {
+        let extra = changes.len() - MAX_CHANGES;
+        changes.drain(..extra);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Validation helpers
+
+fn check_range(errs: &mut Vec<String>, prefix: &str, label: &str, v: f32, min: f32, max: f32) {
+    if !v.is_finite() || v < min || v > max {
+        errs.push(format!("{prefix}{label} must be between {} and {} (it is {})", num(min as f64), num(max as f64), num(v as f64)));
+    }
+}
+
+fn check_sampling(errs: &mut Vec<String>, prefix: &str, s: &SamplingParams) {
+    let f = |errs: &mut Vec<String>, path: &str, v: Option<f32>, min: f32, max: f32| {
+        if let Some(v) = v {
+            check_range(errs, prefix, label_of(path), v, min, max);
+        }
+    };
+    f(errs, "generation.temperature", s.temperature, 0.0, 2.0);
+    f(errs, "generation.top_p", s.top_p, 0.0, 1.0);
+    f(errs, "generation.min_p", s.min_p, 0.0, 1.0);
+    f(errs, "generation.repeat_penalty", s.repeat_penalty, 0.5, 2.0);
+    f(errs, "generation.presence_penalty", s.presence_penalty, -2.0, 2.0);
+    if let Some(k) = s.top_k
+        && k > 1000
+    {
+        errs.push(format!("{prefix}{} must be at most 1000 (it is {k})", label_of("generation.top_k")));
+    }
+    if let Some(n) = s.max_tokens
+        && !(16..=32768).contains(&n)
+    {
+        errs.push(format!("{prefix}{} must be between 16 and 32768 tokens (it is {n})", label_of("generation.max_tokens")));
+    }
+}
+
+fn check_ids<'a>(errs: &mut Vec<String>, what: &str, ids: impl Iterator<Item = &'a str>) {
+    let mut seen = std::collections::HashSet::new();
+    for id in ids {
+        if id.is_empty() || id.chars().count() > MAX_ID_CHARS || id.contains('.') || id.chars().any(|c| c.is_whitespace() || c.is_control()) {
+            errs.push(format!("the {what} id \"{id}\" must be 1 to {MAX_ID_CHARS} characters without dots or spaces"));
+        } else if !seen.insert(id) {
+            errs.push(format!("two {what}s share the id \"{id}\""));
+        }
+    }
+}
+
+/// Catalog-style model id: lowercase letters, digits, '.', '-', '_'.
+fn is_model_id(id: &str) -> bool {
+    let mut chars = id.chars();
+    id.len() <= 80
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '-' | '_'))
+}
+
+/// "dials/<name>", relative, plain names only.
+fn is_dial_file(file: &Path) -> bool {
+    use std::path::Component;
+    let text = file.to_string_lossy();
+    if text.contains('\\') || text.contains(':') || file.is_absolute() {
+        return false;
+    }
+    let parts: Vec<Component> = file.components().collect();
+    parts.len() >= 2
+        && parts.iter().all(|c| matches!(c, Component::Normal(_)))
+        && parts[0] == Component::Normal(std::ffi::OsStr::new("dials"))
+}
+
+// ---------------------------------------------------------------------------
+// Change log: diffing, wording, and setting values by path
+
+const PRIORITY_FIELDS: [&str; 4] = ["quality", "speed", "battery", "headroom"];
+const SAMPLING_FIELDS: [&str; 9] =
+    ["temperature", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty", "max_tokens", "seed", "thinking"];
+/// Sections holding lists of items with ids, logged per item.
+const KEYED: [&str; 4] = ["rules", "assistants", "memory", "dials"];
+
+/// The knob label for a dotted path, or the path itself.
+fn label_of(path: &str) -> &'static str {
+    static KNOBS: std::sync::LazyLock<Vec<Knob>> = std::sync::LazyLock::new(knobs);
+    KNOBS.iter().find(|k| k.path == path).map(|k| k.label.as_str()).unwrap_or("this setting")
+}
+
+fn knob_for(path: &str) -> Option<Knob> {
+    knobs().into_iter().find(|k| k.path == path)
+}
+
+type Diff = (String, serde_json::Value, serde_json::Value);
+
+fn json(c: &Controls) -> serde_json::Value {
+    serde_json::to_value(c).unwrap_or(serde_json::Value::Null)
+}
+
+/// Every changed leaf between `a` and `b`, in screen order.
+fn diff(a: &Controls, b: &Controls) -> Vec<Diff> {
+    let (ja, jb) = (json(a), json(b));
+    let mut out = Vec::new();
+    fields(&mut out, "priorities", &ja["priorities"], &jb["priorities"], &PRIORITY_FIELDS);
+    keyed(&mut out, "rules", &ja["rules"], &jb["rules"]);
+    map(&mut out, "models.pinned", &ja["models"]["pinned"], &jb["models"]["pinned"]);
+    set(&mut out, "models.blocked", &ja["models"]["blocked"], &jb["models"]["blocked"]);
+    fields(&mut out, "generation", &ja["generation"], &jb["generation"], &SAMPLING_FIELDS);
+    fields(&mut out, "tools", &ja["tools"], &jb["tools"], &["ask_before_web_after_reading"]);
+    map(&mut out, "tools.per_tool", &ja["tools"]["per_tool"], &jb["tools"]["per_tool"]);
+    fields(&mut out, "team", &ja["team"], &jb["team"], &["mode", "max_helpers"]);
+    keyed(&mut out, "assistants", &ja["assistants"], &jb["assistants"]);
+    leaf(&mut out, "default_assistant", &ja["default_assistant"], &jb["default_assistant"]);
+    keyed(&mut out, "memory", &ja["memory"], &jb["memory"]);
+    keyed(&mut out, "dials", &ja["dials"], &jb["dials"]);
+    leaf(&mut out, "xray_words", &ja["xray_words"], &jb["xray_words"]);
+    out
+}
+
+fn leaf(out: &mut Vec<Diff>, path: &str, a: &serde_json::Value, b: &serde_json::Value) {
+    if a != b {
+        out.push((path.to_string(), a.clone(), b.clone()));
+    }
+}
+
+fn fields(out: &mut Vec<Diff>, prefix: &str, a: &serde_json::Value, b: &serde_json::Value, names: &[&str]) {
+    for f in names {
+        leaf(out, &format!("{prefix}.{f}"), &a[*f], &b[*f]);
+    }
+}
+
+fn map(out: &mut Vec<Diff>, prefix: &str, a: &serde_json::Value, b: &serde_json::Value) {
+    let mut keys: Vec<String> = Vec::new();
+    for v in [a, b] {
+        if let Some(o) = v.as_object() {
+            for k in o.keys() {
+                if !keys.contains(k) {
+                    keys.push(k.clone());
+                }
+            }
+        }
+    }
+    for k in keys {
+        leaf(out, &format!("{prefix}.{k}"), &a[k.as_str()], &b[k.as_str()]);
+    }
+}
+
+fn set(out: &mut Vec<Diff>, prefix: &str, a: &serde_json::Value, b: &serde_json::Value) {
+    let items = |v: &serde_json::Value| -> Vec<String> {
+        v.as_array().map(|x| x.iter().filter_map(|i| i.as_str().map(str::to_string)).collect()).unwrap_or_default()
+    };
+    let (ia, ib) = (items(a), items(b));
+    for id in &ib {
+        if !ia.contains(id) {
+            out.push((format!("{prefix}.{id}"), false.into(), true.into()));
+        }
+    }
+    for id in &ia {
+        if !ib.contains(id) {
+            out.push((format!("{prefix}.{id}"), true.into(), false.into()));
+        }
+    }
+}
+
+fn item_id(v: &serde_json::Value) -> Option<&str> {
+    v.get("id").and_then(|i| i.as_str())
+}
+
+fn keyed(out: &mut Vec<Diff>, section: &str, a: &serde_json::Value, b: &serde_json::Value) {
+    let empty = Vec::new();
+    let la = a.as_array().unwrap_or(&empty);
+    let lb = b.as_array().unwrap_or(&empty);
+    let find = |list: &'_ [serde_json::Value], id: &str| list.iter().find(|i| item_id(i) == Some(id)).cloned();
+    for item in lb {
+        let Some(id) = item_id(item) else { continue };
+        match find(la, id) {
+            None => out.push((format!("{section}.{id}"), serde_json::Value::Null, item.clone())),
+            Some(before) if &before != item => {
+                let mut names: Vec<String> = Vec::new();
+                for v in [&before, item] {
+                    if let Some(o) = v.as_object() {
+                        for k in o.keys() {
+                            if !names.contains(k) {
+                                names.push(k.clone());
+                            }
+                        }
+                    }
+                }
+                for f in names {
+                    if f == "id" {
+                        continue;
+                    }
+                    let path = format!("{section}.{id}.{f}");
+                    if section == "assistants" && f == "sampling" {
+                        fields(out, &path, &before[f.as_str()], &item[f.as_str()], &SAMPLING_FIELDS);
+                    } else {
+                        leaf(out, &path, &before[f.as_str()], &item[f.as_str()]);
+                    }
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    for item in la {
+        let Some(id) = item_id(item) else { continue };
+        if find(lb, id).is_none() {
+            out.push((format!("{section}.{id}"), item.clone(), serde_json::Value::Null));
+        }
+    }
+}
+
+/// Number for people: at most 3 decimals, no trailing zeros.
+fn num(v: f64) -> String {
+    if !v.is_finite() {
+        return v.to_string();
+    }
+    let r = (v * 1000.0).round() / 1000.0;
+    let s = format!("{r:.3}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".to_string() } else { s.to_string() }
+}
+
+fn show(v: &serde_json::Value) -> String {
+    match v {
+        serde_json::Value::Null => "automatic".to_string(),
+        serde_json::Value::Bool(true) => "on".to_string(),
+        serde_json::Value::Bool(false) => "off".to_string(),
+        serde_json::Value::Number(n) => n.as_f64().map(num).unwrap_or_else(|| n.to_string()),
+        serde_json::Value::String(s) => s.clone(),
+        other => other.to_string(),
+    }
+}
+
+fn choice_label(k: &Knob, v: &serde_json::Value) -> String {
+    v.as_str()
+        .and_then(|s| k.choices.iter().find(|(val, _)| val == s).map(|(_, l)| l.clone()))
+        .unwrap_or_else(|| show(v))
+}
+
+fn short(text: &str) -> String {
+    let t = text.trim();
+    if t.chars().count() <= 40 { t.to_string() } else { format!("{}...", t.chars().take(37).collect::<String>().trim_end()) }
+}
+
+fn task_noun(task: TaskKind) -> &'static str {
+    match task {
+        TaskKind::Chat => "chat",
+        TaskKind::Code => "coding",
+        TaskKind::Vision => "image questions",
+        TaskKind::LongDocument => "long documents",
+        TaskKind::Reasoning => "reasoning",
+        TaskKind::Research => "research",
+    }
+}
+
+fn task_noun_str(key: &str) -> String {
+    serde_json::from_value::<TaskKind>(serde_json::Value::String(key.to_string()))
+        .map(|t| task_noun(t).to_string())
+        .unwrap_or_else(|_| key.to_string())
+}
+
+/// Plain label for a tool name.
+pub fn tool_label(name: &str) -> String {
+    match name {
+        "read_file" => "Read a file (read_file)".to_string(),
+        "list_dir" => "List a folder (list_dir)".to_string(),
+        "search_text" => "Search inside files (search_text)".to_string(),
+        "fetch_url" => "Open a web page (fetch_url)".to_string(),
+        "write_file" => "Write a file (write_file)".to_string(),
+        other => format!("the tool {other}"),
+    }
+}
+
+/// Plain label for a tool policy.
+pub fn policy_label(p: ToolPolicy) -> &'static str {
+    match p {
+        ToolPolicy::Default => "Standard (risky tools ask, others run)",
+        ToolPolicy::Ask => "Always ask",
+        ToolPolicy::Allow => "Allow without asking",
+        ToolPolicy::Never => "Never",
+    }
+}
+
+/// Plain label for an answer format.
+pub fn format_label(f: AnswerFormat) -> &'static str {
+    match f {
+        AnswerFormat::Free => "Free",
+        AnswerFormat::Short => "Short answers",
+        AnswerFormat::Bullets => "Bullet points",
+        AnswerFormat::StepByStep => "Step by step",
+        AnswerFormat::Table => "Table",
+    }
+}
+
+fn policy_of(v: &serde_json::Value) -> String {
+    match serde_json::from_value::<ToolPolicy>(v.clone()) {
+        Ok(p) => policy_label(p).to_string(),
+        Err(_) => policy_label(ToolPolicy::Default).to_string(),
+    }
+}
+
+fn format_of(v: &serde_json::Value) -> &'static str {
+    serde_json::from_value::<AnswerFormat>(v.clone()).map(format_label).unwrap_or("Free")
+}
+
+fn rule_name(v: &serde_json::Value) -> String {
+    let note = v["note"].as_str().unwrap_or("").trim();
+    if !note.is_empty() {
+        return format!("\"{}\"", short(note));
+    }
+    let words: Vec<String> = v["when_contains"]
+        .as_array()
+        .map(|w| w.iter().filter_map(|x| x.as_str()).map(|x| format!("'{}'", short(x))).collect())
+        .unwrap_or_default();
+    format!("for {}", words.join(", "))
+}
+
+fn item_name(section: &str, v: &serde_json::Value) -> String {
+    match section {
+        "rules" => format!("rule {}", rule_name(v)),
+        "assistants" => format!("assistant {}", v["name"].as_str().unwrap_or("(unnamed)")),
+        "memory" => format!("memory note '{}'", short(v["text"].as_str().unwrap_or(""))),
+        "dials" => format!("brain dial {}", v["name"].as_str().unwrap_or("(unnamed)")),
+        _ => section.to_string(),
+    }
+}
+
+fn assistant_name(c: &Controls, id: &serde_json::Value) -> String {
+    match id.as_str() {
+        None => "none (the plain assistant)".to_string(),
+        Some(id) => c.assistant(id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string()),
+    }
+}
+
+/// The item of a keyed section in `c`, as JSON.
+fn item_json(c: &Controls, section: &str, id: &str) -> Option<serde_json::Value> {
+    json(c)[section].as_array()?.iter().find(|i| item_id(i) == Some(id)).cloned()
+}
+
+/// One plain sentence for a changed leaf.
+fn describe(path: &str, before: &serde_json::Value, after: &serde_json::Value, old: &Controls, new: &Controls) -> String {
+    if let Some(k) = knob_for(path) {
+        return knob_sentence(&k, "", before, after);
+    }
+    let mut parts = path.splitn(3, '.');
+    let head = parts.next().unwrap_or("");
+    let second = parts.next().unwrap_or("");
+    let rest = parts.next().unwrap_or("");
+    match head {
+        "models" if second == "pinned" => {
+            let task = task_noun_str(rest);
+            match (before.as_str(), after.as_str()) {
+                (None, Some(a)) => format!("Pinned {a} for {task}"),
+                (Some(b), None) => format!("Removed the pin for {task} (was {b})"),
+                (Some(b), Some(a)) => format!("Changed the pin for {task} from {b} to {a}"),
+                (None, None) => format!("Changed the pin for {task}"),
+            }
+        }
+        "models" if second == "blocked" => {
+            if after == &serde_json::Value::Bool(true) { format!("Blocked {rest}") } else { format!("Unblocked {rest}") }
+        }
+        "tools" if second == "per_tool" => {
+            format!("Set {} to {} (was {})", tool_label(rest), policy_of(after), policy_of(before))
+        }
+        "default_assistant" => {
+            format!("Set the default assistant to {} (was {})", assistant_name(new, after), assistant_name(old, before))
+        }
+        h if KEYED.contains(&h) => {
+            let (id, field) = match path[h.len() + 1..].split_once('.') {
+                Some((id, field)) => (id, Some(field)),
+                None => (&path[h.len() + 1..], None),
+            };
+            let Some(field) = field else {
+                return if before.is_null() {
+                    format!("Added {}", item_name(h, after))
+                } else {
+                    format!("Removed {}", item_name(h, before))
+                };
+            };
+            let item = item_json(new, h, id).or_else(|| item_json(old, h, id)).unwrap_or_default();
+            let name = item_name(h, &item);
+            field_sentence(h, &name, field, before, after, &item_json(old, h, id).unwrap_or_default())
+        }
+        _ => format!("Changed {path}"),
+    }
+}
+
+fn knob_sentence(k: &Knob, suffix: &str, before: &serde_json::Value, after: &serde_json::Value) -> String {
+    let label = &k.label;
+    match k.kind {
+        KnobKind::Toggle => {
+            if after == &serde_json::Value::Bool(true) {
+                format!("Turned on {label}{suffix}")
+            } else {
+                format!("Turned off {label}{suffix}")
+            }
+        }
+        KnobKind::Choice => {
+            let a = if after.is_null() { choice_label(k, &k.default) } else { choice_label(k, after) };
+            let b = if before.is_null() { choice_label(k, &k.default) } else { choice_label(k, before) };
+            format!("Set {label}{suffix} to {a} (was {b})")
+        }
+        _ => match (before.is_null(), after.is_null()) {
+            (true, false) => format!("Set {label}{suffix} to {} (was automatic)", show(after)),
+            (false, true) => format!("Set {label}{suffix} back to automatic (was {})", show(before)),
+            _ => format!("Set {label}{suffix} from {} to {}", show(before), show(after)),
+        },
+    }
+}
+
+fn field_sentence(
+    section: &str,
+    name: &str,
+    field: &str,
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    old_item: &serde_json::Value,
+) -> String {
+    if let Some(sub) = field.strip_prefix("sampling.")
+        && let Some(k) = knob_for(&format!("generation.{sub}"))
+    {
+        return knob_sentence(&k, &format!(" for {name}"), before, after);
+    }
+    let on_off = |what: &str| {
+        if after == &serde_json::Value::Bool(true) { format!("Turned on {what}") } else { format!("Turned off {what}") }
+    };
+    match (section, field) {
+        (_, "enabled") => on_off(name),
+        ("assistants", "name") | ("dials", "name") => {
+            let noun = if section == "assistants" { "assistant" } else { "brain dial" };
+            format!("Renamed {noun} {} to {}", show(before), show(after))
+        }
+        ("assistants", "instructions") => format!("Changed the instructions of {name}"),
+        ("assistants", "examples") => {
+            let n = after.as_array().map_or(0, Vec::len);
+            format!("Changed the examples of {name} (now {n})")
+        }
+        ("assistants", "format") => {
+            format!("Set the answer format of {name} to {} (was {})", format_of(after), format_of(before))
+        }
+        ("assistants", "dials") => format!("Changed the brain dials of {name}"),
+        ("assistants", "model") => {
+            let a = after.as_str().unwrap_or("automatic");
+            let b = before.as_str().unwrap_or("automatic");
+            format!("Set the model of {name} to {a} (was {b})")
+        }
+        ("assistants", "use_memory") => on_off(&format!("memory notes for {name}")),
+        ("assistants", "icon") => format!("Changed the icon of {name}"),
+        ("memory", "text") => {
+            format!("Changed memory note '{}' to '{}'", short(before.as_str().unwrap_or("")), short(after.as_str().unwrap_or("")))
+        }
+        ("rules", "when_contains") => format!("Changed the words of {}", item_name("rules", old_item)),
+        ("rules", "treat_as") => format!(
+            "Changed {name} to treat messages as {} (was {})",
+            task_noun_str(after.as_str().unwrap_or("")),
+            task_noun_str(before.as_str().unwrap_or(""))
+        ),
+        ("rules", "splittable") => on_off(&format!("team splitting for {name}")),
+        ("rules", "note") => format!("Changed the note of {}", item_name("rules", old_item)),
+        (_, f) => format!("Changed the {} of {name}", f.replace('_', " ")),
+    }
+}
+
+/// The value at a change-log path.
+fn get_path(c: &Controls, path: &str) -> anyhow::Result<serde_json::Value> {
+    let j = json(c);
+    let mut parts = path.splitn(3, '.');
+    let head = parts.next().unwrap_or("");
+    let second = parts.next();
+    let rest = parts.next();
+    Ok(match (head, second, rest) {
+        ("models", Some("blocked"), Some(id)) => serde_json::Value::Bool(c.models.blocked.iter().any(|b| b == id)),
+        (h, Some(_), _) if KEYED.contains(&h) => {
+            let tail = &path[h.len() + 1..];
+            let (id, field) = match tail.split_once('.') {
+                Some((id, f)) => (id, Some(f)),
+                None => (tail, None),
+            };
+            let item = item_json(c, h, id).unwrap_or(serde_json::Value::Null);
+            match field {
+                None => item,
+                Some(f) => f.split('.').fold(item, |v, k| v.get(k).cloned().unwrap_or(serde_json::Value::Null)),
+            }
+        }
+        (h, None, _) => j.get(h).cloned().unwrap_or(serde_json::Value::Null),
+        (h, Some(s), None) => j[h].get(s).cloned().unwrap_or(serde_json::Value::Null),
+        (h, Some(s), Some(r)) => j[h][s].get(r).cloned().unwrap_or(serde_json::Value::Null),
+    })
+}
+
+/// A copy of `c` with the value at a change-log path replaced (`null` removes
+/// optional values, map entries and keyed items).
+fn set_path(c: &Controls, path: &str, value: &serde_json::Value) -> anyhow::Result<Controls> {
+    use anyhow::{anyhow, bail};
+    let mut j = json(c);
+    let mut parts = path.splitn(3, '.');
+    let head = parts.next().unwrap_or("");
+    let second = parts.next();
+    let rest = parts.next();
+    let put = |obj: &mut serde_json::Value, key: &str, value: &serde_json::Value| -> anyhow::Result<()> {
+        let o = obj.as_object_mut().ok_or_else(|| anyhow!("the settings file has an unexpected shape at {path}"))?;
+        if value.is_null() {
+            o.remove(key);
+        } else {
+            o.insert(key.to_string(), value.clone());
+        }
+        Ok(())
+    };
+    match (head, second, rest) {
+        ("models", Some("blocked"), Some(id)) => {
+            let list = j["models"]["blocked"].as_array_mut().ok_or_else(|| anyhow!("blocked models are missing"))?;
+            list.retain(|v| v.as_str() != Some(id));
+            if value == &serde_json::Value::Bool(true) {
+                list.push(serde_json::Value::String(id.to_string()));
+            }
+        }
+        (h, Some(_), _) if KEYED.contains(&h) => {
+            let tail = &path[h.len() + 1..];
+            let (id, field) = match tail.split_once('.') {
+                Some((id, f)) => (id, Some(f)),
+                None => (tail, None),
+            };
+            let list = j[h].as_array_mut().ok_or_else(|| anyhow!("the {h} list is missing"))?;
+            let pos = list.iter().position(|i| item_id(i) == Some(id));
+            match (field, pos) {
+                (None, Some(p)) if value.is_null() => {
+                    list.remove(p);
+                }
+                (None, Some(p)) => list[p] = value.clone(),
+                (None, None) if value.is_null() => {}
+                (None, None) => list.push(value.clone()),
+                (Some(_), None) => bail!("that item was deleted since, so this change cannot be undone"),
+                (Some(f), Some(p)) => {
+                    let keys: Vec<&str> = f.split('.').collect();
+                    let (last, inner) = keys.split_last().ok_or_else(|| anyhow!("empty path"))?;
+                    let mut target = &mut list[p];
+                    for k in inner {
+                        if target.get(*k).is_none() {
+                            target[*k] = serde_json::json!({});
+                        }
+                        target = &mut target[*k];
+                    }
+                    put(target, last, value)?;
+                }
+            }
+        }
+        (h, None, _) => put(&mut j, h, value)?,
+        (h, Some(s), None) => put(&mut j[h], s, value)?,
+        (h, Some(s), Some(r)) => {
+            if j[h].get(s).is_none() {
+                j[h][s] = serde_json::json!({});
+            }
+            put(&mut j[h][s], r, value)?
+        }
+    }
+    serde_json::from_value(j).map_err(|e| anyhow!("that value no longer fits these settings ({e})"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_read_well() {
+        assert_eq!(num(0.7f32 as f64), "0.7");
+        assert_eq!(num(1.0), "1");
+        assert_eq!(num(1.1f32 as f64), "1.1");
+        assert_eq!(num(-0.0001), "0");
+    }
+
+    #[test]
+    fn rule_words_match_at_word_starts() {
+        assert!(mentions("my invoices are late", "invoice"));
+        assert!(!mentions("start the engine", "art"));
+        assert!(mentions("the artist", "art"));
+        assert!(mentions("use c++ here", "c++"));
+    }
+
+    #[test]
+    fn every_knob_has_a_plain_explanation() {
+        for k in knobs() {
+            assert!(!k.label.is_empty() && k.explain.len() > 20 && k.effect.len() > 20, "{}", k.path);
+            assert!(!k.explain.contains('\u{2014}') && !k.effect.contains('\u{2014}'));
+        }
     }
 }
