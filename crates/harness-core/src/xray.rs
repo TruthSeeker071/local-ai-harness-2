@@ -148,7 +148,15 @@ pub const MAX_SCAN_DIAL_STRENGTH: f32 = 8.0;
 /// `LAH_BRAIN` env var, then `lah-brain` (or `lah-brain-<triple>`) next to the
 /// current executable, then PATH.
 pub fn find_brain_tool() -> Option<PathBuf> {
-    use crate::engine::{is_executable, target_triple};
+    find_brain_tool_beside(None)
+}
+
+/// `find_brain_tool`, also looking in the folder of the llama-server in use
+/// (before PATH): the sidecars are built and bundled side by side, so a
+/// llama-server set by hand (or the dev `binaries/` folder) brings its
+/// `lah-brain` with it.
+pub fn find_brain_tool_beside(llama_server: Option<&Path>) -> Option<PathBuf> {
+    use crate::engine::is_executable;
     if let Some(p) = std::env::var_os("LAH_BRAIN") {
         let p = PathBuf::from(p);
         if is_executable(&p) {
@@ -156,18 +164,24 @@ pub fn find_brain_tool() -> Option<PathBuf> {
         }
         tracing::warn!(path = %p.display(), "LAH_BRAIN is not an executable file, ignoring it");
     }
-    let plain = format!("{TOOL_NAME}{}", std::env::consts::EXE_SUFFIX);
-    if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-        let mut names = vec![plain.clone()];
-        if let Some(triple) = target_triple() {
-            names.push(format!("{TOOL_NAME}-{triple}{}", std::env::consts::EXE_SUFFIX));
-        }
-        if let Some(found) = names.into_iter().map(|n| dir.join(n)).find(|p| is_executable(p)) {
-            return Some(found);
-        }
+    let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let server_dir = llama_server.and_then(Path::parent).map(Path::to_path_buf);
+    if let Some(found) = exe_dir.into_iter().chain(server_dir).find_map(|dir| brain_tool_in(&dir)) {
+        return Some(found);
     }
+    let plain = format!("{TOOL_NAME}{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path).map(|dir| dir.join(&plain)).find(|p| is_executable(p))
+}
+
+/// `lah-brain` or `lah-brain-<triple>` (the Tauri sidecar name) in `dir`.
+fn brain_tool_in(dir: &Path) -> Option<PathBuf> {
+    use crate::engine::{is_executable, target_triple};
+    let mut names = vec![format!("{TOOL_NAME}{}", std::env::consts::EXE_SUFFIX)];
+    if let Some(triple) = target_triple() {
+        names.push(format!("{TOOL_NAME}-{triple}{}", std::env::consts::EXE_SUFFIX));
+    }
+    names.into_iter().map(|n| dir.join(n)).find(|p| is_executable(p))
 }
 
 /// Run `lah-brain scan` with the request as JSON on stdin; parse its JSON.
