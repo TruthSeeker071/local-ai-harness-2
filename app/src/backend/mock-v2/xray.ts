@@ -138,9 +138,20 @@ const SYNONYMS: string[][] = [
   ["helps", "lets", "allows", "enables"],
   ["Hello", "Hi", "Hey", "Welcome"],
   ["anything", "something", "questions", "whatever"],
+  ["moves", "carries", "pumps", "shifts"],
+  ["fridge", "refrigerator", "freezer", "air conditioner"],
+  ["soaks", "draws", "pulls", "takes"],
+  ["chilly", "cold", "freezing", "winter"],
+  ["squeezes", "compresses", "presses", "pressurizes"],
+  ["hotter", "warmer", "denser", "stronger"],
+  ["warms", "heats", "fills", "reaches"],
+  ["loop", "cycle", "process", "circuit"],
+  ["warmth", "heat", "heating", "energy"],
+  ["largest", "biggest", "most populous", "main"],
 ];
 
 const FUNCTION_ALTS: Record<string, string[]> = {
+  paris: ["Lyon", "the", "a", "France"],
   the: ["a", "this", "your", "each"],
   a: ["the", "one", "an", "some"],
   an: ["a", "the", "one", "any"],
@@ -254,12 +265,19 @@ function confidenceFor(piece: string, prevPiece: string, index: number, h: numbe
   const lead = /^[ \t]*/.exec(piece)![0];
   const core = piece.slice(lead.length).toLowerCase();
   if (index === 0) return 0.46 + 0.36 * h;
-  if (!/[a-z\d]/.test(core)) return 0.72 + 0.27 * h;
+  // Real answers: most pieces are near-certain, a few content words carry the doubt.
+  if (!/[a-z\d]/.test(core)) return spread(h, 0.15, 0.66);
   if (!lead && /[A-Za-z]$/.test(prevPiece)) return 0.962 + 0.037 * h;
   if (SYNONYMS.some((g) => g.some((w) => w.toLowerCase() === core))) return 0.34 + 0.52 * h;
-  if (FUNCTION_ALTS[core]) return 0.83 + 0.165 * h;
-  if (h < 0.1) return 0.27 + 2.5 * h;
-  return 0.76 + 0.235 * h;
+  if (FUNCTION_ALTS[core]) return spread(h, 0.22, 0.7);
+  if (h < 0.08) return 0.27 + 3 * h;
+  return spread(h, 0.3, 0.55);
+}
+
+/** Below `cut`, a chance between `low` and 0.9; above it, 0.9 to 0.999 (so about 1 - cut of pieces are very sure). */
+function spread(h: number, cut: number, low: number): number {
+  if (h < cut) return low + ((0.9 - low) * h) / cut;
+  return 0.9 + (0.099 * (h - cut)) / (1 - cut);
 }
 
 const SHARES = [0.52, 0.21, 0.1, 0.05];
@@ -481,7 +499,7 @@ export function applyControls(pick: Pick, hw: HardwareSnapshot, controls: Contro
     reasons: [
       notes[0] ?? `Best score for ${taskWords(pick.task)} with your priorities`,
       `${m?.fit === "tight" ? "Tight fit" : "Fits comfortably"}: ${((m?.size_bytes ?? 0) / GB).toFixed(1)} GB of the ${(hw.ai_budget_bytes / GB).toFixed(1)} GB available to AI`,
-      ...(alt.est_tokens_per_sec ? [`About ${alt.est_tokens_per_sec} tokens per second on this Mac`] : []),
+      ...(alt.est_tokens_per_sec ? [`About ${alt.est_tokens_per_sec} word pieces a second on this Mac`] : []),
     ],
     alternatives: [
       { model_id: pick.model_id, quant: pick.quant, fit: pick.fit, context_tokens: pick.context_tokens, est_tokens_per_sec: pick.est_tokens_per_sec, score: pick.score },
@@ -509,7 +527,7 @@ export function memoryXray(modelId: string, context: number, slots: number, hw: 
   const gb = (n: number) => `${(n / GB).toFixed(1)} GB`;
   const explain =
     `Of the ${gb(hw.ai_budget_bytes)} this Mac lets AI use, the model itself takes ${gb(model)}. ` +
-    `Its conversation memory, room for ${context.toLocaleString("en-US")} tokens${slots > 1 ? ` in each of ${slots} slots` : ""}, takes ${gb(conversation)}, ` +
+    `Its conversation memory, room for ${context.toLocaleString("en-US")} word pieces${slots > 1 ? ` in each of ${slots} slots` : ""}, takes ${gb(conversation)}, ` +
     `and the engine needs ${gb(overhead)} to run. ` +
     (free > 2 * GB ? `That leaves ${gb(free)} free, so your other apps keep running smoothly.` : `That leaves only ${gb(Math.max(0, free))}, so other apps may slow down.`);
   return {
@@ -527,9 +545,14 @@ export function memoryXray(modelId: string, context: number, slots: number, hw: 
 
 // ---- the prompt -------------------------------------------------------------------
 
-const BASE_PROMPT =
-  "You are a helpful assistant running privately on the user's Mac. Answer clearly and simply. " +
-  "Use Markdown for lists, tables and code. If you are not sure, say so. Today's date is 2026-11-06.";
+function basePrompt(): string {
+  const d = new Date();
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  return (
+    "You are a helpful assistant running privately on the user's Mac. Answer clearly and simply. " +
+    `Use Markdown for lists, tables and code. If you are not sure, say so. Today's date is ${date}.`
+  );
+}
 
 const FORMAT_TEXT: Record<string, string> = {
   short: "Answer in at most three sentences.",
@@ -553,7 +576,7 @@ export function buildPrompt(req: RespondRequest, controls: Controls | null, cont
   const parts: PromptPart[] = [];
   const add = (p: Omit<PromptPart, "tokens" | "included"> & { included?: boolean }) =>
     parts.push({ ...p, tokens: count(p.text), included: p.included ?? true });
-  add({ kind: "base", label: "The app's base instructions", text: BASE_PROMPT });
+  add({ kind: "base", label: "Built-in instructions", text: basePrompt() });
   const assistant = assistantFor(controls, req);
   if (assistant) add({ kind: "assistant", label: `Assistant: ${assistant.name}`, text: assistant.instructions || "(no instructions)" });
   const notes = controls && (assistant?.use_memory ?? true) ? controls.memory.filter((n) => n.enabled) : [];
@@ -582,12 +605,12 @@ export function buildPrompt(req: RespondRequest, controls: Controls | null, cont
       text,
       tokens,
       included: fits,
-      note: fits ? undefined : `Left out: it needs about ${tokens.toLocaleString("en-US")} tokens, but only ${Math.max(0, room).toLocaleString("en-US")} were free.`,
+      note: fits ? undefined : `Left out: it needs about ${tokens.toLocaleString("en-US")} word pieces, but only ${Math.max(0, room).toLocaleString("en-US")} were free.`,
     });
     if (fits) room -= tokens;
   }
   for (const img of req.images) {
-    parts.push({ kind: "file", label: `Image: ${img.name}`, text: `[image ${img.name}, read by the vision add-on as about 256 tokens]`, tokens: 256, included: true });
+    parts.push({ kind: "file", label: `Image: ${img.name}`, text: `[image ${img.name}, read by the vision add-on as about 256 word pieces]`, tokens: 256, included: true });
   }
   add({ kind: "user", label: "Your message", text: req.text });
   if (answerPrefix) add({ kind: "data", label: "Start of the answer (kept as written, ending with the word you chose)", text: answerPrefix });
@@ -654,7 +677,7 @@ export function taskStep(cls: Classification, ruleNote: string | null): TraceSte
       { label: "How sure", value: `${Math.round(cls.confidence * 100)}%` },
       { label: "Clues", value: cls.signals.join("; ") || "none" },
       { label: "Method", value: how, explain: "Rules are instant and private. A router model is a small AI that sorts messages when the rules are unsure." },
-      { label: "Room it needs", value: `about ${cls.context_tokens_needed.toLocaleString("en-US")} tokens`, explain: "How much text the model must hold: your message, files and a reply." },
+      { label: "Room it needs", value: `about ${cls.context_tokens_needed.toLocaleString("en-US")} word pieces`, explain: "How much text the model must hold: your message, files and a reply." },
       ...(ruleNote ? [{ label: "Your rule", value: ruleNote }] : []),
     ],
     ms: cls.source === "rules" ? 1 : 140,
@@ -670,8 +693,10 @@ export function chooseStep(pick: Pick, board: Scoreboard, modelName: (id: string
     kind: "choose",
     title: "Chose a model",
     summary:
-      `${modelName(pick.model_id)}: the best score for ${taskWords(pick.task)} among ${usable.length} model${usable.length === 1 ? "" : "s"} that can run here` +
-      (out ? ` (${out} ruled out).` : "."),
+      (usable.length === 1
+        ? `${modelName(pick.model_id)}: the only model here that can do ${taskWords(pick.task)} right now`
+        : `${modelName(pick.model_id)}: the best score for ${taskWords(pick.task)} among ${usable.length} models that can run here`) +
+      (out ? ` (${out} others ruled out).` : "."),
     details: [
       { label: "Score", value: winner ? winner.total.toFixed(2) : pick.score.total.toFixed(2), explain: "The factors multiplied together. Higher is better." },
       { label: "Runner-up", value: runner ? `${runner.name}, ${runner.total.toFixed(2)}` : "none that can run here" },
@@ -686,12 +711,12 @@ export function memoryStep(mem: MemoryXray): TraceStep {
   return {
     kind: "memory",
     title: "Planned the memory",
-    summary: `The model takes ${gbs(mem.model_bytes)}, conversation memory for ${mem.context_tokens.toLocaleString("en-US")} tokens takes ${gbs(mem.conversation_bytes)}, and ${gbs(Math.max(0, mem.free_bytes))} stays free.`,
+    summary: `The model takes ${gbs(mem.model_bytes)}, conversation memory for ${mem.context_tokens.toLocaleString("en-US")} word pieces takes ${gbs(mem.conversation_bytes)}, and ${gbs(Math.max(0, mem.free_bytes))} stays free.`,
     details: [
       { label: "Model", value: gbs(mem.model_bytes) },
       { label: "Conversation memory", value: gbs(mem.conversation_bytes), explain: "Space for the text the model is working with (its KV cache). It grows with the working memory size." },
       { label: "Engine", value: gbs(mem.overhead_bytes) },
-      { label: "Working memory", value: `${mem.context_tokens.toLocaleString("en-US")} tokens`, explain: "How much text the model can hold at once: the prompt plus the answer." },
+      { label: "Working memory", value: `${mem.context_tokens.toLocaleString("en-US")} word pieces`, explain: "How much text the model can hold at once: the prompt plus the answer." },
       { label: "Free for other apps", value: gbs(Math.max(0, mem.free_bytes)) },
     ],
     ms: 0,
@@ -724,10 +749,10 @@ export function promptStep(prompt: PromptXray, title = "Prepared what the model 
     kind: "prompt",
     title,
     summary:
-      `${inc.length} part${inc.length === 1 ? "" : "s"} (${kinds.join(", ")}), ${prompt.used_tokens.toLocaleString("en-US")} tokens of ${prompt.context_tokens.toLocaleString("en-US")}` +
+      `${inc.length} part${inc.length === 1 ? "" : "s"} (${kinds.join(", ")}), ${prompt.used_tokens.toLocaleString("en-US")} word pieces of ${prompt.context_tokens.toLocaleString("en-US")}` +
       (left ? `. ${left} left out to make room.` : "."),
     details: [
-      { label: "Used", value: `${prompt.used_tokens.toLocaleString("en-US")} of ${prompt.context_tokens.toLocaleString("en-US")} tokens` },
+      { label: "Used", value: `${prompt.used_tokens.toLocaleString("en-US")} of ${prompt.context_tokens.toLocaleString("en-US")} word pieces` },
       { label: "Parts", value: String(inc.length) },
       { label: "Left out", value: String(left) },
       { label: "Counted by", value: prompt.exact_tokens ? "the model's own tokenizer" : "an estimate" },
@@ -761,13 +786,13 @@ export function engineStep(e: EngineXray): TraceStep {
     title: e.restarted ? "Started the engine" : "Reused the running engine",
     summary:
       (e.restarted
-        ? `Loaded ${e.model_name} (${e.quant}) in ${(e.load_secs ?? 0).toFixed(1)} s with room for ${ctx} tokens.`
-        : `${e.model_name} was already loaded with room for ${ctx} tokens, so it started at once.`) +
+        ? `Loaded ${e.model_name} (${e.quant}) in ${(e.load_secs ?? 0).toFixed(1)} s with room for ${ctx} word pieces.`
+        : `${e.model_name} was already loaded with room for ${ctx} word pieces, so it started at once.`) +
       ` Settings: ${samplingWords(e.sampling)}, thinking ${e.thinking ? "on" : "off"}.${dials}`,
     details: [
       { label: "Model file", value: e.model_file },
       { label: "Compression", value: e.quant, explain: "Q4_K_M stores each number in about 4.5 bits instead of 16: four times smaller, slightly less precise." },
-      { label: "Working memory", value: `${ctx} tokens` },
+      { label: "Working memory", value: `${ctx} word pieces` },
       { label: "Creativity (temperature)", value: String(e.sampling.temperature ?? "default") },
       { label: "Focus (top-p)", value: String(e.sampling.top_p ?? "default") },
       { label: "Variety (top-k)", value: String(e.sampling.top_k ?? "default") },
@@ -783,12 +808,12 @@ export function generateStep(tokens: number, words: number, secs: number, tps: n
     kind: "generate",
     title: "Wrote the answer",
     summary:
-      `${words} words (${tokens} tokens) in ${secs.toFixed(1)} s, about ${Math.round(tps)} tokens per second` +
+      `${words} words (${tokens} word pieces) in ${secs.toFixed(1)} s, about ${Math.round(tps)} word pieces a second` +
       (team ? ", after the helpers reported back." : ".") +
       (sure !== null ? ` It was very sure of ${Math.round(sure * 100)}% of the word pieces.` : ""),
     details: [
-      { label: "Tokens written", value: String(tokens), explain: "A token is a word or a piece of a word. About 3 tokens make 2 English words." },
-      { label: "Speed", value: `${Math.round(tps)} tokens per second` },
+      { label: "Word pieces written (tokens)", value: String(tokens), explain: "A word piece (token) is a word or part of a word. About 4 pieces make 3 English words." },
+      { label: "Speed", value: `${Math.round(tps)} word pieces a second` },
       { label: "Time", value: `${secs.toFixed(1)} s` },
       ...(sure !== null ? [{ label: "Very sure", value: `${Math.round(sure * 100)}% of pieces at 90% or more` }] : []),
     ],
@@ -801,10 +826,10 @@ export function learnStep(modelName: string, tps: number, task: TaskKind, record
     kind: "learn",
     title: "Took notes for next time",
     summary: recorded
-      ? `Saved the measured speed (${Math.round(tps)} tokens per second) for ${modelName}, so future picks use real numbers. Your thumbs up or down change its score for ${taskWords(task)}.`
+      ? `Saved the measured speed (${Math.round(tps)} word pieces a second) for ${modelName}, so future picks use real numbers. Your thumbs up or down change its score for ${taskWords(task)}.`
       : `Nothing to record from this answer. Your thumbs up or down still change ${modelName}'s score for ${taskWords(task)}.`,
     details: [
-      { label: "Speed saved", value: recorded ? `${Math.round(tps)} tokens per second` : "no (too short or a team answer)" },
+      { label: "Speed saved", value: recorded ? `${Math.round(tps)} word pieces a second` : "no (too short or a team answer)" },
       { label: "Where", value: "feedback.json in the app's data folder, on this Mac only" },
     ],
     ms: 2,
@@ -812,6 +837,32 @@ export function learnStep(modelName: string, tps: number, task: TaskKind, record
 }
 
 // ---- thinking text -------------------------------------------------------------------
+
+/** Hand-written answers for the demo questions, so the X-ray has something real to show. */
+const DEMO_ANSWERS: [RegExp, string][] = [
+  [
+    /heat pump/i,
+    [
+      "A heat pump moves heat instead of making it, a bit like a fridge working in reverse.",
+      "",
+      "1. **Outside**, a cold liquid (the refrigerant) soaks up heat from the air, even on a chilly day.",
+      "2. A **compressor** squeezes that gas, which makes it much hotter.",
+      "3. **Inside**, the hot gas warms your rooms through a coil, then cools and turns back into a liquid.",
+      "4. The liquid goes back outside and the loop starts again.",
+      "",
+      "Because it only moves heat, it can give you about 3 units of warmth for every unit of electricity it uses. In summer, many heat pumps can run the other way and cool the house.",
+    ].join("\n"),
+  ],
+  [
+    /capital of france/i,
+    "The capital of France is **Paris**. It is also the country's largest city, with about 2 million people in the city itself and over 12 million in the wider region.",
+  ],
+];
+
+/** A demo answer for `text`, or null to use the general mock answer. */
+export function demoAnswer(text: string): string | null {
+  return DEMO_ANSWERS.find(([re]) => re.test(text))?.[1] ?? null;
+}
 
 export function thinkingText(task: TaskKind, reasoningText: string, userText: string): string {
   if (task === "reasoning") return reasoningText;

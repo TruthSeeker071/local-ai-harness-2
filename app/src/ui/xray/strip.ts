@@ -6,8 +6,12 @@ import { h, setChildren } from "../dom";
 import { STEP_WORDS } from "./model";
 import "../../styles/xray.css";
 
-/** Draws `steps` into `el`; hides it when there are none. */
-export function renderStrip(el: HTMLElement, steps: TraceStep[]): void {
+/** The step shown while words stream in, before the engine reports "generate". */
+const WRITING: TraceStep = { kind: "generate", title: "", summary: "Writing the answer, one word piece at a time.", details: [], ms: 0 };
+
+/** Draws `steps` into `el`; hides it when there are none. `writing`: words are arriving now. */
+export function renderStrip(el: HTMLElement, live: TraceStep[], writing = false): void {
+  const steps = writing && live.length && !live.some((s) => s.kind === "generate") ? [...live, WRITING] : live;
   el.hidden = steps.length === 0;
   if (!steps.length) {
     el.replaceChildren();
@@ -25,7 +29,7 @@ export function renderStrip(el: HTMLElement, steps: TraceStep[]): void {
           "li",
           { class: `xr-strip-step${i === steps.length - 1 ? " current" : ""}`, title: s.summary },
           h("span", { class: "xr-strip-dot", "aria-hidden": "true" }),
-          STEP_WORDS[s.kind] ?? s.title,
+          s === WRITING ? "Writing the answer" : (STEP_WORDS[s.kind] ?? s.title),
         ),
       ),
     ),

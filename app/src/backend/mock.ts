@@ -431,7 +431,7 @@ export class MockBackend implements Backend {
 
     const imageNames = req.images.map((i) => i.name);
     const fileNames = req.files.map((f) => f.name);
-    let text = answerText(cls.task, req.text, fileNames, imageNames);
+    let text = mockXray.demoAnswer(req.text) ?? answerText(cls.task, req.text, fileNames, imageNames);
     const team = decision.team.mode === "team";
     const record: TokenInfo[] | null = controls?.xray_words === false ? null : [];
     let thought: string | null = null;

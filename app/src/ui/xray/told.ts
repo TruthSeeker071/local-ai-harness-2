@@ -109,7 +109,7 @@ function partCard(x: PromptPart): HTMLElement {
     "div",
     { class: "xr-part-head" },
     h("span", { class: `xr-swatch p-${x.kind}`, "aria-hidden": "true" }),
-    h("span", { class: "xr-part-kind", text: PART_KINDS[x.kind] }),
+    x.label.toLowerCase() === PART_KINDS[x.kind].toLowerCase() ? null : h("span", { class: "xr-part-kind", text: PART_KINDS[x.kind] }),
     h("strong", { class: "xr-part-label", text: x.label }),
     h("span", { class: "xr-part-tokens", text: `${fmtInt(x.tokens)} word piece${x.tokens === 1 ? "" : "s"}` }),
   );

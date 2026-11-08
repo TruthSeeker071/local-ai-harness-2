@@ -915,7 +915,7 @@ h4.xr-h {
 
 .xr-words-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 290px;
   align-items: start;
   gap: 16px;
   margin-top: 10px;
@@ -1016,20 +1016,46 @@ h4.xr-h {
 .xr-alt label,
 .xr-alt.rest {
   display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) 54px 56px;
+  grid-template-columns: 18px minmax(0, 1fr) 64px;
   align-items: center;
-  gap: 6px;
-  padding: 3px 4px;
+  gap: 3px 6px;
+  padding: 4px;
   border-radius: 6px;
   font-size: 13px;
   cursor: pointer;
 }
 
+/* Word and chance on one line, the bar under them, so long words keep their room. */
+.xr-alt label > input {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.xr-alt label > .xr-alt-word {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.xr-alt label > .xr-alt-pct {
+  grid-column: 3;
+  grid-row: 1;
+}
+
+.xr-alt label > .xr-alt-bar {
+  grid-column: 2 / -1;
+  grid-row: 2;
+}
+
 .xr-alt.rest {
-  grid-template-columns: minmax(0, 1fr) 54px 56px;
+  grid-template-columns: minmax(0, 1fr) 64px;
   padding-left: 28px;
   color: var(--muted);
   cursor: default;
+}
+
+.xr-alt.rest > .xr-alt-bar {
+  grid-column: 1 / -1;
+  grid-row: 2;
 }
 
 .xr-alt label:hover {

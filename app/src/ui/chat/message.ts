@@ -108,6 +108,7 @@ export class AssistantMessageView {
   private thinkingText = h("div", { class: "thinking-text" });
   private bodyEl = h("div", { class: "msg-body markdown" });
   private stripEl = h("div", { class: "xr-strip", role: "group", "aria-label": "Under the hood", hidden: true });
+  private stripKey = "";
   private noticeEl = h("div", { class: "msg-notice" });
   private needsEl = h("div", { class: "msg-needs" });
   private footEl = h("div", { class: "msg-foot" });
@@ -157,9 +158,10 @@ export class AssistantMessageView {
           break;
         case "body":
           this.renderBody();
+          this.renderStripPart();
           break;
         case "strip":
-          renderStrip(this.stripEl, liveSteps(this.msg));
+          this.renderStripPart();
           break;
         case "needs":
           this.renderNeeds();
@@ -246,6 +248,16 @@ export class AssistantMessageView {
     const show = this.actions.showReasoning() && this.msg.reasoning.length > 0;
     this.thinkingEl.hidden = !show;
     if (show) this.thinkingText.textContent = this.msg.reasoning;
+  }
+
+  /** The live strip, redrawn only when a step arrives or the words start. */
+  private renderStripPart(): void {
+    const steps = liveSteps(this.msg);
+    const writing = steps.length > 0 && !!versionOf(this.msg, shownIndex(this.msg)).text;
+    const key = `${steps.length}|${steps[steps.length - 1]?.kind ?? ""}|${writing}`;
+    if (key === this.stripKey) return;
+    this.stripKey = key;
+    renderStrip(this.stripEl, steps, writing);
   }
 
   private renderBody(): void {

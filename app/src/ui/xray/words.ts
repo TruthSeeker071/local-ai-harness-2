@@ -527,7 +527,13 @@ class WordsTab implements TabView {
     const v = versionOf(msg, idx);
     const keep = Math.max(0, branch.prefixChars - branch.word.length);
     const start = v.text.slice(0, keep);
-    const shortStart = start.length > KEEP_START ? `...${start.slice(start.length - KEEP_START)}` : start;
+    let shortStart = start;
+    if (start.length > KEEP_START) {
+      // Start the shortened text at a word, not in the middle of one.
+      const tail = start.slice(start.length - KEEP_START);
+      const sp = tail.search(/\s/);
+      shortStart = `...${sp >= 0 && sp < 30 ? tail.slice(sp + 1) : tail}`;
+    }
     const nodes: Node[] = [h("span", { class: "xr-kept", text: shortStart })];
     if (idx === b) {
       nodes.push(h("mark", { class: "xr-new-word", text: branch.word }), document.createTextNode(v.text.slice(branch.prefixChars)));
