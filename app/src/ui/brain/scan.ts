@@ -69,6 +69,7 @@ class ScanView {
   private lensRun: Running<BrainScan> | null = null;
   private timer: number | null = null;
   private destroyed = false;
+  private modelName: string;
   // Parts re-rendered when the selection or the layer changes.
   private heatBox = h("div", { class: "bx-heat-box" });
   private chipsBox = h("div", { class: "bx-chips", role: "group", "aria-label": "Words in the text" });
@@ -88,6 +89,14 @@ class ScanView {
     );
     this.root.append(intro, this.status, this.body);
     setChildren(el, this.root);
+    this.modelName = prettyModelId(target.model_id);
+    backend
+      .listModels()
+      .then((ms) => {
+        const m = ms.find((x) => x.id === target.model_id);
+        if (m) this.modelName = m.name;
+      })
+      .catch(() => {});
   }
 
   start(): void {
@@ -147,7 +156,7 @@ class ScanView {
     const first = scan.lens[0];
     const settle = first ? settleLayer(first) : null;
     const finalGuess = first?.layers[first.layers.length - 1]?.top[0];
-    const model = prettyModelId(this.target.model_id);
+    const model = this.modelName;
     const headline =
       first && finalGuess && settle
         ? `After ${quoted(first.token)}, its answer ${quoted(finalGuess.text)} settles from layer ${settle} of ${scan.n_layers}.`
@@ -218,6 +227,7 @@ class ScanView {
           class: `bx-chip${isMarker(t) ? " marker" : ""}${i === this.selected ? " selected" : ""}`,
           type: "button",
           "aria-pressed": String(i === this.selected),
+          "aria-label": `${pieceLabel(t)}${has ? ", guesses ready" : ""}`,
           title: has ? "Guesses ready" : "Click to read this word's guesses (a few seconds)",
           onclick: () => this.select(i),
         },
@@ -261,10 +271,8 @@ class ScanView {
     for (let l = 0; l < n; l++) {
       const y = top + (n - 1 - l) * ch;
       const label = l === 0 || l === n - 1 || (l + 1) % 4 === 0;
-      if (label) root.append(svg("text", { x: left - 8, y: y + ch / 2 + 3.5, "text-anchor": "end", class: "bx-axis" }, l === n - 1 ? `Layer ${l + 1}` : String(l + 1)));
+      if (label) root.append(svg("text", { x: left - 8, y: y + ch / 2 + 3.5, "text-anchor": "end", class: "bx-axis" }, l === n - 1 ? `${l + 1} (last)` : l === 0 ? "1 (first)" : String(l + 1)));
     }
-    root.append(svg("text", { x: 2, y: top + n * ch - 2, class: "bx-axis small" }, "first"));
-    root.append(svg("text", { x: 2, y: top + 9, class: "bx-axis small" }, "last"));
     cols.forEach((ti, ci) => {
       const x = left + ci * cw;
       const row = ti - scan.activity_from;

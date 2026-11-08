@@ -280,7 +280,7 @@ export function mountWizard(el: HTMLElement, backend: Backend, models: ModelRow[
           "span",
           { class: "bx-model-text" },
           h("strong", { text: m.name }),
-          h("span", { class: "muted small", text: `${i === 0 ? "Quickest to build and test. " : ""}Building takes ${est}. File size ${fmtBytes(m.size_bytes)}.` }),
+          h("span", { class: "muted small", text: `${i === 0 ? "Quickest to build and test. " : ""}Building takes ${est}. The model itself is ${fmtBytes(m.size_bytes)}; the dial file is tiny.` }),
         ),
       );
     });

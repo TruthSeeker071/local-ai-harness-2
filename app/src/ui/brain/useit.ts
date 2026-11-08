@@ -15,10 +15,12 @@ import { signed } from "./words";
 export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, controls: Controls, models: ModelRow[], changed: () => void): () => void {
   const name = modelName(models, dial.model_id);
   const result = h("div", { class: "bx-result", role: "status", "aria-live": "polite" });
-  const assistants = controls.assistants;
+  // Read through `controls` each time: saves and undos replace its arrays.
+  const assistants = () => controls.assistants;
+  let refreshCard = () => {};
 
   const assistantCard = (): HTMLElement => {
-    if (assistants.length === 0) {
+    if (assistants().length === 0) {
       return h(
         "section",
         { class: "bx-use card" },
@@ -26,15 +28,15 @@ export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, contro
         h("p", { class: "bx-sub", text: "You have no assistants yet. Make one on the Assistants screen (a named helper with its own instructions), then come back here to give it this dial." }),
       );
     }
-    const select = h("select", { class: "bx-select", id: `bx-use-a-${dial.id}` }, assistants.map((a) => h("option", { value: a.id, text: `${a.icon ? `${a.icon} ` : ""}${a.name}` }))) as HTMLSelectElement;
-    const strength = h("input", { type: "range", min: "-4", max: "4", step: "0.1", value: dial.recommended_strength.toFixed(1), class: "bx-slider", id: `bx-use-s-${dial.id}` }) as HTMLInputElement;
+    const select = h("select", { class: "bx-select", id: `bx-use-a-${dial.id}` }, assistants().map((a) => h("option", { value: a.id, text: `${a.icon ? `${a.icon} ` : ""}${a.name}` }))) as HTMLSelectElement;
+    const strength = h("input", { type: "range", min: "-4", max: "4", step: "0.1", value: dial.recommended_strength.toFixed(1), class: "bx-slider", id: `bx-use-s-${dial.id}`, "aria-label": "Strength for this assistant" }) as HTMLInputElement;
     const sval = h("output", { class: "bx-strength-val", for: strength.id });
     const note = h("p", { class: "bx-sub" });
     const add = h("button", { class: "btn primary", type: "button" }, "Add to assistant");
     const remove = h("button", { class: "btn", type: "button", hidden: true }, "Remove from assistant");
     const refresh = () => {
       sval.textContent = signed(Number(strength.value));
-      const a = assistants.find((x) => x.id === select.value);
+      const a = assistants().find((x) => x.id === select.value);
       const has = a?.dials.find((d) => d.dial_id === dial.id);
       add.textContent = has ? "Update strength" : "Add to assistant";
       remove.hidden = !has;
@@ -47,6 +49,7 @@ export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, contro
     select.addEventListener("change", refresh);
     strength.addEventListener("input", refresh);
     refresh();
+    refreshCard = refresh;
 
     const save = async (mode: "set" | "remove") => {
       const id = select.value;
@@ -60,8 +63,6 @@ export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, contro
         if (mode === "set") a.dials.push({ dial_id: dial.id, strength: s });
         const changes = await saveControls(backend, next);
         Object.assign(controls, next);
-        const assistant = assistants.find((x) => x.id === id);
-        if (assistant) assistant.dials = a.dials;
         const msg = mode === "set" ? `${a.name} now uses “${dial.name}” at ${signed(s)}.` : `Removed “${dial.name}” from ${a.name}.`;
         showDone(msg, changes);
         changed();
@@ -95,6 +96,7 @@ export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, contro
         for (const c of [...changes].reverse()) await undoChange(backend, c.id);
         const fresh = await getControls(backend);
         Object.assign(controls, fresh);
+        refreshCard();
         setChildren(result, h("p", { class: "bx-ok", text: "Undone." }));
         announce("Undone.");
         changed();

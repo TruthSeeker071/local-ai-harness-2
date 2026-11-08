@@ -16,6 +16,13 @@
     <script type="module">
       import "/src/styles/app.css";
       try {
+        // ?mock-reset: start the demo fresh, then keep the two test models installed.
+        const url = new URL(location.href);
+        if (url.searchParams.has("mock-reset")) {
+          for (const key of Object.keys(localStorage)) if (key.startsWith("lah")) localStorage.removeItem(key);
+          url.searchParams.delete("mock-reset");
+          history.replaceState(null, "", url);
+        }
         const k = "lah-mock-state";
         const s = JSON.parse(localStorage.getItem(k) || "{}");
         if (!s.installed || s.installed.length === 0) localStorage.setItem(k, JSON.stringify({ ...s, installed: ["qwen3.5-2b", "qwen3.5-9b"] }));
@@ -24,6 +31,30 @@
       const { brainView } = await import("/src/ui/brain/index.ts");
       const { compareView } = await import("/src/ui/compare/index.ts");
       const backend = await createBackend();
+      // Dev only: until MockBackend.sendMessage calls dialTone (the X-ray
+      // engineer's file), apply it here so the dial test bench shows the effect.
+      // Remove this once mock.ts calls dialTone, or answers get toned twice.
+      const { dialTone } = await import("/src/backend/mock-v2/brain.ts");
+      const toned = new Map();
+      const send = backend.sendMessage.bind(backend);
+      backend.sendMessage = (streamId, req) => {
+        if (req.overrides?.dials?.length) toned.set(streamId, req);
+        return send(streamId, req);
+      };
+      const listen = backend.onEvent.bind(backend);
+      backend.onEvent = (handler) =>
+        listen((env) => {
+          const req = toned.get(env.stream_id);
+          const ev = env.event;
+          if (!req) return handler(env);
+          if (ev.type === "delta") return;
+          if (ev.type === "done") {
+            const text = dialTone(req.overrides.dials, req.text, ev.reply.text) ?? ev.reply.text;
+            handler({ ...env, event: { type: "delta", text } });
+            return handler({ ...env, event: { ...ev, reply: { ...ev.reply, text } } });
+          }
+          return handler(env);
+        });
       const views = { brain: brainView, compare: compareView };
       const nav = document.getElementById("nav");
       const el = document.getElementById("view");

@@ -75,7 +75,7 @@ export function mockPieces(text: string): string[] {
   const out: string[] = [];
   for (const m of text.match(PIECE) ?? []) {
     const word = m.trimStart();
-    if (/^[A-Za-zÀ-ɏ]+$/.test(word) && word.length > 8) {
+    if (/^[A-Za-zÀ-ɏ]+$/.test(word) && word.length > 10) {
       const lead = m.slice(0, m.length - word.length);
       const cut = Math.ceil(word.length / 2);
       out.push(lead + word.slice(0, cut), word.slice(cut));
@@ -137,7 +137,7 @@ function nextWordAt(tokens: string[], pos: number, message: string): NextWord {
   // template pieces and less sure of content words.
   const actual = tokens[pos + 1]!;
   const special = SPECIAL.test(actual) || /^\n+$/.test(actual) || actual === "user" || actual === "assistant";
-  const prob = special ? 0.86 + hash(pos, "s") * 0.12 : 0.12 + hash(pos, actual) * 0.55;
+  const prob = special ? 0.86 + hash(pos, "s") * 0.12 : 0.24 + hash(pos, actual) * 0.5;
   return { word: actual, prob, related: COMMON.slice(0, 6) };
 }
 
@@ -179,11 +179,13 @@ function guessesAt(layer: number, n: number, next: NextWord, seed: string, topK:
     const p = next.prob * (0.3 + 0.7 * Math.pow(t, 0.8));
     push(next.word, p);
     let rest = 1 - p;
+    // Runner-up words keep a stable order here (late layers agree with each
+    // other) and always stay below the answer.
     const related = next.related.filter((w) => w !== next.word);
     for (let i = 0; out.length < topK && i < related.length; i++) {
-      const share = rest * (0.35 + hash(seed, layer, i) * 0.2);
-      push(related[(i + layer) % related.length]!, share * 0.6);
-      rest -= share * 0.6;
+      const share = Math.min(rest * (0.3 + hash(seed, i) * 0.1 + hash(seed, layer, i) * 0.04), p * (0.6 - i * 0.08));
+      push(related[i]!, Math.max(0.002, share));
+      rest -= share;
     }
   }
   out.sort((a, b) => b.prob - a.prob);

@@ -181,6 +181,10 @@
   font-size: 13px;
 }
 
+.bx-field-label.bx-label {
+  display: inline-flex;
+}
+
 .bx-input,
 .bx-select {
   width: 100%;

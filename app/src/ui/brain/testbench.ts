@@ -28,13 +28,14 @@ export function mountTestBench(el: HTMLElement, backend: Backend, dial: Dial, mo
   const rec = dial.recommended_strength || 1;
   const prompt = h("textarea", { class: "bx-input", rows: "2", "aria-label": "Test message" }) as HTMLTextAreaElement;
   prompt.value = templateFor(dial.name)?.testPrompt ?? DEFAULT_TEST_PROMPT;
-  const slider = h("input", { type: "range", min: "0.2", max: String(Math.max(4, Math.ceil(rec * 3))), step: "0.1", value: rec.toFixed(1), class: "bx-slider", id: `bx-tb-s-${dial.id}` }) as HTMLInputElement;
+  const slider = h("input", { type: "range", min: "0.2", max: String(Math.max(4, Math.ceil(rec * 3))), step: "0.1", value: rec.toFixed(1), class: "bx-slider", id: `bx-tb-s-${dial.id}`, "aria-label": "Test strength" }) as HTMLInputElement;
   const sval = h("output", { class: "bx-strength-val", for: slider.id });
   const warn = h("p", { class: "bx-warn", role: "status" });
   const runBtn = h("button", { class: "btn primary", type: "button" }, "Run the test");
   const stopBtn = h("button", { class: "btn", type: "button", hidden: true }, "Stop");
   const grid = h("div", { class: "bx-bench", role: "group", "aria-label": "Answers at three strengths" });
   const seedNote = h("p", { class: "muted small" });
+  const verdict = h("div", { role: "status" });
   const installed = isInstalled(models, dial.model_id);
   const name = modelName(models, dial.model_id);
 
@@ -71,6 +72,8 @@ export function mountTestBench(el: HTMLElement, backend: Backend, dial: Dial, mo
     slider.disabled = true;
     const seed = randomSeed();
     const cols = columns();
+    const texts: string[] = [];
+    setChildren(verdict);
     setChildren(
       grid,
       cols.map((c) => h("section", { class: "bx-col card", "aria-label": c.title }, h("div", { class: "bx-col-head" }, h("h4", { class: "bx-col-title", text: c.title }), c.state), h("p", { class: "muted small bx-col-hint", text: c.hint }), c.body)),
@@ -94,6 +97,7 @@ export function mountTestBench(el: HTMLElement, backend: Backend, dial: Dial, mo
       running = r;
       try {
         const a = await r.result;
+        texts.push(a.reply.text.trim());
         setChildren(c.body, renderMarkdown(a.reply.text, { openLink: (u) => void backend.openExternal(u) }));
         c.state.textContent = `${((performance.now() - started) / 1000).toFixed(1)} s`;
       } catch (e) {
@@ -114,6 +118,17 @@ export function mountTestBench(el: HTMLElement, backend: Backend, dial: Dial, mo
     runBtn.textContent = "Run again";
     stopBtn.hidden = true;
     slider.disabled = false;
+    if (texts.length === 3 && texts.every((t) => t === texts[0])) {
+      setChildren(
+        verdict,
+        h(
+          "p",
+          { class: "bx-note" },
+          icon("info", 16),
+          h("span", { text: "All three answers came out the same, so at this strength the dial made no visible difference to this message. Try a stronger setting, another test message, or examples that differ more clearly." }),
+        ),
+      );
+    }
     announce(stopped ? "Test stopped." : "Test finished: three answers are ready.");
   };
 
@@ -142,6 +157,7 @@ export function mountTestBench(el: HTMLElement, backend: Backend, dial: Dial, mo
       ),
       h("div", { class: "bx-actions" }, runBtn, stopBtn),
       grid,
+      verdict,
       details("Show details", seedNote, h("p", { class: "muted small", text: `Dial file: ${dial.file}. Built for ${name}; acts on ${layersText(dial)}.` })),
     ),
   );

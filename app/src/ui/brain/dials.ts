@@ -84,6 +84,7 @@ export function mountDials(el: HTMLElement, backend: Backend): () => void {
           { class: "bx-tags", "aria-label": "About this dial" },
           h("li", { class: "bx-tag", text: `For ${modelName(d.models, dial.model_id)}` }),
           h("li", { class: "bx-tag", text: `Suggested strength ${signed(dial.recommended_strength)}` }),
+          h("li", { class: "bx-tag", text: `Acts on ${layersText(dial)}` }),
           h("li", { class: "bx-tag", text: `${dial.positive.length} + ${dial.negative.length} examples` }),
           users.length ? h("li", { class: "bx-tag ok", text: `Used by ${users.join(", ")}` }) : null,
           installed ? null : h("li", { class: "bx-tag warn", text: "Model not installed" }),
@@ -127,7 +128,7 @@ export function mountDials(el: HTMLElement, backend: Backend): () => void {
       text: users.length
         ? `${users.join(" and ")} use${users.length === 1 ? "s" : ""} this dial and will stop using it. Chats that had it on will answer without it.`
         : "Chats that had it on will answer without it.",
-      hint: "The dial's file is removed from this Mac. Its examples are kept on this screen for now, so you can build it again.",
+      hint: "The dial's file is removed from this Mac. Right after deleting, you can build it again from the same examples.",
       confirm: "Delete dial",
       danger: true,
     });
