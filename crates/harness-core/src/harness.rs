@@ -15,7 +15,7 @@ use crate::agents::{
 };
 use crate::catalog::{Catalog, License, ModelEntry, ModelFile, RefreshOutcome, Role};
 use crate::engine::{
-    self, ChatClient, ChatMessage, ChatOptions, ChatResult, Content, Delta, EngineManager, EngineRole, EngineSpec,
+    self, ChatClient, ChatMessage, ChatOptions, ChatResult, Delta, EngineManager, EngineRole, EngineSpec,
     MsgRole,
 };
 use crate::feedback::{FeedbackStore, Signal, SpeedSample, SpeedTable};
@@ -720,9 +720,8 @@ impl Harness {
         // over the auto-pick when it can run here.
         let (mut pick, mut board, chosen_by_user) = match model {
             Some(m) => match v2_controls::forced_pick(&cls, &ctx, &m.model_id) {
-                Ok(mut p) => {
+                Ok((mut p, mut board)) => {
                     let name = catalog.get(&m.model_id).map_or(m.model_id.clone(), |e| e.name.clone());
-                    let mut board = auto.as_ref().map(|(_, b)| b.clone()).unwrap_or_default();
                     let note = match auto.as_ref() {
                         Ok((a, _)) if a.model_id != p.model_id => {
                             let auto_name = catalog.get(&a.model_id).map_or(a.model_id.clone(), |e| e.name.clone());
@@ -1690,13 +1689,14 @@ mod tests {
             })
             .collect();
         let req = RespondRequest { history, text: "latest question".into(), ..Default::default() };
-        let (messages, prompt) = chat_messages(&req, 4096, 1024);
+        let built = v2_controls::build_prompt(&req, None, &[], 4096, 1024);
+        let (messages, prompt) = (built.messages, built.xray.used_tokens + v2_controls::message_overhead(&[]));
         assert!(prompt <= 4096 - 1024, "prompt {prompt}");
         assert!(messages.len() > 2 && messages.len() < 52);
         // The newest kept turn comes right before the user's turn.
-        let Content::Text(last_history) = &messages[messages.len() - 2].content else { panic!() };
+        let engine::Content::Text(last_history) = &messages[messages.len() - 2].content else { panic!() };
         assert!(last_history.starts_with("turn 49 "), "{last_history}");
-        let Content::Text(user) = &messages.last().unwrap().content else { panic!() };
+        let engine::Content::Text(user) = &messages.last().unwrap().content else { panic!() };
         assert_eq!(user, "latest question");
     }
 

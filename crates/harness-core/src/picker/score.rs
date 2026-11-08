@@ -578,7 +578,7 @@ fn pick_inner(
 }
 
 /// "does not fit: ..." as a clause after "because it".
-fn plain_rejection(why: &str) -> String {
+pub fn plain_rejection(why: &str) -> String {
     if let Some(rest) = why.strip_prefix("does not fit: ") {
         format!("does not fit in memory ({rest})")
     } else if why.starts_with("cannot ") {

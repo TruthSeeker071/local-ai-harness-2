@@ -968,7 +968,7 @@ const SAMPLING_FIELDS: [&str; 9] =
 const KEYED: [&str; 4] = ["rules", "assistants", "memory", "dials"];
 
 /// The knob label for a dotted path, or the path itself.
-fn label_of(path: &str) -> &'static str {
+pub fn label_of(path: &str) -> &'static str {
     static KNOBS: std::sync::LazyLock<Vec<Knob>> = std::sync::LazyLock::new(knobs);
     KNOBS.iter().find(|k| k.path == path).map(|k| k.label.as_str()).unwrap_or("this setting")
 }
