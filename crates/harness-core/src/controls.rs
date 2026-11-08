@@ -744,12 +744,11 @@ impl Controls {
         next.schema_version = CONTROLS_SCHEMA_VERSION;
         next.validate()?;
         let diffs = diff(self, &next);
-        let mut id = self.next_change_id();
+        let first = self.next_change_id();
         let mut made = Vec::new();
-        for (path, before, after) in diffs {
+        for (id, (path, before, after)) in (first..).zip(diffs) {
             let what = describe(&path, &before, &after, self, &next);
             made.push(Change { id, at: now.to_string(), what, path, before, after, undone: false });
-            id += 1;
         }
         next.changes = std::mem::take(&mut self.changes);
         next.changes.extend(made.iter().cloned());

@@ -450,12 +450,11 @@ fn ram(bytes: u64) -> String {
     format!("{:.0} GB", bytes as f64 / (1u64 << 30) as f64)
 }
 
-
 fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -1238,7 +1237,6 @@ impl Harness {
         {
             events(HarnessEvent::Delta { text: rest.to_string() });
         }
-        engine_x.sampling = sampling;
         engine_x.prompt_tokens = if raw.prompt_tokens > 0 { raw.prompt_tokens } else { used };
         engine_x.completion_tokens = raw.completion_tokens;
         engine_x.decode_tps = raw.decode_tps;
