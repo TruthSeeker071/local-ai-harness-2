@@ -8,6 +8,8 @@ import { fmtBytes, fmtDuration, fmtRate, fmtTps, taskLabel } from "../format";
 import { icon } from "../icons";
 import { renderMarkdown } from "../markdown";
 import type { AssistantMessage, ChatMessage, TeamState, UserMessage } from "../state";
+import { liveSteps, shownIndex, versionCount, versionName, versionOf } from "../xray/model";
+import { renderStrip, xrayIcon } from "../xray/strip";
 import { openWhy } from "./why";
 
 /** What a message view can ask the chat to do. */
@@ -22,14 +24,18 @@ export interface MessageActions {
   showReasoning(): boolean;
   /** True while any answer or download runs. */
   isBusy(): boolean;
+  /** Opens the X-ray drawer for this answer. */
+  xray(msg: AssistantMessage, anchor: HTMLElement): void;
+  /** Shows version `index` of the answer (0 = the original). */
+  showVersion(msg: AssistantMessage, index: number): void;
   /** Called after the view changed size, so the list can stay scrolled to the bottom. */
   rendered(): void;
 }
 
 /** Parts of an assistant message that can be re-rendered on their own. */
-export type Part = "status" | "team" | "thinking" | "body" | "needs" | "foot";
+export type Part = "status" | "team" | "thinking" | "body" | "strip" | "needs" | "foot";
 
-const ALL_PARTS: Part[] = ["status", "team", "thinking", "body", "needs", "foot"];
+const ALL_PARTS: Part[] = ["status", "team", "thinking", "body", "strip", "needs", "foot"];
 
 /** Render delay when no animation frame comes (the window is hidden or covered). */
 const HIDDEN_FLUSH_MS = 250;
@@ -101,6 +107,7 @@ export class AssistantMessageView {
   private thinkingEl = h("details", { class: "thinking" });
   private thinkingText = h("div", { class: "thinking-text" });
   private bodyEl = h("div", { class: "msg-body markdown" });
+  private stripEl = h("div", { class: "xr-strip", role: "group", "aria-label": "Under the hood", hidden: true });
   private noticeEl = h("div", { class: "msg-notice" });
   private needsEl = h("div", { class: "msg-needs" });
   private footEl = h("div", { class: "msg-foot" });
@@ -114,7 +121,7 @@ export class AssistantMessageView {
   ) {
     this.teamEl.append(this.teamHead, this.teamRows, this.teamPhase, this.toolsEl);
     this.thinkingEl.append(h("summary", null, "Thinking"), this.thinkingText);
-    this.el = h("article", { class: "msg assistant", "aria-label": "Answer" }, this.statusEl, this.teamEl, this.thinkingEl, this.bodyEl, this.noticeEl, this.needsEl, this.footEl);
+    this.el = h("article", { class: "msg assistant", "aria-label": "Answer" }, this.statusEl, this.teamEl, this.thinkingEl, this.bodyEl, this.stripEl, this.noticeEl, this.needsEl, this.footEl);
     this.renderParts(ALL_PARTS);
   }
 
@@ -150,6 +157,9 @@ export class AssistantMessageView {
           break;
         case "body":
           this.renderBody();
+          break;
+        case "strip":
+          renderStrip(this.stripEl, liveSteps(this.msg));
           break;
         case "needs":
           this.renderNeeds();
@@ -239,10 +249,11 @@ export class AssistantMessageView {
   }
 
   private renderBody(): void {
-    const m = this.msg;
-    this.bodyEl.hidden = !m.text;
-    setChildren(this.bodyEl, m.text ? renderMarkdown(m.text, { openLink: (u) => this.actions.openLink(u) }) : null);
-    this.bodyEl.classList.toggle("streaming", m.status === "streaming" && !!m.text);
+    // The version shown in the chat: the original or a rewrite from a chosen word.
+    const v = versionOf(this.msg, shownIndex(this.msg));
+    this.bodyEl.hidden = !v.text;
+    setChildren(this.bodyEl, v.text ? renderMarkdown(v.text, { openLink: (u) => this.actions.openLink(u) }) : null);
+    this.bodyEl.classList.toggle("streaming", v.status === "streaming" && !!v.text);
   }
 
   private renderNeeds(): void {
@@ -337,7 +348,7 @@ export class AssistantMessageView {
     if (done && m.text) {
       const copy = h("button", { class: "icon-btn", type: "button", "aria-label": "Copy answer", title: "Copy" }, icon("copy", 16));
       copy.addEventListener("click", async () => {
-        const ok = await copyText(m.text);
+        const ok = await copyText(versionOf(m, shownIndex(m)).text);
         copy.replaceChildren(icon(ok ? "check" : "alert", 16));
         copy.setAttribute("aria-label", ok ? "Copied" : "Copy failed");
         setTimeout(() => {
@@ -346,6 +357,41 @@ export class AssistantMessageView {
         }, 1500);
       });
       nodes.push(copy);
+    }
+    if (done && m.status !== "needs_download" && (m.trace || m.decision || m.steps?.length)) {
+      const xray: HTMLButtonElement = h(
+        "button",
+        { class: "xr-open", type: "button", "aria-haspopup": "dialog", title: "See how this answer was made", "aria-label": "X-ray: see how this answer was made" },
+        xrayIcon(15),
+        h("span", { text: "X-ray" }),
+      );
+      xray.addEventListener("click", () => this.actions.xray(m, xray));
+      nodes.push(xray);
+    }
+    const n = versionCount(m);
+    if (n > 1) {
+      const shown = shownIndex(m);
+      nodes.push(
+        h(
+          "div",
+          { class: "xr-seg xr-msg-versions", role: "group", "aria-label": "Versions of this answer" },
+          Array.from({ length: n }, (_, i) => {
+            const v = versionOf(m, i);
+            const extra = v.status === "streaming" ? " (writing)" : v.status === "error" ? " (failed)" : v.status === "cancelled" ? " (stopped)" : "";
+            return h(
+              "button",
+              {
+                class: "xr-seg-btn",
+                type: "button",
+                "aria-pressed": i === shown ? "true" : "false",
+                title: v.branch ? `Rewritten from "${v.branch.word.trim()}"` : "The first answer",
+                onclick: () => this.actions.showVersion(m, i),
+              },
+              versionName(i) + extra,
+            );
+          }),
+        ),
+      );
     }
     setChildren(this.footEl, nodes);
     this.footEl.hidden = nodes.length === 0;

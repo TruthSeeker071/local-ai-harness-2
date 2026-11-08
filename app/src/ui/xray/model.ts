@@ -189,7 +189,8 @@ function round4(n: number): number {
   return Math.round(n * 10_000) / 10_000;
 }
 
-function compactTokens(tokens: TokenInfo[]): TokenInfo[] {
+/** Word pieces with numbers rounded, for storage. */
+export function compactTokens(tokens: TokenInfo[]): TokenInfo[] {
   return tokens.map((t) => ({
     text: t.text,
     prob: round4(t.prob),
@@ -278,4 +279,9 @@ export function fmtInt(n: number): string {
 export function fmtGb(bytes: number): string {
   const v = bytes / 1e9;
   return `${(Math.abs(v) < 0.05 ? 0 : v).toFixed(1)} GB`;
+}
+
+/** "a" or "an" for the word that follows. */
+export function aOrAn(word: string): string {
+  return /^[aeiou]/i.test(word) ? "an" : "a";
 }

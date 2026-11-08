@@ -4,7 +4,9 @@
 import type { Backend } from "../../backend";
 import { h, setChildren } from "../dom";
 import { icon } from "../icons";
-import type { AssistantMessage, ChatMessage, Conversation, Store } from "../state";
+import type { AssistantMessage, ChatMessage, Conversation, Store, UserMessage } from "../state";
+import { closeXray, openXray, xrayChanged } from "../xray/drawer";
+import type { XrayHost } from "../xray/host";
 import { Composer } from "./composer";
 import type { ChatController, ChatUi } from "./controller";
 import { AssistantMessageView, type MessageActions, type Part, UserMessageView, messageView } from "./message";
@@ -36,6 +38,7 @@ export class ChatView implements ChatUi {
   private firstIndex = 0;
   private pinned = true;
   private actions: MessageActions;
+  private xrayHost: XrayHost;
 
   constructor(
     private backend: Backend,
@@ -58,6 +61,16 @@ export class ChatView implements ChatUi {
       showReasoning: () => this.store.settings.show_reasoning,
       isBusy: () => this.store.busyIn !== null,
       rendered: () => this.keepPinned(),
+      xray: (m, anchor) => openXray(m, this.xrayHost, { returnFocus: anchor }),
+      showVersion: (m, i) => this.chat.showVersion(m, i),
+    };
+    this.xrayHost = {
+      backend: this.backend,
+      modelName: (id) => this.store.modelName(id),
+      question: (m) => this.shown?.messages.find((x): x is UserMessage => x.role === "user" && x.id === m.replyTo)?.text ?? "",
+      isBusy: () => this.store.busyIn !== null,
+      rewrite: (m, from, at, word) => void this.chat.rewrite(m, from, at, word),
+      showVersion: (m, i) => this.chat.showVersion(m, i),
     };
     this.earlierBtn.addEventListener("click", () => this.showEarlier());
     this.scroller = h("div", { class: "messages", role: "log", "aria-label": "Messages", "aria-live": "off", tabindex: "-1" }, this.list);
@@ -82,6 +95,7 @@ export class ChatView implements ChatUi {
 
   showConversation(conv: Conversation | null): void {
     closeWhy(false);
+    if (conv !== this.shown) closeXray();
     this.shown = conv;
     this.views.clear();
     this.pinned = true;
@@ -109,6 +123,7 @@ export class ChatView implements ChatUi {
     if (conv !== this.shown) return;
     const v = this.views.get(msg.id);
     if (v instanceof AssistantMessageView) v.update(...parts);
+    xrayChanged(msg);
   }
 
   busyChanged(): void {

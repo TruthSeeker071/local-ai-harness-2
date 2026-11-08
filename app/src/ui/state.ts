@@ -84,6 +84,8 @@ export interface AnswerBranch {
   error?: string;
   reply?: Reply;
   trace?: Trace;
+  /** Steps as they arrived; dropped once the trace (which has them all) comes. */
+  steps?: TraceStep[];
   time: number;
 }
 
