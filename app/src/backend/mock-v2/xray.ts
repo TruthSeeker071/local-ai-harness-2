@@ -875,7 +875,22 @@ export function demoAnswer(text: string): string | null {
 }
 
 export function thinkingText(task: TaskKind, reasoningText: string, userText: string): string {
-  if (task === "reasoning") return reasoningText;
+  if (task === "reasoning") {
+    if (!/train/i.test(userText)) return reasoningText;
+    return [
+      "Okay, two trains start 300 km apart and drive toward each other, one at 60 km/h and one at 90 km/h.",
+      "",
+      "The gap shrinks by both speeds added together: 60 + 90 = 150 km every hour.",
+      "",
+      "Time to meet = distance / closing speed = 300 / 150 = 2 hours.",
+      "",
+      "Let me check: in 2 hours the first train covers 120 km and the second 180 km. 120 + 180 = 300. Yes.",
+      "",
+      "If there is also a fly going back and forth, its path does not matter, only the time it flies: 2 hours at 100 km/h is 200 km.",
+      "",
+      "I'll answer step by step and keep it short.",
+    ].join("\n");
+  }
   const topic = userText.trim().replace(/\s+/g, " ").slice(0, 60);
   if (task === "code") return `The user wants code for: ${topic}. Keep the order of items, so a set alone is not enough. Use a set for fast checks and a list for the output. Mention the one-line dict version too.`;
   return `The user asks: ${topic}. Keep it short and plain. Mention that everything runs on this Mac, and how the app picks a model. Add one tip about the message box.`;

@@ -9,7 +9,7 @@ import { icon } from "../icons";
 import { renderMarkdown } from "../markdown";
 import type { AssistantMessage, ChatMessage, TeamState, UserMessage } from "../state";
 import { liveSteps, shownIndex, versionCount, versionName, versionOf } from "../xray/model";
-import { renderStrip, xrayIcon } from "../xray/strip";
+import { type LiveActivity, renderStrip, xrayIcon } from "../xray/strip";
 import { openWhy } from "./why";
 
 /** What a message view can ask the chat to do. */
@@ -155,6 +155,7 @@ export class AssistantMessageView {
           break;
         case "thinking":
           this.renderThinking();
+          this.renderStripPart();
           break;
         case "body":
           this.renderBody();
@@ -253,11 +254,11 @@ export class AssistantMessageView {
   /** The live strip, redrawn only when a step arrives or the words start. */
   private renderStripPart(): void {
     const steps = liveSteps(this.msg);
-    const writing = steps.length > 0 && !!versionOf(this.msg, shownIndex(this.msg)).text;
-    const key = `${steps.length}|${steps[steps.length - 1]?.kind ?? ""}|${writing}`;
+    const now: LiveActivity = !steps.length ? null : versionOf(this.msg, shownIndex(this.msg)).text ? "writing" : shownIndex(this.msg) === 0 && this.msg.reasoning ? "thinking" : null;
+    const key = `${steps.length}|${steps[steps.length - 1]?.kind ?? ""}|${now}`;
     if (key === this.stripKey) return;
     this.stripKey = key;
-    renderStrip(this.stripEl, steps, writing);
+    renderStrip(this.stripEl, steps, now);
   }
 
   private renderBody(): void {

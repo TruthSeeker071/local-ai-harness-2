@@ -7,7 +7,7 @@ import { h, newId, setChildren } from "../dom";
 import { meter, note } from "./bits";
 import { explainer, heading, section } from "./explain";
 import type { TabCtx, TabView } from "./host";
-import { choicesFor, isBlank, LEVELS, levelOf, pct, shownIndex, showPiece, sureShare, versionName, versionOf } from "./model";
+import { choicesFor, firstWord, isBlank, LEVELS, levelOf, pct, shownIndex, showPiece, sureShare, versionName, versionOf } from "./model";
 
 /** Least sure words offered as shortcuts. */
 const SHORTCUTS = 5;
@@ -95,7 +95,7 @@ class WordsTab implements TabView {
   private lead(toks: TokenInfo[]): HTMLElement {
     const lines: HTMLElement[] = [h("p", { text: "Each word piece is shaded by how sure the model was when it wrote it. Pick a word to see what else it almost wrote there, and rewrite the answer from that point." })];
     const share = sureShare(toks);
-    const first = toks.find((t) => !isBlank(t.text));
+    const first = firstWord(toks);
     if (share !== null && first) {
       lines.push(
         h(

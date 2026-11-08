@@ -121,6 +121,11 @@ export function showPiece(text: string): string {
   return text.replace(/\n/g, " ").trim();
 }
 
+/** The first piece with a letter or digit (skips Markdown marks like "#" or "**"). */
+export function firstWord(tokens: TokenInfo[]): TokenInfo | undefined {
+  return tokens.find((t) => /[\p{L}\p{N}]/u.test(t.text)) ?? tokens.find((t) => !isBlank(t.text));
+}
+
 /** True for pieces that are only spaces or new lines (not clickable). */
 export function isBlank(text: string): boolean {
   return !text.trim();

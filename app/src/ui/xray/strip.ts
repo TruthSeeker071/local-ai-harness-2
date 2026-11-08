@@ -6,12 +6,17 @@ import { h, setChildren } from "../dom";
 import { STEP_WORDS } from "./model";
 import "../../styles/xray.css";
 
-/** The step shown while words stream in, before the engine reports "generate". */
-const WRITING: TraceStep = { kind: "generate", title: "", summary: "Writing the answer, one word piece at a time.", details: [], ms: 0 };
+/** Steps shown while the model works, before the engine reports "generate". */
+const WRITING: TraceStep = { kind: "generate", title: "Writing the answer", summary: "Writing the answer, one word piece at a time.", details: [], ms: 0 };
+const THINKING: TraceStep = { kind: "generate", title: "Thinking first", summary: "Writing notes to itself before the answer (thinking mode).", details: [], ms: 0 };
 
-/** Draws `steps` into `el`; hides it when there are none. `writing`: words are arriving now. */
-export function renderStrip(el: HTMLElement, live: TraceStep[], writing = false): void {
-  const steps = writing && live.length && !live.some((s) => s.kind === "generate") ? [...live, WRITING] : live;
+/** What the model is doing right now, when it is generating. */
+export type LiveActivity = "thinking" | "writing" | null;
+
+/** Draws `steps` into `el`; hides it when there are none. `now`: what is arriving right now. */
+export function renderStrip(el: HTMLElement, live: TraceStep[], now: LiveActivity = null): void {
+  const extra = now === "writing" ? WRITING : now === "thinking" ? THINKING : null;
+  const steps = extra && live.length && !live.some((s) => s.kind === "generate") ? [...live, extra] : live;
   el.hidden = steps.length === 0;
   if (!steps.length) {
     el.replaceChildren();
@@ -29,7 +34,7 @@ export function renderStrip(el: HTMLElement, live: TraceStep[], writing = false)
           "li",
           { class: `xr-strip-step${i === steps.length - 1 ? " current" : ""}`, title: s.summary },
           h("span", { class: "xr-strip-dot", "aria-hidden": "true" }),
-          s === WRITING ? "Writing the answer" : (STEP_WORDS[s.kind] ?? s.title),
+          s === WRITING || s === THINKING ? s.title : (STEP_WORDS[s.kind] ?? s.title),
         ),
       ),
     ),

@@ -22,6 +22,9 @@ const TABS: { id: TabId; label: string; render: (ctx: TabCtx) => TabView }[] = [
   { id: "brain", label: "Brain scan", render: brainTab },
 ];
 
+/** Refresh delay when no animation frame comes (the window is hidden or covered). */
+const HIDDEN_FLUSH_MS = 250;
+
 /** The tab the drawer opens on: the last one used in this session. */
 let lastTab: TabId = "decided";
 let current: XrayDrawer | null = null;
@@ -59,6 +62,7 @@ class XrayDrawer {
   private versionIdx: number;
   private untrap: () => void;
   private frame = 0;
+  private timer = 0;
   private versionsKey = "";
   private statusKey = "";
 
@@ -195,26 +199,37 @@ class XrayDrawer {
 
   /** Batches refreshes to one per frame while a rewrite streams. */
   changed(): void {
-    if (this.frame) return;
-    this.frame = requestAnimationFrame(() => {
+    if (this.frame || this.timer) return;
+    const flush = (): void => {
+      cancelAnimationFrame(this.frame);
+      clearTimeout(this.timer);
       this.frame = 0;
-      if (!this.overlay.isConnected) return;
-      if (this.versionIdx >= versionCount(this.msg)) this.versionIdx = 0;
-      this.renderHead();
-      if (this.view?.update) {
-        this.view.update();
-      } else if (this.versionStatus() !== this.statusKey) {
-        // The version finished: redraw the tab, keeping focus where it was when that control survives.
-        const keep = document.activeElement;
-        this.select(this.tab);
-        if (keep instanceof HTMLElement && document.contains(keep)) keep.focus();
-      }
-    });
+      this.timer = 0;
+      this.refresh();
+    };
+    this.frame = requestAnimationFrame(flush);
+    // A hidden or covered window gets no animation frames; the timer keeps the drawer current anyway.
+    this.timer = window.setTimeout(flush, HIDDEN_FLUSH_MS);
+  }
+
+  private refresh(): void {
+    if (!this.overlay.isConnected) return;
+    if (this.versionIdx >= versionCount(this.msg)) this.versionIdx = 0;
+    this.renderHead();
+    if (this.view?.update) {
+      this.view.update();
+    } else if (this.versionStatus() !== this.statusKey) {
+      // The version finished: redraw the tab, keeping focus where it was when that control survives.
+      const keep = document.activeElement;
+      this.select(this.tab);
+      if (keep instanceof HTMLElement && document.contains(keep)) keep.focus();
+    }
   }
 
   close(restore = true): void {
     if (current === this) current = null;
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.timer);
     this.view?.cleanup?.();
     this.view = null;
     this.untrap();
