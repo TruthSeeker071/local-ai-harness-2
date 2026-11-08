@@ -107,7 +107,6 @@ const SYNONYMS: string[][] = [
   ["model", "engine", "assistant", "brain"],
   ["message", "question", "request", "prompt"],
   ["memory", "RAM", "free memory", "capacity"],
-  ["heat", "temperature", "load", "warmth"],
   ["keeps", "preserves", "retains", "holds"],
   ["first", "earliest", "original", "initial"],
   ["remembers", "tracks", "stores", "records"],
@@ -146,7 +145,7 @@ const SYNONYMS: string[][] = [
   ["hotter", "warmer", "denser", "stronger"],
   ["warms", "heats", "fills", "reaches"],
   ["loop", "cycle", "process", "circuit"],
-  ["warmth", "heat", "heating", "energy"],
+  ["warmth", "comfort", "heating", "energy"],
   ["largest", "biggest", "most populous", "main"],
 ];
 
@@ -265,6 +264,8 @@ function confidenceFor(piece: string, prevPiece: string, index: number, h: numbe
   const lead = /^[ \t]*/.exec(piece)![0];
   const core = piece.slice(lead.length).toLowerCase();
   if (index === 0) return 0.46 + 0.36 * h;
+  // Well-known facts: a model is near-certain of these ("The capital of France is Paris").
+  if (core === "paris") return 0.975 + 0.02 * h;
   // Real answers: most pieces are near-certain, a few content words carry the doubt.
   if (!/[a-z\d]/.test(core)) return spread(h, 0.15, 0.66);
   if (!lead && /[A-Za-z]$/.test(prevPiece)) return 0.962 + 0.037 * h;
@@ -298,6 +299,9 @@ export function tokenInfos(pieces: string[], salt = "", startIndex = 0): TokenIn
       const jitter = 0.8 + 0.4 * unit(`${text}|${i}|${salt}`);
       alternatives.push({ text, prob: round4(rest * SHARES[alternatives.length]! * jitter) });
     }
+    // The alternatives share what the written piece left over, never more.
+    const altSum = alternatives.reduce((n, a) => n + a.prob, 0);
+    if (altSum > rest * 0.97) for (const a of alternatives) a.prob = Math.floor(((a.prob * rest * 0.97) / altSum) * 10_000) / 10_000;
     alternatives.sort((a, b) => b.prob - a.prob);
     out.push({ text: piece, prob: p, logprob: round4(Math.log(p)), alternatives });
     prev = piece;
@@ -723,12 +727,18 @@ export function memoryStep(mem: MemoryXray): TraceStep {
   };
 }
 
+/** Capital first letter and a full stop at the end. */
+function sentence(text: string): string {
+  const t = text.trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : ".") : t;
+}
+
 export function teamStep(team: TeamPlan): TraceStep {
   const solo = team.mode === "solo";
   return {
     kind: "team",
     title: solo ? "Answered alone" : "Brought in helpers",
-    summary: team.reasons[0] ?? (solo ? "One model answers directly." : "A lead plans and helpers work on the parts."),
+    summary: sentence(team.reasons[0] ?? (solo ? "One model answers directly." : "A lead plans and helpers work on the parts.")),
     details: solo
       ? [{ label: "Mode", value: "Solo" }]
       : [
@@ -994,7 +1004,8 @@ export function continuation(original: string, prefix: string): string {
   }
   let rest = pieces.slice(idx + 1).join("");
   const chosen = prefix.slice(at);
-  if (/[.!?]\s*$/.test(chosen) || /\n$/.test(chosen)) {
+  const ends = (t: string) => /[.!?]\s*$/.test(t) || /\n$/.test(t);
+  if (ends(chosen) && !ends(pieces[idx] ?? "")) {
     // The chosen word ends the sentence: carry on from the next sentence.
     const m = /[.!?\n]\s*/.exec(rest);
     rest = m ? rest.slice(m.index + m[0].length) : "";
@@ -1013,7 +1024,7 @@ export async function runBranch(ctx: MockV2Context, streamId: string, br: Branch
   const controls = await readControls(ctx);
   const fileChars = req.files.reduce((n, f) => n + f.text.length, 0);
   const cls = classify(req.text, fileChars, req.images.length, { agents_enabled: true, router: "off", workspace_roots: [], mcp_servers: [], show_reasoning: false });
-  const original = answerText(cls.task, req.text, req.files.map((f) => f.name), req.images.map((i) => i.name));
+  const original = demoAnswer(req.text) ?? answerText(cls.task, req.text, req.files.map((f) => f.name), req.images.map((i) => i.name));
   const context = m.fit === "tight" ? 16_384 : 32_768;
   const { sampling: resolved } = resolveSampling(controls, req, false);
   const sampling = overlay(resolved, br.sampling);

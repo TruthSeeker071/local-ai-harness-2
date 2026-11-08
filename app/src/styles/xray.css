@@ -599,7 +599,7 @@ h4.xr-h {
 
 .xr-factor {
   display: grid;
-  grid-template-columns: minmax(110px, 30%) 1fr 74px 64px;
+  grid-template-columns: minmax(110px, 30%) 1fr 92px 64px;
   align-items: center;
   gap: 8px;
   font-size: 12.5px;

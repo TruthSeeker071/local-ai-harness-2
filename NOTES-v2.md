@@ -9,10 +9,15 @@ Area: the X-ray of every answer (live strip, 5-tab drawer, word-by-word rewrites
 - Chat: message.ts (strip part, X-ray button, version switcher), view.ts (host wiring), controller.ts (step/token/trace events, compact trace storage, rewrite + showVersion, history uses the shown version).
 - `tsc --noEmit` passes (run 3 start).
 
+## Run 3
+- Browser pass (Vite on 127.0.0.1:1431, mock): strip, drawer, 5 tabs, rewrite, version switch, reload persistence all work.
+- Fixed: word-choice panel truncation (bar under the word), side-by-side cut mid-word, duplicate part labels, "writing" step in the strip while words stream, keyboard focus into word choices (Escape returns).
+- Mock: "word pieces" instead of "tokens" in texts, current date in base prompt, demo answers (heat pump, capital of France), realistic confidence (about 65 to 75% very sure), alternatives never exceed what is left, rewrite after a sentence end.
+- tests/xray.test.mjs: 7 tests (model helpers, mock pieces, rewrites); npm test passes.
+- Browser screenshots lag about one frame behind (drawer slide-in): take a second screenshot before judging.
+
 ## Next
-- npm run build, browser pass (desktop + narrow, light + dark), fix issues.
-- Unit tests for ui/xray/model.ts and mock tokenizer/branching (node --test).
-- Screenshots in docs/screenshots-v2/xray/.
+- Finish dark/narrow pass, screenshots in docs/screenshots-v2/xray/, stop the dev server.
 
 ## Decisions
 - Trace stored once per message, compacted (long prompt parts and raw text shortened, numbers rounded); reply stored without its trace.

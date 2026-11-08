@@ -39,6 +39,14 @@ class WordsTab implements TabView {
     this.textEl.addEventListener("keydown", (e) => this.onKey(e));
     this.textEl.addEventListener("click", (e) => this.onClick(e));
     this.textEl.addEventListener("mouseover", (e) => this.onHover(e));
+    this.panel.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || this.selected === null) return;
+      const word = this.textEl.querySelector<HTMLElement>(`.xr-w[data-i="${this.selected}"]`);
+      if (!word) return;
+      e.preventDefault();
+      e.stopPropagation();
+      word.focus();
+    });
     this.render();
   }
 
@@ -207,6 +215,8 @@ class WordsTab implements TabView {
       case " ":
         e.preventDefault();
         this.pick(cur, true);
+        // Keyboard users land on the choices; Escape there comes back to the word.
+        this.panel.querySelector<HTMLInputElement>("input[type=radio]:checked")?.focus();
         return;
       case "Escape":
         if (this.pinned) {
