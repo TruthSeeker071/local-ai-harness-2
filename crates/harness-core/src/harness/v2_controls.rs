@@ -445,6 +445,12 @@ fn gb(bytes: u64) -> String {
     format!("{:.1} GB", bytes as f64 / 1e9)
 }
 
+/// Installed memory as sold ("16 GB" for 16 GiB).
+fn ram(bytes: u64) -> String {
+    format!("{:.0} GB", bytes as f64 / (1u64 << 30) as f64)
+}
+
+
 fn thousands(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -480,7 +486,7 @@ fn conditions(hw: &HardwareSnapshot) -> String {
 pub(super) fn machine_step(hw: &HardwareSnapshot, ms: u32) -> TraceStep {
     let mut details = vec![
         detail("Chip", hw.chip.clone(), ""),
-        detail("Memory", gb(hw.total_memory_bytes), "All the memory this computer has."),
+        detail("Memory", ram(hw.total_memory_bytes), "All the memory this computer has."),
         detail(
             "Memory for AI",
             gb(hw.ai_budget_bytes),
@@ -497,7 +503,7 @@ pub(super) fn machine_step(hw: &HardwareSnapshot, ms: u32) -> TraceStep {
     }
     let summary = format!(
         "This Mac has {} of memory, about {} of it usable for AI right now, and it is {}.",
-        gb(hw.total_memory_bytes),
+        ram(hw.total_memory_bytes),
         gb(hw.ai_budget_bytes),
         conditions(hw)
     );

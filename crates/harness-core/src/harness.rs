@@ -850,7 +850,7 @@ impl Harness {
 
         let t = Instant::now();
         let hw = self.hardware_for_pick().await;
-        log.push(v2::machine_step(&hw, v2::ms(t)));
+        let machine = v2::machine_step(&hw, v2::ms(t));
         let force = Force { solo: req.force_solo, team: req.force_team && !req.force_solo };
 
         let t = Instant::now();
@@ -875,6 +875,8 @@ impl Harness {
             Err(e) => return Err(e),
         };
         let decide_ms = v2::ms(t);
+        // Steps start once the app goes ahead (not before a NeedsDownload question).
+        log.push(machine);
         events(HarnessEvent::Decided { decision: Box::new(decision.clone()) });
         if cancel.is_cancelled() {
             return Err(Cancelled.into());
