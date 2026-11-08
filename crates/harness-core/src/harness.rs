@@ -875,9 +875,10 @@ impl Harness {
             Err(e) => return Err(e),
         };
         let decide_ms = v2::ms(t);
-        // Steps start once the app goes ahead (not before a NeedsDownload question).
-        log.push(machine);
+        // `Decided` stays the first event (version 1); steps start once the app
+        // goes ahead (never before a NeedsDownload question).
         events(HarnessEvent::Decided { decision: Box::new(decision.clone()) });
+        log.push(machine);
         if cancel.is_cancelled() {
             return Err(Cancelled.into());
         }

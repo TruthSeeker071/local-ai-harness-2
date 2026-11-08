@@ -1127,12 +1127,13 @@ impl Harness {
 
         let t = Instant::now();
         let hw = self.hardware_for_pick().await;
-        log.push(machine_step(&hw, ms(t)));
+        let machine = machine_step(&hw, ms(t));
         let t = Instant::now();
         let force = Force { solo: true, team: false };
         let decision = self.decide_inner(hw.clone(), &ureq, false, force, &res.controls, res.forced_model.as_ref()).await?;
         let decide_ms = ms(t);
         events(HarnessEvent::Decided { decision: Box::new(decision.clone()) });
+        log.push(machine);
         let pick = &decision.pick;
         let catalog = self.catalog();
         let entry = catalog.get(&pick.model_id).ok_or_else(|| anyhow!("{} is not in the model list", pick.model_id))?;
