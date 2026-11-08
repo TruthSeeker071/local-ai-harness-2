@@ -545,11 +545,16 @@ class WordsTab implements TabView {
       shortStart = `...${sp >= 0 && sp < 30 ? tail.slice(sp + 1) : tail}`;
     }
     const nodes: Node[] = [h("span", { class: "xr-kept", text: shortStart })];
+    // Spaces before the word stay outside the mark, so only the word itself is highlighted.
+    const marked = (tag: "mark" | "del", cls: string, word: string): Node[] => {
+      const lead = /^\s*/.exec(word)![0];
+      return [document.createTextNode(lead), h(tag, { class: cls, text: word.slice(lead.length) })];
+    };
     if (idx === b) {
-      nodes.push(h("mark", { class: "xr-new-word", text: branch.word }), document.createTextNode(v.text.slice(branch.prefixChars)));
+      nodes.push(...marked("mark", "xr-new-word", branch.word), document.createTextNode(v.text.slice(branch.prefixChars)));
       if (v.status === "streaming") nodes.push(h("span", { class: "xr-caret", "aria-hidden": "true" }));
     } else {
-      nodes.push(h("del", { class: "xr-old-word", text: branch.replaced }), document.createTextNode(v.text.slice(keep + branch.replaced.length)));
+      nodes.push(...marked("del", "xr-old-word", branch.replaced), document.createTextNode(v.text.slice(keep + branch.replaced.length)));
     }
     setChildren(el, nodes);
     const st = this.compareStates.find((s) => s.idx === idx);

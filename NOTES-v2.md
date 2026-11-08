@@ -16,8 +16,15 @@ Area: the X-ray of every answer (live strip, 5-tab drawer, word-by-word rewrites
 - tests/xray.test.mjs: 7 tests (model helpers, mock pieces, rewrites); npm test passes.
 - Browser screenshots lag about one frame behind (drawer slide-in): take a second screenshot before judging.
 
+- Later in run 3: drawer refresh has a timer fallback (rAF does not fire in hidden windows, so rewrite status went stale), "Thinking first" step in the strip, first real word skips Markdown marks, side-by-side marks only the word (not its space), richer mock thinking for the train question.
+- Checked: desktop 1280 and narrow 420, light and dark, keyboard (open with Enter, arrow keys across tabs and words, Enter into choices, Escape back and closed with focus returned), no horizontal overflow, rewrite, own-word rewrite, Stop during a rewrite, team answer, thinking answer, reload persistence.
+- 12 screenshots in docs/screenshots-v2/xray/. Dev server stopped.
+
+## Found outside my files (not changed)
+- app/src/ui/markdown.ts (same as version 1): a list item followed by a lazy continuation line ("- a\nb", or "1. a\n2" while a numbered list streams) throws in `list()` (`ITEM.exec(block[0])!` is null because the block line now has a "\n"), so the answer body does not render for that frame, or at all if the final text has that shape.
+
 ## Next
-- Finish dark/narrow pass, screenshots in docs/screenshots-v2/xray/, stop the dev server.
+- Integration: swap the brain scan stub for the real view (the tab already passes a BrainTarget); check real Rust traces against the mock shapes.
 
 ## Decisions
 - Trace stored once per message, compacted (long prompt parts and raw text shortened, numbers rounded); reply stored without its trace.
