@@ -1,5 +1,7 @@
 # v2/brain progress notes
 
+## Status: tasks 1-4 done; only the save_controls-dependent facade test waits for integration.
+
 ## Done
 - native/lah-brain/lah-brain.cpp: scan + steer on bundled llama.cpp b11476 (headers in native/lah-brain/include, fetched for tag b11476).
 - scripts/build-brain.sh (clang++, ad-hoc sign, rpaths @executable_path/../Frameworks and @loader_path/lib), called from scripts/fetch-llama-server.sh (both paths); externalBin "binaries/lah-brain" in tauri.conf.json.
@@ -15,5 +17,5 @@
 - If v2/engine's ChatClient::apply_template lands, could fall back to it for models whose template libllama's built-in renderer does not know.
 
 ## Decisions / findings
-- Control vector: direction.N for N=1..n_layer-1 (layer 0 cannot be steered by llama.cpp); stored diff divided by number of recommended layers; lah.layer_start/lah.layer_end stored in the file.
+- Control vector: direction.N for N=1..n_layer-1 (layer 0 cannot be steered by llama.cpp); stored diff divided by number of recommended layers; lah.layer_start/lah.layer_end stored in the file; directions are zero outside that range (2026-11-08) so llama-server's single union range keeps each dial on its own layers (verified: range 1-23 and 12-17 give the same +1.5 answer word for word).
 - Scan memory estimate: file + KV for 2304 tokens + overhead + 400 MB working space.
