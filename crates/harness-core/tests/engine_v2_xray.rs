@@ -239,30 +239,35 @@ async fn live_logprob_overhead() {
     let Some((server, _logs)) = start().await else { return };
     let client = server.client();
     let msgs = [ChatMessage::user("Write a long story about a lighthouse keeper. Keep going.")];
-    let runs = 5;
+    let runs = 7;
     // Warm up.
     client.chat(&msgs, &greedy(32, false)).await.unwrap();
-    let mut report = Vec::new();
-    for (label, top, stream) in [
+    let setups = [
         ("off", None, false),
         ("top 1", Some(0), false),
         ("top 5", Some(5), false),
         ("top 20", Some(20), false),
         ("off, streamed", None, true),
         ("top 5, streamed", Some(5), true),
-    ] {
-        let opts = ChatOptions { top_logprobs: top, ..greedy(256, false) };
-        let mut speeds = Vec::new();
-        for _ in 0..runs {
-            let r = if stream {
+    ];
+    // Runs are interleaved across setups so slow drift (heat, background
+    // work) does not favor one setup.
+    let mut speeds = vec![Vec::new(); setups.len()];
+    for _ in 0..runs {
+        for (i, (_, top, stream)) in setups.iter().enumerate() {
+            let opts = ChatOptions { top_logprobs: *top, ..greedy(256, false) };
+            let r = if *stream {
                 client.chat_stream(&msgs, &opts, &mut |_| {}).await.unwrap()
             } else {
                 client.chat(&msgs, &opts).await.unwrap()
             };
-            speeds.push(r.timings.unwrap().predicted_per_second);
+            speeds[i].push(r.timings.unwrap().predicted_per_second);
         }
-        speeds.sort_by(f32::total_cmp);
-        report.push((label, speeds[runs / 2]));
+    }
+    let mut report = Vec::new();
+    for ((label, _, _), mut s) in setups.into_iter().zip(speeds) {
+        s.sort_by(f32::total_cmp);
+        report.push((label, s[runs / 2]));
     }
     let base = report[0].1;
     for (label, tps) in &report {
