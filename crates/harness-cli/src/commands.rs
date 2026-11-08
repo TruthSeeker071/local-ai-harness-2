@@ -90,12 +90,13 @@ async fn run_command(cli: &Cli) -> anyhow::Result<ExitCode> {
         }
         Command::Team(args) => return team(cli, args).await,
         Command::Eval(args) => return eval(cli, args).await,
+        Command::Xray(args) => return crate::xray::xray(cli, args).await,
     }
     Ok(ExitCode::SUCCESS)
 }
 
 /// Harness for the global flags; `roots` become the agents' workspace folders.
-async fn open(cli: &Cli, roots: &[PathBuf]) -> anyhow::Result<Harness> {
+pub(crate) async fn open(cli: &Cli, roots: &[PathBuf]) -> anyhow::Result<Harness> {
     let mut cfg = HarnessConfig::default();
     if cli.data_dir.is_none() {
         cfg.models_dir = Some(harness_core::paths::models_dir());
@@ -488,7 +489,7 @@ fn matrix(h: &Harness, json: bool) {
 // run, team, chat
 
 /// Files and images from disk. Images need a known extension.
-fn build_request(text: &str, files: &[PathBuf], images: &[PathBuf]) -> anyhow::Result<RespondRequest> {
+pub(crate) fn build_request(text: &str, files: &[PathBuf], images: &[PathBuf]) -> anyhow::Result<RespondRequest> {
     let mut req = RespondRequest { text: text.to_string(), ..Default::default() };
     for path in files {
         let bytes = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
@@ -519,7 +520,7 @@ fn image_mime(path: &Path) -> Option<&'static str> {
 }
 
 /// First Ctrl-C cancels `cancel`; a second one exits at once.
-fn cancel_on_ctrl_c(cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
+pub(crate) fn cancel_on_ctrl_c(cancel: CancellationToken) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_err() {
             return;
@@ -548,7 +549,19 @@ async fn respond_once(
     printer: &Printer,
     cancel: CancellationToken,
 ) -> Result<Reply, ExitCode> {
-    let result = h.respond(req, gate, printer.sink(), cancel).await;
+    respond_with_sink(h, req, gate, printer, printer.sink(), cancel).await
+}
+
+/// `respond_once` with a custom event sink (`harness2 xray` adds the steps).
+pub(crate) async fn respond_with_sink(
+    h: &Harness,
+    req: RespondRequest,
+    gate: Arc<dyn PermissionGate>,
+    printer: &Printer,
+    sink: facade::EventSink,
+    cancel: CancellationToken,
+) -> Result<Reply, ExitCode> {
+    let result = h.respond(req, gate, sink, cancel).await;
     printer.finish_answer();
     result.map_err(|e| {
         if e.is::<NeedsDownload>() {

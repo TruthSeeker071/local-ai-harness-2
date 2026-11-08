@@ -726,7 +726,7 @@ pub(super) fn prompt_step(x: &PromptXray, solo: bool, ms: u32) -> TraceStep {
             "The model was given {included} part{} totaling {} tokens, {} of its {}-token working memory",
             if included == 1 { "" } else { "s" },
             thousands(x.used_tokens as u64),
-            pct(share),
+            if share > 0.0 && share < 0.005 { "under 1%".to_string() } else { pct(share) },
             thousands(x.context_tokens as u64)
         );
         if made_room > 0 {
