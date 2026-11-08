@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Brain screens preview (dev only)</title>
+    <style>
+      .dev-nav { display: flex; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--border); background: var(--bg-sidebar); }
+      .dev-nav button[aria-current="page"] { font-weight: 700; }
+      body { overflow: auto !important; height: auto !important; }
+    </style>
+  </head>
+  <body>
+    <nav class="dev-nav" id="nav"></nav>
+    <div id="view"></div>
+    <script type="module">
+      import "/src/styles/app.css";
+      try {
+        const k = "lah-mock-state";
+        const s = JSON.parse(localStorage.getItem(k) || "{}");
+        if (!s.installed || s.installed.length === 0) localStorage.setItem(k, JSON.stringify({ ...s, installed: ["qwen3.5-2b", "qwen3.5-9b"] }));
+      } catch {}
+      const { createBackend } = await import("/src/backend/index.ts");
+      const { brainView } = await import("/src/ui/brain/index.ts");
+      const { compareView } = await import("/src/ui/compare/index.ts");
+      const backend = await createBackend();
+      const views = { brain: brainView, compare: compareView };
+      const nav = document.getElementById("nav");
+      const el = document.getElementById("view");
+      let off = null;
+      const go = (id) => {
+        off?.();
+        off = views[id].mount(el, backend);
+        location.hash = id;
+        for (const b of nav.children) b.setAttribute("aria-current", b.dataset.id === id ? "page" : "false");
+      };
+      for (const id of Object.keys(views)) {
+        const b = document.createElement("button");
+        b.className = "btn small";
+        b.dataset.id = id;
+        b.textContent = views[id].title;
+        b.onclick = () => go(id);
+        nav.append(b);
+      }
+      go(location.hash.slice(1) in views ? location.hash.slice(1) : "brain");
+    </script>
+  </body>
+</html>
