@@ -237,6 +237,8 @@ pub async fn build_dial_with(
 /// llama-server arguments for applied dials: one `--control-vector-scaled
 /// FILE:STRENGTH` per dial (strength 0 skipped) and one
 /// `--control-vector-layer-range START END` covering the union of their ranges.
+/// Each dial file holds zeros outside its own range (native/lah-brain), so
+/// the union range still pushes every dial only on its own layers.
 ///
 /// llama-server (b11476) adds repeated `--control-vector-scaled` flags
 /// together, the same as its comma-separated form. It splits each value at

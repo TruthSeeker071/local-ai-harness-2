@@ -58,6 +58,7 @@ Request: `dial-cheerful-gloomy.request.json` (10 cheerful and 10 gloomy everyday
 - Per layer, the dial is the mean layer output (`l_out-N`, averaged over every token of each example) over the cheerful sentences minus the same over the gloomy ones, saved as a llama.cpp control vector (`direction.1` to `direction.23`, `controlvector.model_hint = qwen35`, `controlvector.layer_count = 23`).
 - Relative size of the difference per layer: 0.10 at layer 0, rising to about 0.20 from layer 12 on. Recommended layers: **12 to 17** (the strongest stretch of 6 layers, skipping the first and last 20 percent). Recommended strength: **1.5**.
 - The file stores the difference divided by the number of recommended layers, so strength 1 adds about one full cheerful-minus-gloomy difference in total across layers 12 to 17.
+- Layers outside the recommended range are stored as zeros, so a dial pushes only its own layers whatever layer range llama-server is given (it takes one range for all dials, and the app passes the union of the dials' ranges). Checked 2026-11-08: `--control-vector-layer-range 1 23` gives the same +1.5 answer below word for word as `12 17`.
 
 Test: llama-server b11476 (the bundled one) with `--control-vector-scaled dial.gguf:S --control-vector-layer-range 12 17`, temperature 0, thinking off (`chat_template_kwargs.enable_thinking = false`), 120 tokens at most. Same instructions in every run; only S changes.
 

@@ -1617,10 +1617,14 @@ static std::string cmd_steer(const json::Value & req) {
     // Scale: the file holds the raw difference divided by the number of
     // recommended layers, so strength 1 adds about one full difference in
     // total across those layers.
+    // Layers outside the recommended range are saved as zeros: llama-server
+    // takes one layer range for all its control vectors, so the app passes the
+    // union of the dials' ranges, and each dial must still push only its own layers.
     const float per_layer = 1.0f / (float) width;
-    for (auto & d : dirs) {
-        for (auto & x : d) {
-            x *= per_layer;
+    for (int L = 0; L < NL; L++) {
+        const float scale = (L >= layer_start && L <= layer_end) ? per_layer : 0.0f;
+        for (auto & x : dirs[(size_t) L]) {
+            x *= scale;
         }
     }
     // Calibrated on Qwen 3.5 2B with a cheerful versus gloomy dial (docs/brain-evidence):
