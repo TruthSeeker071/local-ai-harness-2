@@ -11,6 +11,7 @@ import { Composer } from "./composer";
 import type { ChatController, ChatUi } from "./controller";
 import { AssistantMessageView, type MessageActions, type Part, UserMessageView, messageView } from "./message";
 import { closeWhy } from "./why";
+import { ChatDialsButton } from "../brain/chatdials";
 
 /** Messages rendered at first and added per "Show earlier messages" click. */
 const PAGE = 40;
@@ -78,7 +79,8 @@ export class ChatView implements ChatUi {
       this.pinned = this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight < STICK;
       closeWhy(false);
     });
-    this.el = h("div", { class: "chat" }, this.scroller, h("div", { class: "composer-wrap" }, this.composer.el), this.dropOverlay);
+    const dials = new ChatDialsButton(backend, store);
+    this.el = h("div", { class: "chat" }, this.scroller, h("div", { class: "composer-wrap" }, dials.el, this.composer.el), this.dropOverlay);
     chat.bind(this);
     this.showConversation(null);
   }

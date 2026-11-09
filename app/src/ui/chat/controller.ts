@@ -22,6 +22,8 @@ import {
 } from "../state";
 import { announce, toast } from "../toast";
 import type { Part } from "./message";
+import { chatDialOverrides } from "../brain/chatdials";
+import { mergeOverrides } from "./overrides";
 
 /** How the controller tells the view what changed. */
 export interface ChatUi {
@@ -287,6 +289,8 @@ export class ChatController {
       allow_download: false,
       force_solo: false,
       assistant_id: conv.assistant_id ?? null,
+      // Per-chat settings for this message: merge every source, never replace.
+      overrides: mergeOverrides(chatDialOverrides(conv)),
     };
   }
 
