@@ -45,7 +45,7 @@ function pinRow(ctx: Ctx, t: TaskKind): HTMLElement {
   const sel = h(
     "select",
     { class: "select", id },
-    h("option", { value: "", text: "Automatic (recommended)", selected: cur === "" }),
+    h("option", { value: "", text: "Automatic", selected: cur === "" }),
     answerModels()
       .filter((m) => canDo(m, t))
       .map((m) => h("option", { value: m.id, text: `${m.name}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`, selected: m.id === cur })),

@@ -299,6 +299,7 @@ textarea.text-input {
 
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* long option text must not widen the page */
   gap: 4px;
   margin: 0 0 12px;
 }
@@ -1762,7 +1763,7 @@ textarea.text-input {
   }
 
   .wheel-main {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .wi-result,
@@ -1779,7 +1780,7 @@ textarea.text-input {
   }
 
   .dial-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .chg-row {
@@ -1797,7 +1798,7 @@ textarea.text-input {
 
 @media (max-width: 980px) {
   .ed-cols {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .ed-side {
