@@ -167,6 +167,15 @@ export function teamSection(ctx: Ctx): LiveSection {
           { nullable: true },
         ),
       ),
+      // Version 1's master switch for teams lives in App settings; say so when it is off.
+      shell.store?.settings?.agents_enabled === false
+        ? h(
+            "p",
+            { class: "field-warn" },
+            "Teams are switched off in App settings (\"Use agent teams\"), so these choices wait until you turn them on there. ",
+            h("button", { class: "link-btn", type: "button", onclick: () => shell.openSettings() }, "Open app settings"),
+          )
+        : null,
     ],
   );
 }
