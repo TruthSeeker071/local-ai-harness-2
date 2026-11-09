@@ -1,0 +1,231 @@
+//! `Harness::brain_scan`, `build_dial` and `delete_dial`. Error cases run
+//! everywhere; live cases need the dev model (Qwen 3.5 2B) and the dev build
+//! of `lah-brain` in app/src-tauri/binaries (found beside the llama-server the
+//! config names), and skip with a note otherwise.
+//!
+//! `build_dial` and `delete_dial` save through `Harness::save_controls`
+//! (branch v2/core); their full runs are `#[ignore]`d until that is merged:
+//! `cargo test --test brain_facade -- --ignored`.
+
+mod harness_support;
+
+use harness_core::controls::{Controls, Dial};
+use harness_core::harness::{BrainTarget, DialDraft, Harness, HarnessConfig, HarnessEvent};
+use harness_support::{config, data_dir, Recorder, DEV_MODEL_ID};
+use std::path::{Path, PathBuf};
+
+fn binaries() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/binaries")
+}
+
+/// Config whose llama-server sits beside the dev `lah-brain`, or None (with a note).
+fn brain_config(dir: &tempfile::TempDir) -> Option<HarnessConfig> {
+    let bin = binaries();
+    if !bin.join("lah-brain-aarch64-apple-darwin").is_file() {
+        eprintln!("note: lah-brain not built (scripts/build-brain.sh), skipping live test");
+        return None;
+    }
+    Some(HarnessConfig { llama_server: Some(bin.join("llama-server-aarch64-apple-darwin")), ..config(dir, None) })
+}
+
+fn france(dials: Vec<(String, f32)>) -> BrainTarget {
+    BrainTarget {
+        model_id: DEV_MODEL_ID.into(),
+        message: "Complete the sentence: The capital of France is".into(),
+        answer_so_far: String::new(),
+        positions: None,
+        top_k: 5,
+        dials,
+    }
+}
+
+fn progress(rec: &Recorder) -> Vec<String> {
+    rec.all()
+        .into_iter()
+        .filter_map(|e| match e {
+            HarnessEvent::BrainProgress { message } => Some(message),
+            _ => None,
+        })
+        .collect()
+}
+
+fn draft(name: &str) -> DialDraft {
+    DialDraft {
+        name: name.into(),
+        description: String::new(),
+        positive: vec!["What a wonderful morning, I feel so happy!".into(), "Everyone is smiling today.".into(), "  ".into()],
+        negative: vec!["Everything is grey and hopeless.".into(), "I feel tired, sad and alone.".into()],
+        model_id: DEV_MODEL_ID.into(),
+    }
+}
+
+fn write_controls(dir: &Path, controls: &Controls) {
+    std::fs::write(dir.join("controls.json"), serde_json::to_vec_pretty(controls).unwrap()).unwrap();
+}
+
+fn dial(id: &str, model_id: &str) -> Dial {
+    Dial {
+        id: id.into(),
+        name: "Cheerful".into(),
+        description: "+ more cheerful, - more gloomy".into(),
+        positive: vec!["Happy!".into()],
+        negative: vec!["Sad.".into()],
+        model_id: model_id.into(),
+        file: PathBuf::from("dials").join(format!("{id}.gguf")),
+        layer_start: 12,
+        layer_end: 17,
+        recommended_strength: 1.5,
+        created: "2026-11-08T12:00:00Z".into(),
+    }
+}
+
+// ---------------------------------------------------------------- errors (no model needed)
+
+#[tokio::test]
+async fn brain_jobs_explain_what_is_missing() {
+    let dir = data_dir(false).unwrap();
+    let h = Harness::open(config(&dir, Some("mac-16gb"))).await.unwrap();
+    let rec = Recorder::default();
+
+    let err = h.brain_scan(BrainTarget { message: " ".into(), ..france(vec![]) }, rec.sink()).await.unwrap_err();
+    assert_eq!(err.to_string(), "Type a message to scan first.");
+    let err = h.brain_scan(BrainTarget { model_id: "no-such-model".into(), ..france(vec![]) }, rec.sink()).await.unwrap_err();
+    assert!(err.to_string().contains("is not a model this app knows"), "{err}");
+    let err = h.brain_scan(france(vec![]), rec.sink()).await.unwrap_err();
+    assert!(err.to_string().contains("is not downloaded yet"), "{err}");
+
+    let err = h.build_dial(DialDraft { name: "  ".into(), ..draft("x") }, rec.sink()).await.unwrap_err();
+    assert_eq!(err.to_string(), "Give the dial a name first.");
+    let err = h.build_dial(DialDraft { name: "n".repeat(65), ..draft("x") }, rec.sink()).await.unwrap_err();
+    assert!(err.to_string().contains("at most 64 characters"), "{err}");
+    let err = h.build_dial(draft("Cheerful"), rec.sink()).await.unwrap_err();
+    assert!(err.to_string().contains("is not downloaded yet"), "{err}");
+
+    let err = h.delete_dial("cheerful").unwrap_err();
+    assert!(err.to_string().contains("There is no brain dial called \"cheerful\""), "{err}");
+    assert!(progress(&rec).is_empty(), "nothing started, so nothing was reported");
+}
+
+// ---------------------------------------------------------------- live
+
+#[tokio::test]
+async fn live_brain_scan_through_the_harness() {
+    let Some(dir) = data_dir(true) else { return };
+    let Some(cfg) = brain_config(&dir) else { return };
+    let h = Harness::open(cfg).await.unwrap();
+    let rec = Recorder::default();
+    let scan = h.brain_scan(france(vec![]), rec.sink()).await.unwrap();
+
+    assert_eq!(scan.n_layers, 24);
+    // The chat was rendered with the model's template, thinking off, answer turn open.
+    let text: String = scan.tokens.concat();
+    assert!(text.contains("<|im_start|>user\nComplete the sentence: The capital of France is<|im_end|>"), "{text:?}");
+    assert!(text.ends_with("<|im_start|>assistant\n<think>\n\n</think>\n\n"), "{text:?}");
+    let lens = &scan.lens[0];
+    assert!(
+        lens.layers[16..].iter().any(|l| l.top.iter().any(|g| g.text.trim() == "Paris")),
+        "Paris should be among the later layers' guesses"
+    );
+
+    let said = progress(&rec);
+    assert_eq!(said.first().map(String::as_str), Some("Getting Qwen 3.5 2B ready for the brain scan"), "{said:?}");
+    assert!(said.iter().any(|m| m.starts_with("Loading the model")), "{said:?}");
+    assert!(said.iter().any(|m| m.starts_with("Scan finished")), "{said:?}");
+    assert!(!said.iter().any(|m| m.contains("Closing the chat model")), "nothing was running, so nothing was stopped");
+}
+
+#[tokio::test]
+async fn live_brain_scan_with_a_saved_dial() {
+    let Some(dir) = data_dir(true) else { return };
+    let Some(cfg) = brain_config(&dir) else { return };
+    // A dial built by the tool directly, listed in controls.json (no save_controls needed).
+    let tool = binaries().join("lah-brain-aarch64-apple-darwin");
+    std::fs::create_dir_all(dir.path().join("dials")).unwrap();
+    let model = harness_support::dev_model().unwrap();
+    let req = harness_core::xray::DialBuildRequest {
+        model_path: model,
+        positive: vec!["What a wonderful morning, I feel so happy!".into(), "Everyone is smiling today.".into()],
+        negative: vec!["Everything is grey and hopeless.".into(), "I feel tired, sad and alone.".into()],
+        out_path: dir.path().join("dials/cheerful.gguf"),
+        gpu_layers: -1,
+    };
+    harness_core::xray::build_dial(&tool, &req).await.unwrap();
+    let controls = Controls { dials: vec![dial("cheerful", DEV_MODEL_ID), dial("other", "qwen3.5-9b")], ..Controls::default() };
+    write_controls(dir.path(), &controls);
+
+    let h = Harness::open(cfg).await.unwrap();
+    let rec = Recorder::default();
+    let scan = h.brain_scan(france(vec![("cheerful".into(), 1.5)]), rec.sink()).await.unwrap();
+    assert!(scan.notes.iter().any(|n| n.contains("Brain dials were on")), "{:?}", scan.notes);
+
+    // Strength 0 means off: the dial is not applied.
+    let scan = h.brain_scan(france(vec![("cheerful".into(), 0.0)]), rec.sink()).await.unwrap();
+    assert!(!scan.notes.iter().any(|n| n.contains("Brain dials were on")), "{:?}", scan.notes);
+
+    let err = h.brain_scan(france(vec![("missing".into(), 1.0)]), rec.sink()).await.unwrap_err();
+    assert!(err.to_string().contains("There is no brain dial called \"missing\""), "{err}");
+    let err = h.brain_scan(france(vec![("other".into(), 1.0)]), rec.sink()).await.unwrap_err();
+    assert!(err.to_string().contains("was built for Qwen 3.5 9B and only works with that model"), "{err}");
+}
+
+#[tokio::test]
+async fn live_build_dial_rejects_blank_examples_before_running() {
+    let Some(dir) = data_dir(true) else { return };
+    let Some(cfg) = brain_config(&dir) else { return };
+    let h = Harness::open(cfg).await.unwrap();
+    let rec = Recorder::default();
+    let err = h.build_dial(DialDraft { negative: vec![" ".into(), "\n".into()], ..draft("Cheerful") }, rec.sink()).await.unwrap_err();
+    assert!(err.to_string().contains("at least one example under \"less like these\""), "{err}");
+    let leftovers: Vec<_> = std::fs::read_dir(dir.path().join("dials")).unwrap().collect();
+    assert!(leftovers.is_empty(), "a failed build leaves no file behind");
+    assert!(h.controls().dials.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs Harness::save_controls (branch v2/core)"]
+async fn live_build_then_delete_a_dial() {
+    let Some(dir) = data_dir(true) else { return };
+    let Some(cfg) = brain_config(&dir) else { return };
+    let h = Harness::open(cfg).await.unwrap();
+    let rec = Recorder::default();
+    let built = h.build_dial(draft("Cheerful mood"), rec.sink()).await.unwrap();
+    assert_eq!(built.id, "cheerful-mood");
+    assert_eq!(built.file, PathBuf::from("dials/cheerful-mood.gguf"));
+    assert_eq!(built.description, "+ more cheerful mood, - less cheerful mood");
+    assert_eq!(built.positive.len(), 2, "blank examples are dropped");
+    assert_eq!(built.model_id, DEV_MODEL_ID);
+    assert!(built.layer_start >= 1 && built.layer_start <= built.layer_end && built.layer_end < 23);
+    assert!(h.dial_path(&built).is_file());
+    assert_eq!(h.controls().dial("cheerful-mood"), Some(&built));
+    assert!(progress(&rec).iter().any(|m| m == "The \"Cheerful mood\" dial is ready"));
+
+    // The same name again gets its own id and file.
+    let again = h.build_dial(draft("Cheerful mood"), rec.sink()).await.unwrap();
+    assert_eq!(again.id, "cheerful-mood-2");
+
+    // Saved: a fresh harness sees both.
+    let h2 = Harness::open(brain_config(&dir).unwrap()).await.unwrap();
+    assert_eq!(h2.controls().dials.len(), 2);
+
+    // Assistants that use a deleted dial drop it.
+    let mut next = h.controls();
+    next.assistants.push(harness_core::controls::Assistant {
+        id: "sunny".into(),
+        name: "Sunny".into(),
+        icon: String::new(),
+        instructions: "Be kind.".into(),
+        examples: vec![],
+        format: Default::default(),
+        sampling: Default::default(),
+        dials: vec![harness_core::controls::DialSetting { dial_id: "cheerful-mood".into(), strength: 1.0 }],
+        model: None,
+        use_memory: true,
+    });
+    h.save_controls(next).unwrap();
+    h.delete_dial("cheerful-mood").unwrap();
+    let after = h.controls();
+    assert!(after.dial("cheerful-mood").is_none());
+    assert!(after.assistant("sunny").unwrap().dials.is_empty());
+    assert!(!h.dial_path(&built).exists());
+    assert!(h.dial_path(&again).is_file());
+}

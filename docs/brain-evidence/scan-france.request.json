@@ -1,0 +1,7 @@
+{
+  "model_path": "MODEL",
+  "chat": {
+    "user": "Complete the sentence: The capital of France is"
+  },
+  "top_k": 5
+}
