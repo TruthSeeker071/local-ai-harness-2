@@ -919,6 +919,7 @@ select {
 }
 
 .screen-host {
+  position: relative; /* contains absolutely placed screen-reader text, so it scrolls with the screen */
   flex: 1;
   min-height: 0;
   overflow-y: auto;
