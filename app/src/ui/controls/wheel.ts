@@ -294,7 +294,7 @@ export class ChoiceWheel {
     root.append(svg("path", { d: `M${c - 9} 2 L${c + 9} 2 L${c} 20 Z`, class: "wheel-pointer" }));
     root.append(svg("circle", { cx: c, cy: c, r: 50, class: "wheel-hub" }));
     const hubText = svg("text", { x: c, y: c + 4, "text-anchor": "middle", class: "wheel-hub-text" });
-    hubText.textContent = this.source === "model" ? "the model" : this.source === "sample" ? "sample" : "";
+    hubText.textContent = this.source === "model" ? "the model" : this.source === "sample" ? "sample chances" : "";
     root.append(hubText);
     this.rotor = rotor;
     setChildren(this.wheelBox, root);

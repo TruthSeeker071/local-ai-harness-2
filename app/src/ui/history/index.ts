@@ -94,6 +94,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
       toast(`Could not undo: ${errText(e)}`, "error");
     } finally {
       busy = false;
+      if (alive) render(); // the render during the call drew disabled buttons
     }
   }
 
@@ -120,6 +121,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
       toast(`Could not reset: ${errText(e)}`, "error");
     } finally {
       busy = false;
+      if (alive) render(); // the render during the call drew disabled buttons
     }
   }
 
@@ -157,6 +159,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
       toast(`Could not import: ${errText(e)}`, "error");
     } finally {
       busy = false;
+      if (alive) render(); // the render during the call drew disabled buttons
     }
   }
 
