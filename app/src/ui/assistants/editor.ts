@@ -354,7 +354,7 @@ function brainDials(a: Assistant, host: EditorHost): HTMLElement {
     "ed-brain",
     "Brain dials",
     "Push the model's inner state toward a quality you defined from examples, like cheerful or formal. Experimental.",
-    "A brain dial is a direction inside the model, worked out from examples you gave (\"more like these, less like those\"). Turning it up adds that direction at every layer while the model writes. It changes the tone of answers without changing the instructions. Too much strength can make answers stop making sense.",
+    "A brain dial is a direction inside the model, worked out from examples you gave (\"more like these, less like those\"). Turning it up adds that direction to the middle layers of the model while it writes (a negative strength pushes the opposite way). It changes the tone of answers without changing the instructions. Too much strength can make answers stop making sense.",
     dials.length
       ? h("ul", { class: "dial-list" }, dials.map((d) => dialRow(a, d, host)))
       : h("p", { class: "empty-note", text: "You have no brain dials yet. Make one on the Brain dials screen, then come back to use it here." }),

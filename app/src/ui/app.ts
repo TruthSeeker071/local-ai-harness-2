@@ -198,6 +198,11 @@ export class App {
     void hub.load().catch((e: unknown) => console.warn(`Could not load the controls: ${errText(e)}`));
 
     document.addEventListener("keydown", (e) => this.onKey(e));
+    // A link or typed address like "#history" opens that screen.
+    window.addEventListener("hashchange", () => {
+      const id = (location.hash.slice(1) || "chat") as ViewId;
+      if (NAV.some((v) => v.id === id)) this.go(id);
+    });
     await this.backend.onFileDrop({
       hover: (active) => {
         if (this.viewId === "chat") view.setDropHover(active);

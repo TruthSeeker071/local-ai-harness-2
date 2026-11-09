@@ -88,6 +88,23 @@ function seeded(): Controls {
     { id: "note-python", text: "I am learning Python and use a Mac.", enabled: true },
     { id: "note-metric", text: "I prefer metric units.", enabled: true },
   ];
+  // One sample brain dial, so the demo shows strength sliders before the
+  // person builds their own on the Brain dials screen.
+  next.dials = [
+    {
+      id: "cheerful",
+      name: "Cheerful",
+      description: "More upbeat and warm. Negative strength: more gloomy.",
+      positive: ["What a lovely morning, I can't wait to get started!", "That went really well, thank you so much!", "Good news: the garden is finally blooming."],
+      negative: ["Another grey morning, nothing to look forward to.", "That went badly, as usual.", "Bad news: the garden died again."],
+      model_id: "qwen3.5-9b",
+      file: "dials/cheerful.gguf",
+      layer_start: 10,
+      layer_end: 22,
+      recommended_strength: 0.8,
+      created: new Date(t0 + 3 * 60_000).toISOString(),
+    },
+  ];
   const drafts = diffControls(c, next, KNOBS, namer());
   next.changes = drafts.map((d, i) => ({ ...d, id: i + 1, at: new Date(t0 + i * 60_000).toISOString(), undone: false }));
   return next;
@@ -493,21 +510,37 @@ export function styleAnswer(assistantId: string | null, text: string): string {
   const id = assistantId ?? c.default_assistant;
   const a = id ? c.assistants.find((x) => x.id === id) : undefined;
   if (!a) return text;
-  const ins = a.instructions.toLowerCase();
   let body = text;
   const paras = body.split(/\n{2,}/);
-  if (a.format === "short") body = paras.slice(0, 1).join("\n\n");
+  if (a.format === "short") {
+    // The first paragraph; when it only leads in ("...:"), the first two points after it.
+    const first = paras[0] ?? body;
+    body = first.trim().endsWith(":") && paras[1] ? `${first}\n\n${paras[1].split("\n").slice(0, 2).join("\n")}` : first;
+  }
   else if (a.format === "bullets" && !/^\s*[-*] /m.test(body)) {
     const sentences = (paras[0] ?? body).split(/(?<=[.!?])\s+/).filter((s) => s.trim());
     body = sentences.map((s) => `- ${s.trim()}`).join("\n");
   } else if (a.format === "step_by_step" && !/^\s*\d+\. /m.test(body)) {
-    const sentences = (paras[0] ?? body).split(/(?<=[.!?])\s+/).filter((s) => s.trim());
-    body = sentences.map((s, i) => `${i + 1}. ${s.trim()}`).join("\n");
+    if (/^\s*[-*] /m.test(body)) {
+      // Turn the bullet list into numbered steps and keep the rest.
+      let n = 0;
+      body = body.replace(/^\s*[-*] /gm, () => `${++n}. `);
+    } else {
+      const sentences = (paras[0] ?? body).split(/(?<=[.!?])\s+/).filter((s) => s.trim());
+      body = sentences.map((s, i) => `${i + 1}. ${s.trim()}`).join("\n");
+    }
   }
+  return flavor(a, body, paras);
+}
+
+/** Opening and closing lines that match the assistant's instructions. */
+function flavor(a: { instructions: string; format: string }, text: string, paras: string[]): string {
+  const ins = a.instructions.toLowerCase();
+  let body = text;
   if (/tutor|teach|patient|explain/.test(ins)) body = `Great question! Let's go through it together.\n\n${body}\n\nDoes that make sense? Try putting it in your own words.`;
   else if (/creative|story|imaginative|playful/.test(ins)) body = `Here is a fresh way to look at it.\n\n${body}`;
   else if (/concise|brief|expert|short/.test(ins)) body = paras.length > 1 && a.format === "free" ? paras.slice(0, 2).join("\n\n") : body;
-  if (/fact|check|sure|source|careful/.test(ins)) body = `${body}\n\n**How sure I am:** fairly sure about the main points. Check numbers and dates against a source before relying on them.`;
+  if (/fact|check claims|how sure|uncertain|source/.test(ins)) body = `${body}\n\n**How sure I am:** fairly sure about the main points. Check numbers and dates against a source before relying on them.`;
   return body;
 }
 
