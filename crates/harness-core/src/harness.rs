@@ -15,7 +15,7 @@ use crate::agents::{
 };
 use crate::catalog::{Catalog, License, ModelEntry, ModelFile, RefreshOutcome, Role};
 use crate::engine::{
-    self, ChatClient, ChatMessage, ChatOptions, ChatResult, Content, Delta, EngineManager, EngineRole, EngineSpec,
+    self, ChatClient, ChatMessage, ChatOptions, ChatResult, Delta, EngineManager, EngineRole, EngineSpec,
     MsgRole,
 };
 use crate::feedback::{FeedbackStore, Signal, SpeedSample, SpeedTable};
@@ -120,6 +120,10 @@ pub struct Decision {
     pub team: TeamPlan,
     /// The loaded model was kept although another scored slightly higher.
     pub kept_loaded: bool,
+    /// Version 2: every model considered, with its factors and plain
+    /// explanations; `chosen` marks the model that answers.
+    #[serde(default)]
+    pub scoreboard: crate::trace::Scoreboard,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -310,8 +314,6 @@ const BENCH_MAX_TOKENS: u32 = 128;
 const BENCH_PARAGRAPH: &str = "The harbor town wakes before dawn. Fishing boats slip past the breakwater while the bakery on the corner fires its ovens, and the smell of bread drifts down to the docks where crates of ice wait for the first catch. By seven the market square fills with stalls: apples from the hill farms, wool from the valley, copper pots hammered in the old smithy. Children run between the carts and gulls circle above the fish stalls, waiting for scraps.";
 const BENCH_REPEATS: usize = 5;
 
-const SYSTEM_PROMPT: &str = "You are a helpful assistant running locally on the user's own computer. Answer clearly and directly. Use Markdown when it helps.";
-const FILES_NOTE: &str = "Files the user attached are included in their message as named blocks (\"File: <name>\" followed by the contents); refer to them by name.";
 const NO_LLAMA_SERVER: &str = "llama-server was not found: install llama.cpp (brew install llama.cpp), set LAH_LLAMA_SERVER, or pass its path in the config";
 
 /// File extensions treated as code attachments (others are text, PDFs are PDF).
@@ -499,7 +501,8 @@ impl Harness {
 
     /// `decide` on a given hardware snapshot (CLI `pick --battery`, `--thermal`).
     pub async fn decide_on(&self, hw: HardwareSnapshot, req: &UserRequest, allow_download: bool) -> anyhow::Result<Decision> {
-        self.decide_inner(hw, req, allow_download, Force::default()).await
+        let controls = self.controls();
+        self.decide_inner(hw, req, allow_download, Force::default(), &controls, None).await
     }
 
     /// First launch: download the default model for this machine if missing.
@@ -686,13 +689,15 @@ impl Harness {
         req: &UserRequest,
         allow_download: bool,
         force: Force,
+        controls: &crate::controls::Controls,
+        model: Option<&v2_controls::ForcedModel>,
     ) -> anyhow::Result<Decision> {
         // The loaded-model router has nothing to ask until a model is loaded.
         let router = match self.cfg.router {
             RouterChoice::LoadedModel if self.engines.client(EngineRole::Main).await.is_none() => None,
             _ => self.router.as_deref(),
         };
-        let mut cls = picker::classify(req, router, self.cfg.router_threshold).await;
+        let mut cls = picker::classify_with(req, router, self.cfg.router_threshold, Some(controls)).await;
         if force.team && !force.solo {
             cls = as_team_task(cls);
         }
@@ -708,14 +713,56 @@ impl Harness {
             speeds: Some(&fb.data.speeds),
             allow_download,
             curated_only: self.cfg.curated_only,
+            controls: Some(controls),
         };
-        let mut pick = picker::pick(&cls, &ctx)?;
+        let auto = picker::pick_scored(&cls, &ctx);
+        // A model the user chose (for this message or for the assistant) wins
+        // over the auto-pick when it can run here.
+        let (mut pick, mut board, chosen_by_user) = match model {
+            Some(m) => match v2_controls::forced_pick(&cls, &ctx, &m.model_id) {
+                Ok((mut p, mut board)) => {
+                    let name = catalog.get(&m.model_id).map_or(m.model_id.clone(), |e| e.name.clone());
+                    let note = match auto.as_ref() {
+                        Ok((a, _)) if a.model_id != p.model_id => {
+                            let auto_name = catalog.get(&a.model_id).map_or(a.model_id.clone(), |e| e.name.clone());
+                            format!("{} {name}; on its own the app would have chosen {auto_name}.", m.who)
+                        }
+                        _ => format!("{} {name}.", m.who),
+                    };
+                    p.reasons.insert(p.reasons.len().min(1), note.clone());
+                    board.notes.insert(0, note);
+                    (p, board, true)
+                }
+                Err(why) if m.strict => bail!("{} cannot answer this message here: it {why}", m.model_id),
+                Err(why) => {
+                    let (p, mut board) = auto?;
+                    let name = catalog.get(&m.model_id).map_or(m.model_id.clone(), |e| e.name.clone());
+                    board.notes.insert(
+                        0,
+                        format!("{} {name}, but it was not used because it {why}; the app chose automatically instead.", m.who),
+                    );
+                    (p, board, false)
+                }
+            },
+            None => {
+                let (p, board) = auto?;
+                (p, board, false)
+            }
+        };
+        let pinned = controls.models.pinned.get(&cls.task) == Some(&pick.model_id);
         let mut kept_loaded = false;
         let loaded = self.loaded(EngineRole::Main, &installed_models).await;
-        if let Some(loaded) = loaded
+        if !chosen_by_user
+            && !pinned
+            && let Some(loaded) = loaded
             && loaded.model_id != pick.model_id
             && let Some(kept) = keep_loaded(&cls, &ctx, &pick, &loaded.model_id)
         {
+            board.notes.push(format!(
+                "Kept {}, which is already loaded, to avoid a reload: it scores within {:.0}% of the best choice.",
+                catalog.get(&kept.model_id).map_or(kept.model_id.clone(), |e| e.name.clone()),
+                (1.0 - KEEP_LOADED_SHARE) * 100.0
+            ));
             pick = kept;
             kept_loaded = true;
         }
@@ -728,6 +775,7 @@ impl Harness {
         {
             use_installed_quant(&mut pick, entry, &have.quant, &hw, &fb.data.speeds);
         }
+        v2_controls::mark_chosen(&mut board, &pick.model_id);
 
         let mut team = if force.solo {
             TeamPlan::solo(pick.context_tokens, "solo requested for this message: one model answers")
@@ -736,8 +784,9 @@ impl Harness {
         } else {
             agents::plan_team(&cls, &pick, &hw, &catalog)
         };
+        v2_controls::apply_team_prefs(&mut team, &controls.team, &pick, force.team);
         fix_helper_model(&mut team, &pick, &hw, &catalog, &installed, allow_download, self.cfg.curated_only);
-        Ok(Decision { hardware: hw, classification: cls, pick, team, kept_loaded })
+        Ok(Decision { hardware: hw, classification: cls, pick, team, kept_loaded, scoreboard: board })
     }
 
     fn default_pick(&self, hw: &HardwareSnapshot, catalog: &Catalog, installed: &HashSet<String>) -> anyhow::Result<Pick> {
@@ -758,6 +807,7 @@ impl Harness {
             speeds: Some(&fb.data.speeds),
             allow_download: true,
             curated_only: self.cfg.curated_only,
+            controls: None,
         };
         Ok(picker::default_model(&ctx)?)
     }
@@ -773,6 +823,7 @@ impl Harness {
             speeds: Some(&fb.data.speeds),
             allow_download: false,
             curated_only: self.cfg.curated_only,
+            controls: None,
         };
         let req = UserRequest { text: "Hello! How are you today?".to_string(), ..Default::default() };
         picker::pick(&picker::classify_rules(&req), &ctx)
@@ -790,16 +841,25 @@ impl Harness {
         events: &EventSink,
         cancel: &CancellationToken,
     ) -> anyhow::Result<Reply> {
+        use crate::trace::{EngineXray, Trace, TokenXray};
+        use v2_controls as v2;
         let started = Instant::now();
+        let mut log = v2::StepLog::new(events.clone());
+        let res = v2::resolve(&self.controls(), &req);
         let ureq = user_request(&req);
+
+        let t = Instant::now();
         let hw = self.hardware_for_pick().await;
+        let machine = v2::machine_step(&hw, v2::ms(t));
         let force = Force { solo: req.force_solo, team: req.force_team && !req.force_solo };
 
-        let decision = match self.decide_inner(hw.clone(), &ureq, req.allow_download, force).await {
+        let t = Instant::now();
+        let forced = res.forced_model.as_ref();
+        let decision = match self.decide_inner(hw.clone(), &ureq, req.allow_download, force, &res.controls, forced).await {
             Ok(d) => d,
             Err(e) if !req.allow_download && e.is::<PickError>() => {
                 // Nothing installed can do it: find what to suggest, and ask.
-                let Ok(suggestion) = self.decide_inner(hw, &ureq, true, force).await else {
+                let Ok(suggestion) = self.decide_inner(hw, &ureq, true, force, &res.controls, forced).await else {
                     return Err(e);
                 };
                 let need = self.needs_download(&suggestion)?;
@@ -814,7 +874,11 @@ impl Harness {
             }
             Err(e) => return Err(e),
         };
+        let decide_ms = v2::ms(t);
+        // `Decided` stays the first event (version 1); steps start once the app
+        // goes ahead (never before a NeedsDownload question).
         events(HarnessEvent::Decided { decision: Box::new(decision.clone()) });
+        log.push(machine);
         if cancel.is_cancelled() {
             return Err(Cancelled.into());
         }
@@ -822,6 +886,9 @@ impl Harness {
         let Decision { classification: cls, pick, team, .. } = &decision;
         let catalog = self.catalog();
         let entry = catalog.get(&pick.model_id).ok_or_else(|| anyhow!("{} is not in the catalog", pick.model_id))?;
+        log.push(v2::task_step(cls));
+        log.push(v2::choose_step(&decision, &catalog, &res.notes, decide_ms));
+
         // Weights (when the pick needs a download) and the projector (always
         // fetched when missing: it belongs to the same model).
         let lead = self.ensure_files(entry, &pick.quant, pick.with_mmproj, events, cancel).await?;
@@ -830,51 +897,127 @@ impl Harness {
         } else {
             None
         };
+        let file = entry.file(&lead.quant).unwrap_or(entry.default_file());
+        let helper_entry = team.helper_model_id.as_deref().and_then(|id| catalog.get(id));
+        let memory_x = v2::memory_xray(&hw, &decision, entry, file, helper_entry);
+        log.push(v2::memory_step(&memory_x));
+        log.push(v2::team_step(team, &catalog));
 
-        let (main, helper) = match (team.mode, &team.helper_model_id) {
+        // Answer style, thinking and brain dials.
+        let sampling = res.sampling();
+        let (thinking, thinking_note) = v2::thinking_for(sampling.thinking, pick.thinking, entry);
+        let dials = self.dial_plan(&res, &pick.model_id);
+
+        let t = Instant::now();
+        let (main, helper, load_secs) = match (team.mode, &team.helper_model_id) {
             (TeamMode::Solo, _) => {
                 self.free_helper_engine().await;
-                let spec = engine_spec(lead.path.clone(), mmproj, pick.context_tokens, 1);
-                let c = self.ensure_engine(EngineRole::Main, &pick.model_id, spec, events, cancel).await?;
-                (c.clone(), c)
+                let mut spec = engine_spec(lead.path.clone(), mmproj, pick.context_tokens, 1);
+                spec.extra_args = dials.args.clone();
+                let (c, secs) = self.ensure_engine_timed(EngineRole::Main, &pick.model_id, spec, events, cancel).await?;
+                (c.clone(), c, secs)
             }
             (TeamMode::Team, None) => {
                 self.free_helper_engine().await;
-                let spec = engine_spec(lead.path.clone(), mmproj, team.ctx_per_slot(), team.engine_slots.max(1));
-                let c = self.ensure_engine(EngineRole::Main, &pick.model_id, spec, events, cancel).await?;
-                (c.clone(), c)
+                let mut spec = engine_spec(lead.path.clone(), mmproj, team.ctx_per_slot(), team.engine_slots.max(1));
+                spec.extra_args = dials.args.clone();
+                let (c, secs) = self.ensure_engine_timed(EngineRole::Main, &pick.model_id, spec, events, cancel).await?;
+                (c.clone(), c, secs)
             }
             (TeamMode::Team, Some(helper_id)) => {
                 let hentry = catalog.get(helper_id).ok_or_else(|| anyhow!("{helper_id} is not in the catalog"))?;
                 let hfile = self.ensure_files(hentry, &hentry.default_file().quant, false, events, cancel).await?;
-                let lead_spec = engine_spec(lead.path.clone(), mmproj, team.lead_ctx, 1);
-                let m = self.ensure_engine(EngineRole::Main, &pick.model_id, lead_spec, events, cancel).await?;
+                let mut lead_spec = engine_spec(lead.path.clone(), mmproj, team.lead_ctx, 1);
+                lead_spec.extra_args = dials.args.clone();
+                let (m, secs) = self.ensure_engine_timed(EngineRole::Main, &pick.model_id, lead_spec, events, cancel).await?;
                 let helper_spec = engine_spec(hfile.path.clone(), None, team.ctx_per_helper, team.helpers_parallel.max(1));
                 let h = self.ensure_engine(EngineRole::Helper, helper_id, helper_spec, events, cancel).await?;
-                (m, h)
+                (m, h, secs)
             }
         };
+        let engine_ms = v2::ms(t);
+        let solo = !(team.mode == TeamMode::Team || cls.task == TaskKind::Research);
+        let top_n = if res.controls.xray_words && solo { Some(v2::XRAY_TOP_N) } else { None };
 
+        // What the model is told.
+        let t = Instant::now();
+        let (messages, mut prompt_x, room) = if solo {
+            let room = v2::answer_room(pick, thinking);
+            let built = v2::build_prompt(&req, res.assistant.as_ref(), &res.controls.memory, pick.context_tokens, room);
+            (built.messages, built.xray, room)
+        } else {
+            (Vec::new(), v2::agent_prompt(&agent_task(&req), pick.context_tokens), 0)
+        };
+        let rendered_tokens = if solo { v2::refine_tokens(&main, &messages, thinking, &mut prompt_x).await } else { None };
+        log.push(v2::prompt_step(&prompt_x, solo, v2::ms(t)));
+
+        let mut engine_x = EngineXray {
+            model_id: pick.model_id.clone(),
+            model_name: entry.name.clone(),
+            quant: lead.quant.clone(),
+            model_file: lead.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+            context_tokens: pick.context_tokens,
+            slots: if team.mode == TeamMode::Team && team.helper_model_id.is_none() { team.engine_slots.max(1) } else { 1 },
+            sampling: sampling.clone(),
+            dials: dials.applied.clone(),
+            thinking,
+            restarted: load_secs.is_some(),
+            load_secs,
+            ..Default::default()
+        };
+        let mut engine_notes = dials.notes.clone();
+        engine_notes.extend(thinking_note);
+        if !solo {
+            engine_notes.push(
+                "Helper teams and tool-using agents use their own answer settings; your answer-style dials apply to direct answers."
+                    .to_string(),
+            );
+        }
+        log.push(v2::engine_step(&engine_x, &engine_notes, engine_ms));
+
+        // The answer.
+        let t = Instant::now();
         let gate: Arc<dyn PermissionGate> =
             Arc::new(EventGate { inner: gate, events: events.clone(), ids: self.permission_ids.clone() });
-        let (text, completion_tokens, timings, max_concurrency) =
-            if team.mode == TeamMode::Team || cls.task == TaskKind::Research {
-                let task = agent_task(&req);
-                let (answer, concurrency) = self
-                    .run_agents(team.mode == TeamMode::Team, &task, team, main, helper, gate.as_ref(), events, cancel, pick.thinking)
-                    .await?;
-                // Agent runs report no usage: estimate the answer's tokens.
-                let tokens = rules::estimate_tokens(&answer);
-                (answer, tokens, None, concurrency)
-            } else {
-                let result = self.solo_chat(&req, pick, &main, events, cancel).await?;
-                (result.content, result.usage.completion_tokens, result.timings, 0)
+        let mut thinking_text = String::new();
+        let (text, completion_tokens, timings, max_concurrency, tokens, prompt_used) = if solo {
+            let used = rendered_tokens.unwrap_or(prompt_x.used_tokens + v2::message_overhead(&messages));
+            let available = pick.context_tokens.saturating_sub(used).max(room);
+            let mut send = sampling.clone();
+            send.max_tokens = Some(send.max_tokens.map_or(available, |m| m.min(available)));
+            let opts = ChatOptions {
+                max_tokens: Some(available),
+                thinking: Some(thinking),
+                sampling: send,
+                top_logprobs: top_n,
+                ..Default::default()
             };
-
+            let messages = v2::with_images(messages, &req.images);
+            let result = self.solo_chat(&messages, &opts, &main, events, cancel, &mut thinking_text).await?;
+            let tokens = if top_n.is_some() { Some(result.tokens.clone()) } else { None };
+            (result.content, result.usage.completion_tokens, result.timings, 0, tokens, result.usage.prompt_tokens)
+        } else {
+            let task = agent_task(&req);
+            let tools = self.tools.with_policies(&res.controls.tools);
+            let (answer, concurrency) = self
+                .run_agents(team.mode == TeamMode::Team, &task, team, main, helper, &tools, gate.as_ref(), events, cancel, thinking)
+                .await?;
+            // Agent runs report no usage: estimate the answer's tokens.
+            let tokens = rules::estimate_tokens(&answer);
+            (answer, tokens, None, concurrency, None, 0)
+        };
         let (prompt_tps, decode_tps) = match timings {
             Some(t) => (Some(t.prompt_per_second), Some(t.predicted_per_second)),
             None => (None, None),
         };
+        engine_x.prompt_tokens = if prompt_used > 0 { prompt_used } else { prompt_x.used_tokens };
+        engine_x.completion_tokens = completion_tokens;
+        engine_x.prompt_tps = prompt_tps;
+        engine_x.decode_tps = decode_tps;
+        log.push(v2::generate_step(&engine_x, tokens.as_deref(), !thinking_text.is_empty(), solo, team, max_concurrency, v2::ms(t)));
+
+        // Learn.
+        let mut recorded = None;
         if let (Some(p), Some(d)) = (prompt_tps, decode_tps)
             && completion_tokens >= MIN_SPEED_SAMPLE_TOKENS
             && p > 0.0
@@ -882,10 +1025,24 @@ impl Harness {
         {
             let mut fb = self.feedback.lock().unwrap_or_else(|e| e.into_inner());
             fb.data.speeds.record(&pick.model_id, &lead.quant, p, d);
-            if let Err(e) = fb.save() {
-                tracing::warn!("saving measured speed: {e:#}");
+            match fb.save() {
+                Ok(()) => recorded = Some(d),
+                Err(e) => tracing::warn!("saving measured speed: {e:#}"),
             }
         }
+        log.push(v2::learn_step(recorded, entry, cls.task));
+
+        let trace = Trace {
+            steps: log.into_steps(),
+            scoreboard: decision.scoreboard.clone(),
+            memory: memory_x,
+            prompt: prompt_x,
+            tokens: tokens.map(|tokens| TokenXray { tokens, top_n: top_n.unwrap_or(0) }),
+            thinking: (!thinking_text.is_empty()).then_some(thinking_text),
+            engine: engine_x,
+            assistant: res.assistant.as_ref().map(|a| a.name.clone()),
+            total_secs: started.elapsed().as_secs_f32(),
+        };
         let reply = Reply {
             text,
             model_id: pick.model_id.clone(),
@@ -897,40 +1054,43 @@ impl Harness {
             completion_tokens,
             secs: started.elapsed().as_secs_f32(),
             max_concurrency,
-            trace: None,
+            trace: Some(Box::new(trace.clone())),
         };
+        events(HarnessEvent::Trace { trace: Box::new(trace) });
         events(HarnessEvent::Done { reply: reply.clone() });
         Ok(reply)
     }
 
-    /// One model, streamed: system prompt, as much history as fits (newest
-    /// first), then the user's turn with files inlined and images as parts.
+    /// One model, streamed, with per-token confidence when `opts.top_logprobs`
+    /// is set: `Delta`, `Reasoning` and `Token` events as they arrive. The
+    /// thinking text is collected into `thinking`.
     async fn solo_chat(
         &self,
-        req: &RespondRequest,
-        pick: &Pick,
+        messages: &[ChatMessage],
+        opts: &ChatOptions,
         client: &ChatClient,
         events: &EventSink,
         cancel: &CancellationToken,
+        thinking: &mut String,
     ) -> anyhow::Result<ChatResult> {
-        let context = pick.context_tokens;
-        let room = rules::answer_room(pick.task).max(MIN_ANSWER_ROOM) + if pick.thinking { THINKING_ROOM } else { 0 };
-        let room = room.min(context / 2);
-        let (messages, prompt_tokens) = chat_messages(req, context, room);
-        let opts = ChatOptions {
-            max_tokens: Some(context.saturating_sub(prompt_tokens).max(room)),
-            thinking: Some(pick.thinking),
-            ..Default::default()
-        };
         let sink = events.clone();
+        let reasoning = Arc::new(Mutex::new(String::new()));
+        let collect = reasoning.clone();
         let mut on_delta = move |d: Delta| match d {
             Delta::Content(text) => sink(HarnessEvent::Delta { text }),
-            Delta::Reasoning(text) => sink(HarnessEvent::Reasoning { text }),
+            Delta::Reasoning(text) => {
+                collect.lock().unwrap_or_else(|e| e.into_inner()).push_str(&text);
+                sink(HarnessEvent::Reasoning { text })
+            }
         };
-        tokio::select! {
-            r = client.chat_stream(&messages, &opts, &mut on_delta) => r,
+        let token_sink = events.clone();
+        let mut on_token = move |token: crate::engine::sampling::TokenInfo| token_sink(HarnessEvent::Token { token });
+        let result = tokio::select! {
+            r = client.chat_stream_tokens(messages, opts, &mut on_delta, &mut on_token) => r,
             _ = cancel.cancelled() => Err(Cancelled.into()),
-        }
+        };
+        thinking.push_str(&reasoning.lock().unwrap_or_else(|e| e.into_inner()));
+        result
     }
 
     /// A solo agent with tools, or a full team. Agent events are forwarded:
@@ -945,6 +1105,7 @@ impl Harness {
         plan: &TeamPlan,
         lead: ChatClient,
         helper: ChatClient,
+        tools: &ToolRegistry,
         gate: &dyn PermissionGate,
         events: &EventSink,
         cancel: &CancellationToken,
@@ -954,7 +1115,7 @@ impl Harness {
         let rt = TeamRuntime {
             lead,
             helper,
-            tools: &self.tools,
+            tools,
             gate,
             events: tx,
             cancel: cancel.clone(),
@@ -1034,6 +1195,18 @@ impl Harness {
         events: &EventSink,
         cancel: &CancellationToken,
     ) -> anyhow::Result<ChatClient> {
+        self.ensure_engine_timed(role, model_id, spec, events, cancel).await.map(|(c, _)| c)
+    }
+
+    /// `ensure_engine`, also returning the load time when the server was (re)started.
+    async fn ensure_engine_timed(
+        &self,
+        role: EngineRole,
+        model_id: &str,
+        spec: EngineSpec,
+        events: &EventSink,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<(ChatClient, Option<f32>)> {
         if self.llama_server.is_none() {
             bail!("{NO_LLAMA_SERVER}");
         }
@@ -1053,13 +1226,16 @@ impl Harness {
             _ = cancel.cancelled() => return Err(Cancelled.into()),
         };
         let after = self.engines.current_spec(role).await;
+        let mut load_secs = None;
         if restart || after != before {
             if !restart {
                 events(loading);
             }
-            events(HarnessEvent::EngineReady { model_id: model_id.to_string(), secs: started.elapsed().as_secs_f32() });
+            let secs = started.elapsed().as_secs_f32();
+            load_secs = Some(secs);
+            events(HarnessEvent::EngineReady { model_id: model_id.to_string(), secs });
         }
-        Ok(client)
+        Ok((client, load_secs))
     }
 
     /// Stop a separate helper engine left from an earlier team, freeing its memory.
@@ -1219,48 +1395,6 @@ fn with_files(text: &str, files: &[FileInput]) -> String {
     out
 }
 
-/// Messages for solo chat and the estimated prompt tokens. History is trimmed
-/// newest-first to fit `context` minus `answer_room`.
-fn chat_messages(req: &RespondRequest, context: u32, answer_room: u32) -> (Vec<ChatMessage>, u32) {
-    let system = if req.files.is_empty() { SYSTEM_PROMPT.to_string() } else { format!("{SYSTEM_PROMPT} {FILES_NOTE}") };
-    let user_text = with_files(&req.text, &req.files);
-    let fixed = rules::estimate_tokens(&system)
-        .saturating_add(rules::estimate_tokens(&user_text))
-        .saturating_add(rules::IMAGE_TOKENS.saturating_mul(req.images.len() as u32))
-        .saturating_add(2 * TURN_OVERHEAD_TOKENS);
-    let mut budget = context.saturating_sub(answer_room).saturating_sub(fixed);
-    let mut used = 0u32;
-    let mut kept: Vec<&Turn> = Vec::new();
-    for turn in req.history.iter().rev() {
-        let cost = rules::estimate_tokens(&turn.text).saturating_add(TURN_OVERHEAD_TOKENS);
-        if cost > budget {
-            break;
-        }
-        budget -= cost;
-        used += cost;
-        kept.push(turn);
-    }
-    kept.reverse();
-
-    let mut messages = vec![ChatMessage::system(system)];
-    messages.extend(kept.into_iter().map(|t| ChatMessage { role: t.role, content: Content::Text(t.text.clone()) }));
-    if req.images.is_empty() {
-        messages.push(ChatMessage::user(user_text));
-    } else {
-        use base64::Engine;
-        let mut parts = vec![serde_json::json!({"type": "text", "text": user_text})];
-        for img in &req.images {
-            let data = base64::engine::general_purpose::STANDARD.encode(&img.bytes);
-            parts.push(serde_json::json!({
-                "type": "image_url",
-                "image_url": {"url": format!("data:{};base64,{data}", img.mime)}
-            }));
-        }
-        messages.push(ChatMessage { role: MsgRole::User, content: Content::Parts(parts) });
-    }
-    (messages, fixed.saturating_add(used))
-}
-
 /// The task text for agents: recent conversation for context, the request,
 /// then attached files as named blocks.
 fn agent_task(req: &RespondRequest) -> String {
@@ -1341,6 +1475,7 @@ fn keep_loaded(cls: &Classification, ctx: &PickContext, best: &Pick, loaded_id: 
         speeds: ctx.speeds,
         allow_download: false,
         curated_only: ctx.curated_only,
+        controls: ctx.controls,
     };
     let mut kept = picker::pick(cls, &sub).ok()?;
     if !kept.fit.fits() || kept.score.total < KEEP_LOADED_SHARE * best.score.total {
@@ -1557,13 +1692,14 @@ mod tests {
             })
             .collect();
         let req = RespondRequest { history, text: "latest question".into(), ..Default::default() };
-        let (messages, prompt) = chat_messages(&req, 4096, 1024);
+        let built = v2_controls::build_prompt(&req, None, &[], 4096, 1024);
+        let (messages, prompt) = (built.messages, built.xray.used_tokens + v2_controls::message_overhead(&[]));
         assert!(prompt <= 4096 - 1024, "prompt {prompt}");
         assert!(messages.len() > 2 && messages.len() < 52);
         // The newest kept turn comes right before the user's turn.
-        let Content::Text(last_history) = &messages[messages.len() - 2].content else { panic!() };
+        let engine::Content::Text(last_history) = &messages[messages.len() - 2].content else { panic!() };
         assert!(last_history.starts_with("turn 49 "), "{last_history}");
-        let Content::Text(user) = &messages.last().unwrap().content else { panic!() };
+        let engine::Content::Text(user) = &messages.last().unwrap().content else { panic!() };
         assert_eq!(user, "latest question");
     }
 
@@ -1584,6 +1720,7 @@ mod tests {
             speeds: None,
             allow_download: false,
             curated_only: true,
+            controls: None,
         };
         let cls = picker::classify_rules(&UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() });
         let best = picker::pick(&cls, &ctx).unwrap();
@@ -1622,6 +1759,7 @@ mod tests {
             speeds: None,
             allow_download: false,
             curated_only: true,
+            controls: None,
         };
         let cls = picker::classify_rules(&UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() });
         let best = picker::pick(&cls, &ctx).unwrap();
@@ -1642,6 +1780,7 @@ mod tests {
             speeds: None,
             allow_download: false,
             curated_only: true,
+            controls: None,
         };
         let cls = as_team_task(picker::classify_rules(&UserRequest {
             text: "Compare the three cities described in the workspace files.".into(),

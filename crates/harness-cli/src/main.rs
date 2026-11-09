@@ -6,6 +6,7 @@
 mod commands;
 mod output;
 mod term;
+mod xray;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -78,6 +79,10 @@ pub enum Command {
     /// Score the picker's sorting on the labeled request set: rules only, and
     /// rules plus a router model.
     Eval(EvalArgs),
+    /// Answer one message and show what happened under the hood: each step as it
+    /// happens, then how it decided, what the model was told, and how sure it was
+    /// of each word.
+    Xray(XrayArgs),
 }
 
 #[derive(Args)]
@@ -109,6 +114,26 @@ pub struct RunArgs {
     /// Attach an image (repeatable).
     #[arg(long = "image", value_name = "FILE")]
     pub images: Vec<PathBuf>,
+    /// Download a better model when one is needed, without asking.
+    #[arg(long)]
+    pub yes: bool,
+    /// Folder agent tools may read (repeatable); writes still ask first.
+    #[arg(long = "root", value_name = "DIR")]
+    pub roots: Vec<PathBuf>,
+    /// Never form an agent team for this message.
+    #[arg(long)]
+    pub solo: bool,
+}
+
+#[derive(Args)]
+pub struct XrayArgs {
+    pub text: String,
+    /// Answer as this assistant (its id in Controls; default: your default assistant).
+    #[arg(long, value_name = "ID")]
+    pub assistant: Option<String>,
+    /// Attach a text or code file (repeatable).
+    #[arg(long = "file", value_name = "FILE")]
+    pub files: Vec<PathBuf>,
     /// Download a better model when one is needed, without asking.
     #[arg(long)]
     pub yes: bool,
