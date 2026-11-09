@@ -17,8 +17,16 @@
 - Chat toggle verified in the main app: conversation stores dials {model_id, on[]} and the controller passes them as overrides.dials.
 - Screenshots in docs/screenshots-v2/brain/.
 
-## Next
-- Click through every flow at desktop + narrow, light + dark; fix issues; screenshots in docs/screenshots-v2/brain/.
+- Also checked: 9B scan (32 layers), dial test bench at 390 px dark, delete with confirmation and "Build it again".
+- Dev server stopped; npm run build clean.
+
+## Next (integration, other owners)
+- Shell (Controls engineer): list brainView and compareView from ui/brain/index.ts and ui/compare/index.ts; then app/dev-brain.html can go.
+- mock.ts sendMessage (X-ray engineer): call dialTone(req.overrides?.dials, req.text, text) and honor overrides.model; then remove the shim in app/dev-brain.html (or answers get toned twice).
+- mock-v2/controls.ts: once addDial/removeDial/listDials/saveControls work, the fallback store in mock-v2/brain.ts stops being used automatically.
+- ChatController builds overrides from chatDialOverrides(conv) only; whoever adds other per-chat overrides must merge, not replace.
+- Seen, not mine: markdown.ts list() crashes (ITEM.exec(block[0]) is null) while the mock team answer streams in chat.
+- Compare: no X-ray links yet (no X-ray drawer in this branch); prompt size and confidence show "not reported" until mock answers carry traces.
 
 ## Decisions
 - Controls mock still throws in this worktree: ui/brain/data.ts falls back to the brain mock's own store only for the mock backend and only on "not built yet" errors.
