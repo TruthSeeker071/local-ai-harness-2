@@ -146,7 +146,7 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
         const on = s.dials.find((x) => x.dial_id === d.id);
         const other = !!lockedModel && lockedModel !== d.model_id;
         const id = `${P}-dial-${d.id}`;
-        const box = h("input", { type: "checkbox", id, checked: !!on, disabled: other }) as HTMLInputElement;
+        const box = h("input", { type: "checkbox", id, checked: !!on, disabled: other, "aria-label": `${d.name} in setup ${label}` }) as HTMLInputElement;
         const slider = h("input", { type: "range", min: "-4", max: "4", step: "0.1", value: String(on?.strength ?? d.recommended_strength), class: "bx-slider", "aria-label": `Strength of ${d.name} in setup ${label}`, hidden: !on }) as HTMLInputElement;
         const val = h("output", { class: "bx-strength-val", hidden: !on, text: signed(Number(slider.value)) });
         box.addEventListener("change", () => {
@@ -334,7 +334,12 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
           setChildren(c.body, renderMarkdown(a.reply.text, { openLink: (u) => void backend.openExternal(u) }));
           c.state.textContent = `${a.reply.secs.toFixed(1)} s`;
           const tps = a.reply.decode_tps ? `${Math.round(a.reply.decode_tps)} word pieces a second` : null;
-          setChildren(c.foot, h("p", { class: "muted small", text: [a.reply.model_name, tps, `${a.reply.completion_tokens} word pieces`].filter(Boolean).join(", ") }));
+          const asked = model && model !== a.reply.model_id ? modelName(models, model) : null;
+          setChildren(
+            c.foot,
+            asked ? h("p", { class: "bx-warn", text: `This setup asked for ${asked}, but ${a.reply.model_name} answered${setup.dials.length ? ", so its brain dials did not apply" : ""}.` }) : null,
+            h("p", { class: "muted small", text: [a.reply.model_name, tps, `${a.reply.completion_tokens} word pieces`].filter(Boolean).join(", ") }),
+          );
           outcomes[side] = { setup, model, answer: a, error: null };
         } catch (e) {
           if (destroyed) return;

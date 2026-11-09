@@ -31,27 +31,35 @@
       const { brainView } = await import("/src/ui/brain/index.ts");
       const { compareView } = await import("/src/ui/compare/index.ts");
       const backend = await createBackend();
-      // Dev only: until MockBackend.sendMessage calls dialTone (the X-ray
-      // engineer's file), apply it here so the dial test bench shows the effect.
-      // Remove this once mock.ts calls dialTone, or answers get toned twice.
+      // Dev only: until MockBackend.sendMessage honors overrides.model and calls
+      // dialTone (the X-ray engineer's file), do both here so the dial test
+      // bench and Compare show the effect. Remove once mock.ts does it, or
+      // answers get toned twice.
       const { dialTone } = await import("/src/backend/mock-v2/brain.ts");
-      const toned = new Map();
+      const names = Object.fromEntries((await backend.listModels()).map((m) => [m.id, m.name]));
+      const shimmed = new Map();
       const send = backend.sendMessage.bind(backend);
       backend.sendMessage = (streamId, req) => {
-        if (req.overrides?.dials?.length) toned.set(streamId, req);
+        if (req.overrides?.dials?.length || req.overrides?.model) shimmed.set(streamId, req);
         return send(streamId, req);
       };
       const listen = backend.onEvent.bind(backend);
       backend.onEvent = (handler) =>
         listen((env) => {
-          const req = toned.get(env.stream_id);
+          const req = shimmed.get(env.stream_id);
           const ev = env.event;
           if (!req) return handler(env);
-          if (ev.type === "delta") return;
+          const tone = !!req.overrides.dials?.length;
+          if (ev.type === "delta" && tone) return;
           if (ev.type === "done") {
-            const text = dialTone(req.overrides.dials, req.text, ev.reply.text) ?? ev.reply.text;
-            handler({ ...env, event: { type: "delta", text } });
-            return handler({ ...env, event: { ...ev, reply: { ...ev.reply, text } } });
+            const reply = { ...ev.reply };
+            const want = req.overrides.model;
+            if (want && names[want]) Object.assign(reply, { model_id: want, model_name: names[want] });
+            if (tone) {
+              reply.text = dialTone(req.overrides.dials, req.text, reply.text) ?? reply.text;
+              handler({ ...env, event: { type: "delta", text: reply.text } });
+            }
+            return handler({ ...env, event: { ...ev, reply } });
           }
           return handler(env);
         });

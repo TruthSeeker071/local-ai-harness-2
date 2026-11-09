@@ -304,12 +304,13 @@ class ScanView {
       h("span", { text: "Big change" }),
     );
     const busiest = this.busiestLayers(scan);
-    setChildren(
-      this.heatBox,
-      h("div", { class: "bx-heat-scroll", tabindex: "0", "aria-label": "Activity heatmap (scrolls sideways)" }, root),
-      legend,
-      busiest ? h("p", { class: "bx-sub", text: busiest }) : null,
-    );
+    const scroller = h("div", { class: "bx-heat-scroll", tabindex: "0", "aria-label": "Activity heatmap (scrolls sideways)" }, root);
+    setChildren(this.heatBox, scroller, legend, busiest ? h("p", { class: "bx-sub", text: busiest }) : null);
+    // On narrow screens keep the chosen word's column in view.
+    if (si >= 0 && scroller.scrollWidth > scroller.clientWidth) {
+      const x = left + si * cw;
+      if (x + cw > scroller.scrollLeft + scroller.clientWidth || x < scroller.scrollLeft) scroller.scrollLeft = Math.max(0, x + cw * 2 - scroller.clientWidth);
+    }
   }
 
   private busiestLayers(scan: BrainScan): string | null {

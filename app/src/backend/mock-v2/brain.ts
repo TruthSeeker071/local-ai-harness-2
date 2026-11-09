@@ -262,10 +262,7 @@ export async function brainScan(ctx: MockV2Context, streamId: string, target: Br
   });
 
   const from = Math.max(0, tokens.length - ACTIVITY_TOKENS);
-  const notes = [
-    "Guesses from early layers are rough: each layer is read with the last layer's word decoder, which early layers were not trained to feed.",
-    "Activity says how much a layer changed its numbers for a word, not what the model is thinking.",
-  ];
+  const notes = ["The text is scanned as the model sees it, including chat markers such as [message start] that the app adds around your message."];
   if (from > 0) notes.push(`Activity covers the last ${ACTIVITY_TOKENS} word pieces of ${tokens.length}.`);
   if (shape.pauses_chat) notes.push("The chat model was paused during the scan to make room in memory; it reloads with your next message.");
   for (const [id, s] of target.dials) {
