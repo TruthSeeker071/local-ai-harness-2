@@ -1212,7 +1212,9 @@ textarea.bx-input {
 .bx-cd {
   position: relative;
   display: flex;
-  margin: 0 0 6px;
+  /* Line up with the composer below (same width and centering). */
+  max-width: 780px;
+  margin: 0 auto 6px;
 }
 
 .bx-cd-btn {

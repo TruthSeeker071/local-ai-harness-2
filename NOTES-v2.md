@@ -9,8 +9,13 @@
 - app/dev-brain.html: dev-only page that mounts brainView and compareView (the shell does not route to them yet).
 - npm run build: clean at start of run 3.
 
-## Run 3
-- Browser check in progress (vite on 127.0.0.1:1431).
+## Run 3 / 4 (browser review, vite on 127.0.0.1:1431, own browser tab)
+- Checked at 1200 px light: dials list, wizard (Formal vs Casual starter, examples, "?" popover, model, build progress), test bench (-1/0/+1 side by side), add to assistant + undo, brain scan (heatmap, word picker, replay walking up layers, explainer), Compare (A with Cheerful vs B on 9B, what differed). All work.
+- Checked dark at 1200 and 390 px: scan, list, Compare. No page-level sideways scroll at 390 px (heatmap and numbers table scroll inside their own boxes).
+- Fixed: heatmap caption said "darker = bigger", wrong in dark mode (the scale flips); now theme-neutral.
+- Fixed: chat "Brain dials" button now lines up with the composer (same max width).
+- Chat toggle verified in the main app: conversation stores dials {model_id, on[]} and the controller passes them as overrides.dials.
+- Screenshots in docs/screenshots-v2/brain/.
 
 ## Next
 - Click through every flow at desktop + narrow, light + dark; fix issues; screenshots in docs/screenshots-v2/brain/.

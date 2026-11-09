@@ -3,7 +3,7 @@
 // X-ray engineer only calls mountBrainScan.
 //
 // Shows (1) a heatmap of layer activity (rows = layers, first at the bottom;
-// columns = the last words of the text; darker = bigger change), (2) the
+// columns = the last words of the text; stronger shade = bigger change), (2) the
 // layer-by-layer guesses for one chosen word with a slider and a play button,
 // and (3) an honest explainer of what both measure and what they do not.
 
@@ -187,7 +187,7 @@ class ScanView {
         "section",
         { class: "bx-section", "aria-label": "Activity by layer" },
         h("div", { class: "bx-section-head" }, labelWithHelp("How much each layer changed each word", "activity", "h3", { class: "bx-h bx-label" })),
-        h("p", { class: "bx-sub", text: "Rows are layers (the first at the bottom, the last at the top); columns are the last words of the text. A darker square means that layer changed its numbers for that word more." }),
+        h("p", { class: "bx-sub", text: "Rows are layers (the first at the bottom, the last at the top); columns are the last words of the text. The stronger the color of a square (see the key below), the more that layer changed its numbers for that word." }),
         this.heatBox,
       ),
       this.lensBox,
