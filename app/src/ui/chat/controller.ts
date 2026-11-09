@@ -3,9 +3,11 @@
 
 import type { AgentEvent, AppEvent, AttachmentData, Backend, Decision, ImageInput, Reply, RespondRequest, Turn } from "../../backend";
 import { newId } from "../dom";
+import { branchFullText, branchPrefix, branchTokens, chosenPiece, compactTokens, compactTrace, replyWithoutTrace, shownIndex, versionOf } from "../xray/model";
 import type { PermissionDialog } from "../permission";
 import {
   Emitter,
+  type AnswerBranch,
   type AssistantMessage,
   type ChatMessage,
   type Conversation,
@@ -36,7 +38,7 @@ interface Active {
   conv: Conversation;
   msg: AssistantMessage;
   streamId: string;
-  kind: "answer" | "download";
+  kind: "answer" | "download" | "rewrite";
 }
 
 /** Owns the conversations and every running answer. */
@@ -239,6 +241,11 @@ export class ChatController {
     delete msg.team;
     delete msg.needsDownload;
     delete msg.feedback;
+    delete msg.trace;
+    delete msg.steps;
+    delete msg.tokens;
+    delete msg.branches;
+    delete msg.shown;
   }
 
   private setBusy(): void {
@@ -255,8 +262,12 @@ export class ChatController {
       const m = msgs[i]!;
       if (m.id === upTo) break;
       if (m.role !== "user") continue;
-      const answer = msgs.find((x): x is AssistantMessage => x.role === "assistant" && x.replyTo === m.id);
-      if (!answer || !answer.text || (answer.status !== "done" && answer.status !== "cancelled")) continue;
+      const found = msgs.find((x): x is AssistantMessage => x.role === "assistant" && x.replyTo === m.id);
+      if (!found) continue;
+      // The version shown in the chat is the one the conversation builds on.
+      const shown = versionOf(found, shownIndex(found));
+      const answer = shown.text && (shown.status === "done" || shown.status === "cancelled") ? shown : versionOf(found, 0);
+      if (!answer.text || (answer.status !== "done" && answer.status !== "cancelled")) continue;
       const names = m.attachments.map((a) => a.name);
       const text = names.length ? `${m.text}\n\n(Attached: ${names.join(", ")})`.trim() : m.text;
       turns.push({ role: "user", text }, { role: "assistant", text: answer.text });
@@ -348,7 +359,8 @@ export class ChatController {
           this.finished.emit({ ok: false, error: `needs download: ${msg.needsDownload.model_id}` });
           break;
         }
-        msg.reply = e.reply;
+        if (!msg.trace && e.reply.trace) msg.trace = compactTrace(e.reply.trace);
+        msg.reply = replyWithoutTrace(e.reply);
         if (e.reply.text) msg.text = e.reply.text;
         msg.status = "done";
         if (msg.team) msg.team.phase = "done";
@@ -371,10 +383,144 @@ export class ChatController {
         this.finish(conv, msg);
         this.finished.emit({ ok: false, error: e.message });
         break;
+      case "step":
+        (msg.steps ??= []).push(e.step);
+        ui?.changed(conv, msg, "strip");
+        break;
+      case "token":
+        (msg.tokens ??= []).push(e.token);
+        break;
+      case "trace":
+        msg.trace = compactTrace(e.trace);
+        break;
       case "setup_done":
       case "download_done":
+      case "brain_progress":
         break;
     }
+  }
+
+  // ---- version 2: rewrite an answer from a chosen word -----------------------------
+
+  /** Shows version `index` of an answer in the chat (0 = the original); later messages build on it. */
+  showVersion(msg: AssistantMessage, index: number): void {
+    const conv = this.store.current;
+    if (!conv || !conv.messages.includes(msg)) return;
+    const n = 1 + (msg.branches?.length ?? 0);
+    if (index < 0 || index >= n || shownIndex(msg) === index) return;
+    if (index === 0) delete msg.shown;
+    else msg.shown = index;
+    this.ui?.changed(conv, msg, "body", "strip", "foot");
+    announce(index === 0 ? "Showing the original answer" : `Showing rewrite ${index}`);
+    void this.save(conv, false);
+  }
+
+  /**
+   * Rewrites version `from` of an answer from word piece `at`, writing `word` there
+   * and letting the same model carry on. The new version is kept next to the others
+   * and shown in the chat.
+   */
+  async rewrite(msg: AssistantMessage, from: number, at: number, word: string): Promise<void> {
+    const conv = this.store.current;
+    if (this.active || !conv || !conv.messages.includes(msg)) return;
+    const user = conv.messages.find((m): m is UserMessage => m.role === "user" && m.id === msg.replyTo);
+    const source = versionOf(msg, from);
+    const original = source.tokens[at];
+    const modelId = source.reply?.model_id ?? source.trace?.engine.model_id ?? msg.reply?.model_id ?? msg.trace?.engine.model_id ?? msg.decision?.pick.model_id;
+    if (!user || !original || !modelId || !word) return;
+    const prefix = branchPrefix(source.tokens, at, word);
+    const branch: AnswerBranch = {
+      id: newId(),
+      from,
+      at,
+      replaced: original.text,
+      word,
+      text: prefix,
+      tokens: [...source.tokens.slice(0, at), chosenPiece(original, word)],
+      prefixChars: prefix.length,
+      status: "streaming",
+      steps: [],
+      time: Date.now(),
+    };
+    (msg.branches ??= []).push(branch);
+    msg.shown = msg.branches.length;
+    const streamId = this.streams.open((e) => this.onRewriteEvent(conv, msg, branch, e));
+    this.active = { conv, msg, streamId, kind: "rewrite" };
+    this.setBusy();
+    this.ui?.changed(conv, msg, "body", "strip", "foot");
+    announce(`Rewriting from "${word.trim()}"`);
+    try {
+      await this.backend.branchMessage(streamId, { request: this.request(conv, user), answer_prefix: prefix, model_id: modelId, sampling: null });
+    } catch (e) {
+      this.streams.close(streamId);
+      this.onRewriteEvent(conv, msg, branch, { type: "error", message: errText(e) });
+    }
+  }
+
+  private onRewriteEvent(conv: Conversation, msg: AssistantMessage, b: AnswerBranch, e: AppEvent): void {
+    const ui = this.ui;
+    switch (e.type) {
+      case "step":
+        (b.steps ??= []).push(e.step);
+        ui?.changed(conv, msg, "strip");
+        break;
+      case "delta":
+        b.text += e.text;
+        ui?.changed(conv, msg, "body");
+        break;
+      case "token":
+        b.tokens.push(e.token);
+        break;
+      case "trace":
+        b.trace = compactTrace(e.trace);
+        break;
+      case "permission":
+        this.permissions.ask(this.active?.streamId ?? "", e.request_id, e.request);
+        break;
+      case "done": {
+        const keep = b.tokens.slice(0, b.at + 1);
+        b.text = branchFullText(b.text.slice(0, b.prefixChars), e.reply.text, b.text);
+        b.tokens = compactTokens(branchTokens(b, keep, b.trace?.tokens?.tokens ?? e.reply.trace?.tokens?.tokens));
+        if (!b.trace && e.reply.trace) b.trace = compactTrace(e.reply.trace);
+        if (b.trace?.tokens) b.trace = { ...b.trace, tokens: null };
+        b.reply = replyWithoutTrace({ ...e.reply, text: b.text });
+        b.status = "done";
+        if (b.trace?.steps.length) delete b.steps;
+        this.endRewrite(conv, msg);
+        announce("The rewrite is ready");
+        break;
+      }
+      case "error":
+        if (e.message === "cancelled") {
+          b.status = "cancelled";
+        } else {
+          b.status = "error";
+          b.error = e.message;
+        }
+        b.tokens = compactTokens(b.tokens);
+        if (b.status === "error" && b.text.length <= b.prefixChars && msg.branches?.[msg.branches.length - 1] === b) {
+          // Nothing was written: drop it and go back to the version it came from.
+          msg.branches.pop();
+          if (!msg.branches.length) delete msg.branches;
+          if (b.from) msg.shown = b.from;
+          else delete msg.shown;
+        }
+        this.endRewrite(conv, msg);
+        if (b.status === "error") toast(`Could not rewrite the answer: ${e.message}`, "error");
+        break;
+      default:
+        break;
+    }
+  }
+
+  private endRewrite(conv: Conversation, msg: AssistantMessage): void {
+    const streamId = this.active?.msg === msg && this.active.kind === "rewrite" ? this.active.streamId : null;
+    if (streamId) this.permissions.dropStream(streamId);
+    if (this.active?.msg === msg) this.active = null;
+    this.setBusy();
+    this.ui?.changed(conv, msg, "body", "strip", "foot");
+    conv.updated = Date.now();
+    void this.save(conv, true);
   }
 
   private team(msg: AssistantMessage): TeamState {
@@ -475,6 +621,10 @@ export class ChatController {
   }
 
   private finish(conv: Conversation, msg: AssistantMessage): void {
+    // The trace holds the steps and word confidence once; drop the live copies.
+    if (msg.trace?.steps.length) delete msg.steps;
+    if (msg.trace?.tokens?.tokens.length) delete msg.tokens;
+    else if (msg.tokens) msg.tokens = compactTokens(msg.tokens);
     const streamId = msg.live?.streamId;
     if (streamId) this.permissions.dropStream(streamId);
     msg.live = undefined;
