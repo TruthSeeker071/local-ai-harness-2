@@ -761,6 +761,193 @@ select {
   }
 }
 
+/* Version 2 shell: app name, screen navigation, the screen area */
+
+.sidebar {
+  overflow-y: auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 6px;
+  flex: none;
+}
+
+.brand-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+  font-size: 15px;
+  flex: none;
+}
+
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.brand-name {
+  font-weight: 650;
+  font-size: 14.5px;
+}
+
+.brand-sub {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.view-nav {
+  padding: 6px 8px 4px;
+  flex: none;
+}
+
+.view-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1px;
+}
+
+.view-link {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.view-link:hover {
+  background: var(--bg-hover);
+}
+
+.view-link.current {
+  background: var(--accent-soft);
+}
+
+.view-link.current .view-icon,
+.view-link.current .view-title {
+  color: var(--accent);
+}
+
+.view-icon {
+  margin-top: 1px;
+  color: var(--muted);
+  flex: none;
+}
+
+.view-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.view-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.view-blurb {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.unsaved-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+  flex: none;
+}
+
+.sidebar-top {
+  border-top: 1px solid var(--border);
+  margin-top: 6px;
+  padding: 12px 12px 6px 16px;
+  flex: none;
+}
+
+.chats-head {
+  flex: 1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sidebar-top .new-chat {
+  flex: none;
+}
+
+.sidebar .conv-nav {
+  min-height: 96px;
+}
+
+.sidebar .machine-card {
+  flex: none;
+}
+
+.sidebar-foot {
+  padding: 0 10px 12px;
+  flex: none;
+}
+
+.app-settings-btn {
+  width: 100%;
+  justify-content: flex-start;
+}
+
+.screen-host {
+  position: relative; /* contains absolutely placed screen-reader text, so it scrolls with the screen */
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  outline: none;
+}
+
+.view-root {
+  min-height: 100%;
+}
+
+@media print {
+  .sidebar,
+  .sidebar-scrim,
+  .topbar {
+    display: none !important;
+  }
+  .shell {
+    display: block;
+    height: auto;
+    overflow: visible;
+  }
+  .main,
+  .screen-host {
+    overflow: visible;
+    height: auto;
+  }
+}
+
 /* Chat column */
 
 .chat {

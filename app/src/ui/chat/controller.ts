@@ -286,6 +286,7 @@ export class ChatController {
       images,
       allow_download: false,
       force_solo: false,
+      assistant_id: conv.assistant_id ?? null,
     };
   }
 

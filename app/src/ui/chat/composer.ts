@@ -1,11 +1,15 @@
 // The message box: auto-growing textarea, attachments (button and drag and drop),
 // Enter to send, Shift+Enter for a new line, Send turns into Stop while busy.
+// Version 2: an assistant chooser per chat (sets RespondRequest.assistant_id).
 
+import "../../styles/controls.css";
 import type { AttachmentData, Backend } from "../../backend";
+import { hub } from "../controls/store";
 import { h, setChildren } from "../dom";
 import { fmtBytes } from "../format";
 import { icon } from "../icons";
 import { toast } from "../toast";
+import { shell } from "../views/shell";
 
 /** What the composer needs from the chat. */
 export interface ComposerHost {
@@ -26,6 +30,10 @@ export class Composer {
   private hint = h("div", { class: "composer-hint" });
   private attachments: AttachmentData[] = [];
   private reading = 0;
+  private chooser = h("select", { class: "select", id: "asst-chooser", title: "The assistant answers the next message in this chat" });
+  private chooserWrap = h("label", { class: "asst-chooser", for: "asst-chooser", hidden: true }, "Answering as", this.chooser);
+  /** The assistant chosen for a chat that has not started yet (null = the default). */
+  private pendingAssistant: string | null = null;
 
   constructor(
     private backend: Backend,
@@ -59,9 +67,44 @@ export class Composer {
       { class: "composer" },
       this.chips,
       h("div", { class: "composer-row" }, this.attachBtn, this.textarea, this.sendBtn),
-      this.hint,
+      h("div", { class: "composer-foot" }, this.chooserWrap, this.hint),
     );
+    this.chooser.addEventListener("change", () => {
+      const v = this.chooser.value || null;
+      const conv = shell.store?.current;
+      if (conv) conv.assistant_id = v;
+      else this.pendingAssistant = v;
+    });
+    hub.on(() => this.renderChooser());
+    shell.store?.on("current", () => {
+      const conv = shell.store?.current ?? null;
+      // A chat that was just started by sending takes the choice made before it existed.
+      if (conv && conv.assistant_id === undefined && conv.messages.length === 0) conv.assistant_id = this.pendingAssistant;
+      if (!conv) this.pendingAssistant = null;
+      this.renderChooser();
+    });
     this.refresh();
+    this.renderChooser();
+  }
+
+  /** Re-draws the assistant chooser from the saved assistants and the current chat. */
+  private renderChooser(): void {
+    const c = hub.saved;
+    if (!c || c.assistants.length === 0) {
+      this.chooserWrap.hidden = true;
+      return;
+    }
+    const conv = shell.store?.current ?? null;
+    let value = conv ? (conv.assistant_id ?? null) : this.pendingAssistant;
+    if (value && !c.assistants.some((a) => a.id === value)) value = null;
+    const def = c.default_assistant ? c.assistants.find((a) => a.id === c.default_assistant) : undefined;
+    setChildren(
+      this.chooser,
+      h("option", { value: "", text: def ? `Default: ${def.icon} ${def.name}` : "Default: plain assistant", selected: value === null }),
+      c.assistants.map((a) => h("option", { value: a.id, text: `${a.icon} ${a.name}`, selected: a.id === value })),
+    );
+    this.chooser.value = value ?? "";
+    this.chooserWrap.hidden = false;
   }
 
   /** Puts focus in the text box. */
