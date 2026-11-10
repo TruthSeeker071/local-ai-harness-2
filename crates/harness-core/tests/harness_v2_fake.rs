@@ -469,3 +469,33 @@ async fn brain_dials_reach_the_engine_and_the_trace() {
     assert!(reply.trace.unwrap().engine.dials.is_empty());
     h.shutdown().await;
 }
+
+/// Acceptance 2: the priorities preview shows a different pick before saving,
+/// and once saved the next message follows it.
+#[tokio::test]
+async fn saved_priorities_change_the_next_message_like_the_preview_said() {
+    let _turn = FAKE.lock().await;
+    let Some(f) = fake() else { return };
+    fake_install(f.dir.path(), "qwen3.5-9b", "Q4_K_M");
+    let h = Harness::open(f.cfg.clone()).await.expect("open");
+    let text = "hi, what's a good name for a cat?";
+    let req = UserRequest { text: text.into(), ..Default::default() };
+    let before = h.what_if(&req, &h.controls(), None).await.unwrap().pick.unwrap().model_id;
+    // Speed is already near its best for both installed models on this Mac;
+    // caring about memory headroom (and less about quality) favors the small one.
+    let mut fast = h.controls();
+    fast.priorities.quality = 0.3;
+    fast.priorities.speed = 2.0;
+    fast.priorities.headroom = 2.0;
+    let preview = h.what_if(&req, &fast, None).await.unwrap().pick.unwrap().model_id;
+    assert_ne!(preview, before, "the preview shows a different pick");
+
+    let send = || {
+        let req = RespondRequest { text: text.into(), force_solo: true, ..Default::default() };
+        h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new())
+    };
+    assert_eq!(send().await.unwrap().model_id, before, "unsaved previews change nothing");
+    h.save_controls(fast).expect("valid");
+    assert_eq!(send().await.unwrap().model_id, preview, "the next message follows the saved priorities");
+    h.shutdown().await;
+}

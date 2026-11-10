@@ -56,9 +56,10 @@ async fn live_respond_xray_with_an_assistant() {
     let _turn = LIVE.lock().await;
     let Some((_dir, cfg)) = live() else { return };
     let h = Harness::open(cfg).await.expect("open");
-    h.save_controls(pirate(&h.controls())).expect("valid controls");
 
-    // Without the assistant: a plain answer that knows nothing about the user.
+    // Before the assistant and its memory note exist: a plain answer that knows
+    // nothing about the user. (Memory notes apply to every chat once saved, so
+    // the baseline comes first.)
     let ask = |text: &str, assistant: Option<&str>| RespondRequest {
         text: text.into(),
         assistant_id: assistant.map(str::to_string),
@@ -68,6 +69,7 @@ async fn live_respond_xray_with_an_assistant() {
     let quiet = || Recorder::default().sink();
     let plain = h.respond(ask("What is the capital of France?", None), gate(), quiet(), CancellationToken::new()).await.unwrap();
     let plain_name = h.respond(ask("What is my name?", None), gate(), quiet(), CancellationToken::new()).await.unwrap();
+    h.save_controls(pirate(&h.controls())).expect("valid controls");
 
     // With it: the examples set the habit, the memory note answers the question.
     let named = h.respond(ask("What is my name?", Some("pirate")), gate(), quiet(), CancellationToken::new()).await.unwrap();
