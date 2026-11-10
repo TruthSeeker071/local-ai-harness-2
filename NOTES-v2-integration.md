@@ -22,8 +22,14 @@
 - Step 4: first full `cargo test --workspace` (LAH_LLAMA_SERVER=target/debug/llama-server): 451 passed, 1 failed, 3 ignored. Failure: harness_v2_live asserted the plain answer does not know "Sam" after the memory note was saved, but memory notes apply to every chat by design (prompt.rs); the baseline now runs before saving. Passes.
 - Added fake test saved_priorities_change_the_next_message_like_the_preview_said (acceptance 2: preview differs, unsaved changes nothing, saved one is followed).
 
+- Step 4: real app smoke run (debug build, temp LAH_DATA_DIR, 2B hard-linked) done on commit 84e4c50: ok true, xray.trace_event true, all_steps true (9 step events), confidences true; snapshot and JSON in docs/screenshots-v2/app/ (WIP commit c30b4f1).
+- Run 3 (resumed): v1 data folder snapshot taken before any run; newest file there is from Oct 27 (before v2 work).
+- Run 3: cargo test --workspace (LAH_LLAMA_SERVER=target/debug/llama-server): 453 passed, 0 failed, 3 ignored (network fetch, Hugging Face download, logprob overhead measurement). All live 2B tests ran (no skips).
+- Run 3: npm test 25/25 pass; npm run build passes.
+- Acceptance 7 confirmed in code: ask_before_web_after_reading defaults to true (controls.rs), respond applies it (harness.rs with_policies), call_checked enforces it, controls_tools.rs tests it.
+
 ## Next
-- Step 4: cargo test --workspace (live), npm test/build, real app smoke run, acceptance 1-9, v1 build + data folder check.
+- Step 4: acceptance 1-9 evidence (CLI harness2 xray on the 2B, facade tests), v1 build, data folder compare after runs.
 
 ## Findings
 - app/src-tauri/binaries/llama-server-* finds its dylibs only in a bundle or target/Frameworks (rpath @loader_path, ../Frameworks), not binaries/lib; tests use LAH_LLAMA_SERVER or PATH (Homebrew) for answers.
