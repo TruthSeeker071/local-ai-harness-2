@@ -515,6 +515,14 @@ async fn brain_dials_reach_the_engine_and_the_trace() {
     let engine = trace.step(StepKind::Engine).unwrap();
     assert!(engine.summary.contains("Cheerful at +1.50"), "{}", engine.summary);
 
+    // The choice wheel's next-word chances never come from a dialed engine.
+    h.next_words(None, "The capital of France is", 5).await.expect("next words");
+    assert!(!f.args().contains("control-vector"), "the wheel restarted the engine plain: {}", f.args());
+    let again = Overrides { dials: Some(vec![serde_json::from_value(json!({"dial_id": "cheerful", "strength": 1.5})).unwrap()]), ..Default::default() };
+    let req = RespondRequest { text: "hello there".into(), overrides: Some(again), ..Default::default() };
+    h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.expect("answer");
+    assert!(f.args().contains("control-vector"));
+
     let req = RespondRequest { text: "hello again".into(), ..Default::default() };
     let reply = h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.expect("answer");
     assert!(!f.args().contains("control-vector"), "restarted without the dial: {}", f.args());

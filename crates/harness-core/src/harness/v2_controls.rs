@@ -1116,14 +1116,19 @@ impl Harness {
         let catalog = self.catalog();
         let installed = self.store.installed(&catalog);
         let loaded = self.loaded(EngineRole::Main, &installed).await;
+        // An engine still running with the last message's brain dials would
+        // give dialed chances: it is restarted plain (same model) below.
+        let dialed = self.engines.current_spec(EngineRole::Main).await.is_some_and(|s| s.extra_args.iter().any(|a| a.starts_with("--control-vector")));
         if let Some(l) = &loaded
             && model_id.is_none_or(|id| id == l.model_id)
+            && !dialed
             && let Some(c) = self.engines.client(EngineRole::Main).await
         {
             return Ok((c, l.model_id.clone()));
         }
         let id = match model_id {
             Some(id) => id.to_string(),
+            None if dialed && loaded.is_some() => loaded.as_ref().map(|l| l.model_id.clone()).unwrap_or_default(),
             None => {
                 let set: HashSet<String> = unique_ids(&installed).into_iter().collect();
                 self.best_installed_chat(&self.hardware(), &catalog, &set)?
