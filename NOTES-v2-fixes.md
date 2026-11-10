@@ -26,8 +26,12 @@ Fixing the findings in NOTES-v2-security-review.md (S1-S10) and NOTES-v2-ux-revi
 - Scripted browser check (mock backend, vite 127.0.0.1:1431, built-in browser): Compare ran A then B, both answers got "X-ray this answer", the drawer opened on "How it decided" with the mock's new summary, no console errors. Scroll position not measurable (the pane was hidden, viewport 0).
 - First full run found my own live test asking for max_tokens 12, below the per-message minimum of 16 (S6 check working); test fixed to 16.
 
+- Final checks: cargo test --workspace --no-fail-fast with LAH_LLAMA_SERVER=target/debug/llama-server: 469 passed, 0 failed, 3 ignored (public web fetch, Hugging Face download, logprob overhead). npm test 30/30, npm run build passes. Real-app smoke run (npm run tauri dev, temp LAH_DATA_DIR, 2B symlinked, LAH_E2E_AUTOSEND): ok true, 9 step events, confidences true, first word "The" 0.984, answer "The capital of France is Paris.", chip "Qwen 3.5 2B · chat · 65 word pieces/s"; docs/screenshots-v2/app/ updated. No llama-server, lah-brain, vite or app process left. Version 1: repo clean at e6b4103, nothing in its data folder modified today.
+
 ## Next
-- U3 dial undo, U4 reset group, U5 markdown in word views.
-- Cheap minors, then full test run, npm test/build, real-app E2E smoke.
+- Nothing open from the reviews except the items listed as not done below.
 
 ## Findings / disagreements
+- U2 and U8 were partly mock artifacts: the real what_if already picked downloaded models first, and the real "Fits in memory" weight is always 1. The mock was fixed to match, and the real UI gained the download hint and clearer labels.
+- Not done (judged not cheap or not worth the risk here): Download button inside the preview (U2); default scan word other than the first word (U6); upright choice-wheel labels, the 1 s drawer delay, plain before/after History details (U17); refusing Allow for risky tools (S7); cutting oversized memory notes in the prompt builder (S6, now bounded by the 50 x 400 character caps); build date next to dial names (U13).
+- Brain jobs always hold the engines alone, even on a Mac with room for both: a message could otherwise load a bigger model mid-scan. Chat waits with a plain line while a scan or dial build runs.

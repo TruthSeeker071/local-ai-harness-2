@@ -15,11 +15,11 @@
     "hardware": {
       "ai_budget_bytes": 12713115648,
       "arch": "aarch64",
-      "available_memory_bytes": 6732644352,
-      "battery_percent": 100,
+      "available_memory_bytes": 7403290624,
+      "battery_percent": 13,
       "chip": "Apple M1 Pro",
       "cpu_cores": 8,
-      "free_disk_bytes": 84913455104,
+      "free_disk_bytes": 77533642752,
       "gpus": [
         {
           "name": "Apple M1 Pro",
@@ -237,9 +237,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 83% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 83% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.8313409,
               "weight": 0
             }
@@ -297,9 +297,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.05,
               "weight": 0
             }
@@ -358,9 +358,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.05,
               "weight": 0
             }
@@ -419,9 +419,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.05,
               "weight": 0
             }
@@ -480,9 +480,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.05,
               "weight": 0
             }
@@ -541,9 +541,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 60% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 60% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.59638315,
               "weight": 0
             }
@@ -602,9 +602,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.05,
               "weight": 0
             }
@@ -663,9 +663,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.7674895,
               "weight": 0
             }
@@ -692,7 +692,7 @@
               "explain": "A tight fit: needs about 12.4 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
               "key": "fit",
               "label": "Fits in memory",
-              "value": 0.7589787,
+              "value": 0.8051362,
               "weight": 1
             },
             {
@@ -724,9 +724,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 28% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 28% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.28112906,
               "weight": 0
             }
@@ -753,7 +753,7 @@
               "explain": "A tight fit: needs about 12.7 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
               "key": "fit",
               "label": "Fits in memory",
-              "value": 0.73747116,
+              "value": 0.78232056,
               "weight": 1
             },
             {
@@ -785,9 +785,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 26% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 26% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.26016393,
               "weight": 0
             }
@@ -846,9 +846,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.7739223,
               "weight": 0
             }
@@ -907,9 +907,9 @@
               "weight": 1
             },
             {
-              "explain": "Leaves about 55% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "explain": "Leaves about 55% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
               "key": "headroom",
-              "label": "Leaves memory free",
+              "label": "Room for other apps",
               "value": 0.5499254,
               "weight": 0
             }
@@ -942,12 +942,13 @@
   "ok": true,
   "reply": {
     "completion_tokens": 8,
-    "decode_tps": 68.77917,
+    "decode_tps": 64.58578,
+    "files_read": false,
     "max_concurrency": 0,
     "model_id": "qwen3.5-2b",
     "model_name": "Qwen 3.5 2B",
-    "prompt_tps": 324.01645,
-    "secs": 2.1436136,
+    "prompt_tps": 322.71762,
+    "secs": 2.3728898,
     "task": "chat",
     "team": false,
     "text": "The capital of France is Paris.",
@@ -955,14 +956,14 @@
       "engine": {
         "completion_tokens": 8,
         "context_tokens": 16384,
-        "decode_tps": 68.77917,
+        "decode_tps": 64.58578,
         "dials": [],
-        "load_secs": 1.827286,
+        "load_secs": 2.0297105,
         "model_file": "Qwen3.5-2B-Q4_K_M.gguf",
         "model_id": "qwen3.5-2b",
         "model_name": "Qwen 3.5 2B",
         "prompt_tokens": 57,
-        "prompt_tps": 324.01645,
+        "prompt_tps": 322.71762,
         "quant": "Q4_K_M",
         "restarted": true,
         "sampling": {
@@ -1053,9 +1054,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 83% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 83% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.8313409,
                 "weight": 0
               }
@@ -1113,9 +1114,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.05,
                 "weight": 0
               }
@@ -1174,9 +1175,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.05,
                 "weight": 0
               }
@@ -1235,9 +1236,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.05,
                 "weight": 0
               }
@@ -1296,9 +1297,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.05,
                 "weight": 0
               }
@@ -1357,9 +1358,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 60% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 60% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.59638315,
                 "weight": 0
               }
@@ -1418,9 +1419,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.05,
                 "weight": 0
               }
@@ -1479,9 +1480,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.7674895,
                 "weight": 0
               }
@@ -1508,7 +1509,7 @@
                 "explain": "A tight fit: needs about 12.4 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
                 "key": "fit",
                 "label": "Fits in memory",
-                "value": 0.7589787,
+                "value": 0.8051362,
                 "weight": 1
               },
               {
@@ -1540,9 +1541,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 28% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 28% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.28112906,
                 "weight": 0
               }
@@ -1569,7 +1570,7 @@
                 "explain": "A tight fit: needs about 12.7 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
                 "key": "fit",
                 "label": "Fits in memory",
-                "value": 0.73747116,
+                "value": 0.78232056,
                 "weight": 1
               },
               {
@@ -1601,9 +1602,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 26% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 26% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.26016393,
                 "weight": 0
               }
@@ -1662,9 +1663,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.7739223,
                 "weight": 0
               }
@@ -1723,9 +1724,9 @@
                 "weight": 1
               },
               {
-                "explain": "Leaves about 55% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "explain": "Leaves about 55% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Room for other apps\" in Controls.",
                 "key": "headroom",
-                "label": "Leaves memory free",
+                "label": "Room for other apps",
                 "value": 0.5499254,
                 "weight": 0
               }
@@ -1761,7 +1762,7 @@
             {
               "explain": "Memory other apps are not using at the moment.",
               "label": "Free right now",
-              "value": "6.7 GB"
+              "value": "7.4 GB"
             },
             {
               "explain": "On battery or when hot, the app prefers smaller models to save power and heat.",
@@ -1775,7 +1776,7 @@
             }
           ],
           "kind": "machine",
-          "ms": 13,
+          "ms": 30,
           "summary": "This Mac has 16 GB of memory, about 12.7 GB of it usable for AI right now, and it is plugged in and cool.",
           "title": "Checked this Mac"
         },
@@ -1866,7 +1867,7 @@
             }
           ],
           "kind": "choose",
-          "ms": 14,
+          "ms": 16,
           "summary": "Qwen 3.5 2B is the strongest model for chat that fits this Mac (66/100).",
           "title": "Chose a model"
         },
@@ -1958,31 +1959,31 @@
             },
             {
               "label": "Creativity (temperature)",
-              "value": "model default"
+              "value": "engine default"
             },
             {
               "label": "Focus (top-p)",
-              "value": "model default"
+              "value": "engine default"
             },
             {
               "label": "Word choices kept (top-k)",
-              "value": "model default"
+              "value": "engine default"
             },
             {
               "label": "Drop unlikely words (min-p)",
-              "value": "model default"
+              "value": "engine default"
             },
             {
               "label": "Avoid repeating (repeat penalty)",
-              "value": "model default"
+              "value": "engine default"
             },
             {
               "label": "Try new topics (presence penalty)",
-              "value": "model default"
+              "value": "engine default"
             },
             {
-              "label": "Answer length limit (max tokens)",
-              "value": "model default"
+              "label": "Answer length limit (word pieces)",
+              "value": "engine default"
             },
             {
               "label": "Fixed seed (seed)",
@@ -1995,8 +1996,8 @@
             }
           ],
           "kind": "engine",
-          "ms": 1827,
-          "summary": "Loaded Qwen 3.5 2B (Q4_K_M) in 1.8 seconds, with room for 16,384 tokens.",
+          "ms": 2029,
+          "summary": "Loaded Qwen 3.5 2B in 2.0 seconds, with room for 16,384 word pieces.",
           "title": "Loaded the model"
         },
         {
@@ -2008,12 +2009,12 @@
             {
               "explain": "How fast new words appeared.",
               "label": "Writing speed",
-              "value": "69 tokens per second"
+              "value": "65 tokens per second"
             },
             {
               "explain": "How fast the model read what it was given.",
               "label": "Reading speed",
-              "value": "324 tokens per second"
+              "value": "323 tokens per second"
             },
             {
               "explain": "How likely the model found each word it wrote, on average (from its own probabilities).",
@@ -2032,8 +2033,8 @@
             }
           ],
           "kind": "generate",
-          "ms": 282,
-          "summary": "Wrote 8 tokens at about 69 tokens per second. It was at least 90% sure of 100% of its tokens.",
+          "ms": 290,
+          "summary": "Wrote 8 tokens at about 65 tokens per second. It was at least 90% sure of 100% of its tokens.",
           "title": "Wrote the answer"
         },
         {
@@ -2244,7 +2245,7 @@
         ],
         "top_n": 5
       },
-      "total_secs": 2.143613
+      "total_secs": 2.3728893
     }
   },
   "status": {
@@ -2294,11 +2295,11 @@
     "hardware": {
       "ai_budget_bytes": 12713115648,
       "arch": "aarch64",
-      "available_memory_bytes": 4830445568,
-      "battery_percent": 100,
+      "available_memory_bytes": 4723965952,
+      "battery_percent": 13,
       "chip": "Apple M1 Pro",
       "cpu_cores": 8,
-      "free_disk_bytes": 84910182400,
+      "free_disk_bytes": 77535711232,
       "gpus": [
         {
           "name": "Apple M1 Pro",
