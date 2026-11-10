@@ -149,6 +149,7 @@ export function modelRows(installed: Set<string>, measured: Record<string, numbe
     size_bytes: m.size_bytes,
     license: m.license,
     installed: installed.has(m.id),
+    installed_elsewhere: null,
     fit: m.fit,
     est_tokens_per_sec: measured[m.id] ?? m.tps,
     speed_measured: m.id in measured,

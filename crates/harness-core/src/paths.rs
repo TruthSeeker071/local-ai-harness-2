@@ -2,8 +2,8 @@
 //! identifier so the CLI and the app share one data folder.
 //!
 //! Version 2 has its own data folder (settings, conversations, steering dials,
-//! logs) so it never touches version 1's, but it reuses version 1's models
-//! folder when one exists: model files are many GB and identical.
+//! logs, its own downloaded models) so it never writes to version 1's, but it
+//! reads version 1's model files when they exist: they are many GB and identical.
 use std::path::PathBuf;
 
 pub const APP_ID: &str = "com.localaiharness.v2";
@@ -24,22 +24,31 @@ pub fn app_data_dir() -> PathBuf {
         .join(APP_ID)
 }
 
-/// Downloaded model files: `<models>/<model-id>/<file>`. In order: the
-/// `LAH_MODELS_DIR` environment variable; `<data>/models` when `LAH_DATA_DIR`
-/// is set (tests); version 1's models folder when it exists; else
-/// `<data>/models`.
+/// Version 2's own model files: `<models>/<model-id>/<file>`. Downloads go
+/// here and Remove deletes only from here. `LAH_MODELS_DIR` overrides it in
+/// debug builds (the app scrubs it in release builds); else `<data>/models`.
+/// Version 1's folder is never returned: see `shared_models_dir`.
 pub fn models_dir() -> PathBuf {
     if let Some(p) = std::env::var_os("LAH_MODELS_DIR") {
         return PathBuf::from(p);
     }
-    if std::env::var_os("LAH_DATA_DIR").is_some() {
-        return app_data_dir().join("models");
+    app_data_dir().join("models")
+}
+
+/// Version 1's models folder, when it exists. Version 2 only reads model
+/// files from it (never downloads, removes or writes there).
+pub fn v1_models_folder() -> Option<PathBuf> {
+    dirs::data_local_dir().map(|d| d.join(V1_APP_ID).join("models")).filter(|d| d.is_dir())
+}
+
+/// The read-only model folder the app and CLI share with version 1: None when
+/// `LAH_DATA_DIR` or `LAH_MODELS_DIR` is set, so test runs see only their own
+/// models.
+pub fn shared_models_dir() -> Option<PathBuf> {
+    if std::env::var_os("LAH_DATA_DIR").is_some() || std::env::var_os("LAH_MODELS_DIR").is_some() {
+        return None;
     }
-    let v1 = dirs::data_local_dir().map(|d| d.join(V1_APP_ID).join("models"));
-    match v1 {
-        Some(dir) if dir.is_dir() => dir,
-        _ => app_data_dir().join("models"),
-    }
+    v1_models_folder()
 }
 
 /// Cached copy of the hosted model catalog.

@@ -61,8 +61,10 @@ impl Settings {
     pub fn harness_config(&self, data_dir: &Path) -> HarnessConfig {
         HarnessConfig {
             data_dir: data_dir.to_path_buf(),
-            // Share version 1's model files; tests with LAH_DATA_DIR keep their own.
+            // Own downloads in this app's data folder; version 1's model files are
+            // only read (not at all when LAH_DATA_DIR is set, so tests keep their own).
             models_dir: Some(harness_core::paths::models_dir()),
+            shared_models_dir: harness_core::paths::shared_models_dir(),
             agents_enabled: self.agents_enabled,
             router: self.router,
             workspace_roots: self.workspace_roots.clone(),

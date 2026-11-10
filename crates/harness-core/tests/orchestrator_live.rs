@@ -45,7 +45,7 @@ fn live_setup() -> Option<(PathBuf, PathBuf)> {
         return None;
     };
     let model = std::env::var_os("LAH_DEV_MODEL").map(PathBuf::from).unwrap_or_else(|| {
-        harness_core::paths::models_dir().join("qwen3.5-2b").join("Qwen3.5-2B-Q4_K_M.gguf")
+        harness_core::paths::v1_models_folder().unwrap_or_else(harness_core::paths::models_dir).join("qwen3.5-2b").join("Qwen3.5-2B-Q4_K_M.gguf")
     });
     if !model.is_file() {
         eprintln!("note: dev model {} not found, skipping live orchestrator test", model.display());

@@ -311,3 +311,35 @@ async fn agent_tools_never_reach_the_data_folder_inside_a_shared_folder() {
     assert!(notes.ok && notes.text.contains("shared notes"), "{}", notes.text);
     h.shutdown().await;
 }
+
+/// Version 1's models folder is only read: a model found there is installed
+/// for version 2, but Remove refuses it in plain words and leaves the file.
+#[tokio::test]
+async fn remove_model_never_deletes_version_1s_copy() {
+    let dir = data_dir(false).unwrap();
+    let v1 = tempfile::tempdir().unwrap();
+    let catalog = harness_core::catalog::Catalog::embedded();
+    let entry = catalog.get(DEV_MODEL_ID).unwrap();
+    let file = entry.default_file();
+    let shared = v1.path().join(DEV_MODEL_ID).join(&file.hf_file);
+    std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    std::fs::File::create(&shared).unwrap().set_len(file.size_bytes).unwrap();
+
+    let mut cfg = config(&dir, Some("mac-16gb"));
+    cfg.shared_models_dir = Some(v1.path().to_path_buf());
+    let h = Harness::open(cfg).await.unwrap();
+    let found: Vec<_> = h.installed().into_iter().filter(|m| m.model_id == DEV_MODEL_ID).collect();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].source, harness_core::store::InstallSource::Version1);
+
+    let err = h.remove_model(DEV_MODEL_ID).await.unwrap_err().to_string();
+    assert!(err.contains("belongs to Local AI Harness 1"), "{err}");
+    assert!(shared.is_file(), "version 1's file must stay");
+
+    // An own copy is removed; version 1's stays.
+    fake_install(&dir, DEV_MODEL_ID, &file.quant);
+    h.remove_model(DEV_MODEL_ID).await.unwrap();
+    assert!(!dir.path().join("models").join(DEV_MODEL_ID).exists());
+    assert!(shared.is_file());
+    h.shutdown().await;
+}

@@ -13,7 +13,7 @@ pub const DEV_MODEL_FILE: &str = "Qwen3.5-2B-Q4_K_M.gguf";
 pub fn dev_model() -> Option<PathBuf> {
     let path = std::env::var_os("LAH_DEV_MODEL")
         .map(PathBuf::from)
-        .unwrap_or_else(|| harness_core::paths::models_dir().join(DEV_MODEL_ID).join(DEV_MODEL_FILE));
+        .unwrap_or_else(|| harness_core::paths::v1_models_folder().unwrap_or_else(harness_core::paths::models_dir).join(DEV_MODEL_ID).join(DEV_MODEL_FILE));
     path.is_file().then_some(path)
 }
 

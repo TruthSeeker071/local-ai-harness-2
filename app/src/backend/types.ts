@@ -44,7 +44,7 @@ export type Capability = "chat" | "code" | "vision" | "tool_use" | "reasoning" |
 export type Role = "lead" | "helper" | "router";
 
 /** store.rs InstallSource. */
-export type InstallSource = "harness" | "lm_studio" | "hf_cache";
+export type InstallSource = "harness" | "lm_studio" | "hf_cache" | "version1";
 
 /** agents/permission.rs PermissionDecision. */
 export type PermissionDecision = "allow" | "allow_session" | "deny";
@@ -327,6 +327,8 @@ export interface ModelRow {
   size_bytes: number;
   license: License;
   installed: boolean;
+  /** Who owns the installed copy when this app has none ("Local AI Harness 1"); it is never removed from here. */
+  installed_elsewhere?: string | null;
   fit: FitVerdict;
   est_tokens_per_sec: number | null;
   /** True when est_tokens_per_sec was measured on this Mac (speed test or answers). */

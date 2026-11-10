@@ -37,6 +37,20 @@ pub enum InstallSource {
     LmStudio,
     /// Hugging Face hub cache (`~/.cache/huggingface/hub`).
     HfCache,
+    /// Version 1's models folder, read only (`paths::shared_models_dir`).
+    Version1,
+}
+
+impl InstallSource {
+    /// Who owns a copy that is not ours, in plain words; None for our own.
+    pub fn owner_label(self) -> Option<&'static str> {
+        match self {
+            InstallSource::Harness => None,
+            InstallSource::LmStudio => Some("LM Studio"),
+            InstallSource::HfCache => Some("the Hugging Face cache"),
+            InstallSource::Version1 => Some("Local AI Harness 1"),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,6 +95,9 @@ pub struct ModelStore {
     lmstudio_roots: Vec<PathBuf>,
     /// Hugging Face hub cache, laid out as `<hub>/models--<org>--<repo>/snapshots/<rev>/<file>`.
     hf_hub: Option<PathBuf>,
+    /// Another app's models folder (version 1's), laid out like `root`. Only
+    /// read: downloads and removes never touch it.
+    shared_root: Option<PathBuf>,
 }
 
 impl ModelStore {
@@ -98,7 +115,15 @@ impl ModelStore {
             scan_external: true,
             lmstudio_roots,
             hf_hub: default_hf_hub(home.as_deref()),
+            shared_root: None,
         }
+    }
+
+    /// Also read model files from `shared` (version 1's models folder), never
+    /// writing or deleting there. Ignored when it is our own root.
+    pub fn with_shared_root(mut self, shared: Option<PathBuf>) -> ModelStore {
+        self.shared_root = shared.filter(|s| *s != self.root);
+        self
     }
 
     pub fn with_base_url(mut self, base_url: &str) -> ModelStore {
@@ -228,7 +253,8 @@ impl ModelStore {
         })
     }
 
-    /// Delete our own copy of a model (never touches LM Studio or HF cache files).
+    /// Delete our own copy of a model (never touches version 1's, LM Studio or
+    /// HF cache files).
     pub fn remove(&self, entry: &ModelEntry) -> std::io::Result<()> {
         if !is_plain_name(&entry.id) {
             return Err(std::io::Error::new(
@@ -245,6 +271,9 @@ impl ModelStore {
     /// Every place this file may already be, in order of preference.
     fn locations(&self, entry: &ModelEntry, file: &ModelFile) -> Vec<(PathBuf, InstallSource)> {
         let mut out = vec![(self.path_for(entry, file), InstallSource::Harness)];
+        if let Some(shared) = &self.shared_root {
+            out.push((shared.join(&entry.id).join(&file.hf_file), InstallSource::Version1));
+        }
         if !self.scan_external {
             return out;
         }

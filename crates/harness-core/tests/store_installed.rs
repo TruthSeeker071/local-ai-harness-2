@@ -246,3 +246,41 @@ fn remove_deletes_only_our_folder() {
     store.remove(&e).unwrap();
     assert!(store.find(&other, "Q4_K_M").is_some());
 }
+
+#[test]
+fn version_1_folder_is_read_but_never_removed() {
+    let fx = Fixture::new();
+    let v1 = fx.root.parent().unwrap().join("v1").join("models");
+    let q4 = model_file("Q4_K_M", "org/A-GGUF", "A-Q4_K_M.gguf", 1000);
+    let e = entry("model-a", vec![q4.clone()], None);
+    let shared = v1.join("model-a").join("A-Q4_K_M.gguf");
+    write(&shared, 1000);
+    let store = fx.store().with_shared_root(Some(v1.clone()));
+
+    let got = store.find(&e, "Q4_K_M").unwrap();
+    assert_eq!((got.source, got.path.clone()), (InstallSource::Version1, shared.clone()));
+    assert_eq!(InstallSource::Version1.owner_label(), Some("Local AI Harness 1"));
+    // Downloads land in our own folder, never in version 1's.
+    assert_eq!(store.path_for(&e, &q4), fx.root.join("model-a").join("A-Q4_K_M.gguf"));
+
+    store.remove(&e).unwrap();
+    assert!(shared.is_file(), "removing must never touch version 1's copy");
+    assert_eq!(store.find(&e, "Q4_K_M").unwrap().source, InstallSource::Version1);
+
+    // Our own copy wins over version 1's, and removing it leaves version 1's.
+    write(&store.path_for(&e, &q4), 1000);
+    assert_eq!(store.find(&e, "Q4_K_M").unwrap().source, InstallSource::Harness);
+    store.remove(&e).unwrap();
+    assert!(shared.is_file());
+    assert_eq!(store.find(&e, "Q4_K_M").unwrap().source, InstallSource::Version1);
+}
+
+#[test]
+fn version_2_models_folder_is_never_version_1s() {
+    // Unless overridden for tests, models_dir is inside version 2's data folder.
+    if std::env::var_os("LAH_MODELS_DIR").is_none() {
+        let own = harness_core::paths::models_dir();
+        assert!(own.starts_with(harness_core::paths::app_data_dir()), "{own:?}");
+        assert!(!own.to_string_lossy().contains(harness_core::paths::V1_APP_ID), "{own:?}");
+    }
+}

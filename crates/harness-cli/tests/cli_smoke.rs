@@ -37,7 +37,7 @@ fn json(out: &Output) -> Value {
 fn linked_data_dir() -> Option<tempfile::TempDir> {
     let model = std::env::var_os("LAH_DEV_MODEL")
         .map(PathBuf::from)
-        .unwrap_or_else(|| harness_core::paths::models_dir().join(DEV_MODEL_ID).join(DEV_MODEL_FILE));
+        .unwrap_or_else(|| harness_core::paths::v1_models_folder().unwrap_or_else(harness_core::paths::models_dir).join(DEV_MODEL_ID).join(DEV_MODEL_FILE));
     if !model.is_file() || harness_core::engine::find_llama_server().is_none() {
         eprintln!("note: dev model or llama-server missing, skipping");
         return None;

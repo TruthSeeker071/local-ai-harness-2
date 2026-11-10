@@ -12,6 +12,7 @@ use harness_core::agents::orchestrator::Cancelled;
 use harness_core::agents::PermissionDecision;
 use harness_core::catalog::{Capability, License, Role};
 use harness_core::feedback::{Signal, SpeedSample};
+use harness_core::store::InstallSource;
 use harness_core::harness::{EventSink, HarnessEvent, NeedsDownload, RespondRequest, Status};
 use harness_core::memory::{self, FitVerdict};
 use harness_core::task::TaskKind;
@@ -242,6 +243,9 @@ pub struct ModelRow {
     pub size_bytes: u64,
     pub license: License,
     pub installed: bool,
+    /// Who owns the installed copy when this app has none of its own ("Local
+    /// AI Harness 1", "LM Studio" ...). Such a copy is only read, never removed.
+    pub installed_elsewhere: Option<String>,
     /// Fit of the default file at the minimum context, one sequence.
     pub fit: FitVerdict,
     /// Measured speed when known, else the estimate (None when it does not fit).
@@ -286,6 +290,11 @@ pub async fn list_models(state: State<'_, AppState>) -> CmdResult<Vec<ModelRow>>
             size_bytes: file.size_bytes,
             license: m.license.clone(),
             installed: !mine.is_empty(),
+            installed_elsewhere: if mine.iter().any(|i| i.source == InstallSource::Harness) {
+                None
+            } else {
+                mine.first().and_then(|i| i.source.owner_label()).map(str::to_string)
+            },
             fit,
             est_tokens_per_sec,
             speed_measured: measured.is_some(),

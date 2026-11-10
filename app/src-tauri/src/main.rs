@@ -30,6 +30,10 @@ const TESTING_ENV: &[&str] = &[
     "LAH_LLAMA_SERVER",
     "LAH_APPLE_ROUTER",
     "LAH_CATALOG_URL",
+    // Version 2: the brain tool (run with the user's texts and model) and the
+    // models folder (read, downloaded into, removed from).
+    "LAH_BRAIN",
+    "LAH_MODELS_DIR",
 ];
 
 /// Debug builds and builds with the `e2e` feature honor `TESTING_ENV`; release
@@ -176,6 +180,8 @@ mod tests {
         unsafe { apply_testing_env_policy(true) };
         assert!(commands::E2eConfig::from_env().exit_after, "debug and e2e builds keep them");
         assert_eq!(harness_core::engine::find_llama_server(), Some(fake.clone()));
+        assert_eq!(harness_core::xray::find_brain_tool(), Some(fake.clone()));
+        assert_eq!(harness_core::paths::models_dir(), fake);
 
         // SAFETY: as above.
         unsafe { apply_testing_env_policy(false) };
@@ -184,6 +190,8 @@ mod tests {
         assert_ne!(harness_core::paths::app_data_dir(), fake);
         assert_ne!(harness_core::engine::find_llama_server(), Some(fake.clone()));
         assert_ne!(router_status::find_apple_helper(), Some(fake.clone()));
+        assert_ne!(harness_core::xray::find_brain_tool(), Some(fake.clone()));
+        assert_ne!(harness_core::paths::models_dir(), fake);
         assert!(TESTING_ENV.iter().all(|name| std::env::var_os(name).is_none()));
     }
 }

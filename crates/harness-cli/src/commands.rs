@@ -95,11 +95,21 @@ async fn run_command(cli: &Cli) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// The model store for `eval`: its own data folder's models, or this app's
+/// models plus version 1's (read only).
+fn eval_store(cli: &Cli, data_dir: &std::path::Path) -> ModelStore {
+    match cli.data_dir {
+        Some(_) => ModelStore::new(data_dir.join("models")),
+        None => ModelStore::new(harness_core::paths::models_dir()).with_shared_root(harness_core::paths::shared_models_dir()),
+    }
+}
+
 /// Harness for the global flags; `roots` become the agents' workspace folders.
 pub(crate) async fn open(cli: &Cli, roots: &[PathBuf]) -> anyhow::Result<Harness> {
     let mut cfg = HarnessConfig::default();
     if cli.data_dir.is_none() {
         cfg.models_dir = Some(harness_core::paths::models_dir());
+        cfg.shared_models_dir = harness_core::paths::shared_models_dir();
     }
     if let Some(dir) = &cli.data_dir {
         cfg.data_dir = dir.clone();
@@ -914,7 +924,7 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
             EvalRouter::None => return Ok(None),
             EvalRouter::Loaded => {
                 let engines = engines.clone().expect("engines for the loaded model");
-                let store = ModelStore::new(if cli.data_dir.is_some() { data_dir.join("models") } else { harness_core::paths::models_dir() });
+                let store = eval_store(cli, &data_dir);
                 eprintln!("loading {} as the router...", args.router_model);
                 eval::load_router_model(&engines, &store, &catalog, &args.router_model).await?;
                 Box::new(LoadedModelRouter::new(engines))
@@ -929,7 +939,7 @@ async fn eval(cli: &Cli, args: &EvalArgs) -> anyhow::Result<ExitCode> {
             }
             EvalRouter::Arch => {
                 let engines = engines.clone().expect("engines for Arch-Router");
-                let router = ArchRouter::new(engines, ModelStore::new(if cli.data_dir.is_some() { data_dir.join("models") } else { harness_core::paths::models_dir() }), catalog.get(ARCH_ROUTER_ID).cloned());
+                let router = ArchRouter::new(engines, eval_store(cli, &data_dir), catalog.get(ARCH_ROUTER_ID).cloned());
                 if router.model_path().is_none() {
                     bail!(
                         "{ARCH_ROUTER_ID} is not downloaded. Read its license first (commercial use needs a separate license from DigitalOcean), then: harness pull {ARCH_ROUTER_ID}"

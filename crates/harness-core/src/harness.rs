@@ -28,7 +28,7 @@ use crate::picker::{
     self, rules, Attachment, AttachmentKind, Candidate, Classification, Pick, PickContext, PickError, RouterModel,
     UserRequest,
 };
-use crate::store::{DownloadProgress, InstalledModel, ModelStore, StoreError};
+use crate::store::{DownloadProgress, InstallSource, InstalledModel, ModelStore, StoreError};
 use crate::task::TaskKind;
 use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
@@ -69,10 +69,14 @@ pub enum RouterChoice {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HarnessConfig {
     pub data_dir: PathBuf,
-    /// Where model files live. None: `<data_dir>/models`. The app and CLI pass
-    /// `paths::models_dir()`, which shares version 1's models folder.
+    /// Where this app's own model files live (downloads, removes). None:
+    /// `<data_dir>/models`. The app and CLI pass `paths::models_dir()`.
     #[serde(default)]
     pub models_dir: Option<PathBuf>,
+    /// A folder of model files that is only read, never written: version 1's
+    /// (`paths::shared_models_dir()`).
+    #[serde(default)]
+    pub shared_models_dir: Option<PathBuf>,
     /// None: `engine::find_llama_server()`.
     pub llama_server: Option<PathBuf>,
     /// Hardware profile to simulate instead of scanning (CLI `--sim`).
@@ -95,6 +99,7 @@ impl Default for HarnessConfig {
         HarnessConfig {
             data_dir: crate::paths::app_data_dir(),
             models_dir: None,
+            shared_models_dir: None,
             llama_server: None,
             simulate: None,
             catalog_url: None,
@@ -367,7 +372,7 @@ impl Harness {
         let cfg_controls_path = cfg.data_dir.join("controls.json");
         let catalog = Catalog::load(&catalog_path);
         let models_dir = cfg.models_dir.clone().unwrap_or_else(|| cfg.data_dir.join("models"));
-        let store = ModelStore::new(models_dir.clone());
+        let store = ModelStore::new(models_dir.clone()).with_shared_root(cfg.shared_models_dir.clone());
         let llama_server = cfg.llama_server.clone().or_else(engine::find_llama_server);
         if llama_server.is_none() {
             tracing::warn!("{NO_LLAMA_SERVER}");
@@ -397,7 +402,7 @@ impl Harness {
             // Never downloaded here: while the user has not downloaded it, rules are used.
             RouterChoice::ArchRouter => Some(Box::new(ArchRouter::new(
                 engines.clone(),
-                ModelStore::new(models_dir.clone()),
+                ModelStore::new(models_dir.clone()).with_shared_root(cfg.shared_models_dir.clone()),
                 catalog.get(ARCH_ROUTER_ID).cloned(),
             ))),
             // Errors (so rules are used) when the helper or Apple Intelligence is unavailable.
@@ -651,13 +656,23 @@ impl Harness {
         Ok(outcome)
     }
 
-    /// Delete the harness's own copy of a model (never LM Studio or Hugging
-    /// Face cache files), first stopping any engine that runs one of its files.
+    /// Delete the harness's own copy of a model (never version 1's, LM Studio
+    /// or Hugging Face cache files), first stopping any engine that runs one
+    /// of its files. A model that only another app holds is refused in plain
+    /// words.
     pub async fn remove_model(&self, model_id: &str) -> anyhow::Result<()> {
         let catalog = self.catalog();
         let entry = catalog.get(model_id).ok_or_else(|| anyhow!("unknown model {model_id:?}"))?;
+        let copies: Vec<InstalledModel> =
+            self.store.installed(&catalog).into_iter().filter(|m| m.model_id == entry.id).collect();
+        if let Some(first) = copies.first()
+            && copies.iter().all(|m| m.source != InstallSource::Harness)
+        {
+            let owner = first.source.owner_label().unwrap_or("another app");
+            bail!("{} belongs to {owner}, so this app does not remove it. Remove it there if you no longer need it.", entry.name);
+        }
         let files: Vec<PathBuf> =
-            self.store.installed(&catalog).into_iter().filter(|m| m.model_id == entry.id).map(|m| m.path).collect();
+            copies.into_iter().filter(|m| m.source == InstallSource::Harness).map(|m| m.path).collect();
         for role in [EngineRole::Main, EngineRole::Helper] {
             if let Some(spec) = self.engines.current_spec(role).await
                 && files.contains(&spec.model_path)

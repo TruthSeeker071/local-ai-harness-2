@@ -378,7 +378,9 @@ export class SettingsDrawer {
     ];
     const facts = [fmtBytes(m.size_bytes), fitLabel(m.fit), m.est_tokens_per_sec ? `about ${fmtTps(m.est_tokens_per_sec)}` : ""].filter(Boolean).join(" · ");
     let action: HTMLElement | null = null;
-    if (m.installed) {
+    if (m.installed && m.installed_elsewhere) {
+      action = h("span", { class: "small muted", text: `Shared from ${m.installed_elsewhere}. Remove it there if you no longer need it.` });
+    } else if (m.installed) {
       if (this.confirmRemove === m.id) {
         action = h(
           "div",
