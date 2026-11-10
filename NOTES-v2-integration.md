@@ -13,9 +13,12 @@
 - Step 2: reserved assistant id "plain": controls::PLAIN_ASSISTANT, validate() refuses it, resolve() treats it as no assistant; UI validation; chooser shows "No assistant (plain answers)" when a default exists. Rust tests added.
 - Step 2: markdown list() lazy continuation crash fixed (itemOf), regression test.
 
+- Step 2: brain_facade build+delete test un-ignored (passes). Live brain tests serialized (a scan beside an engine failed when run in parallel).
+- Step 2: BUG fixed: respond's dial_path joined "dials/x.gguf" onto <data>/dials (dials/dials/x.gguf), so saved dials were always skipped as "file missing". Now relative to the data folder. Fake test brain_dials_reach_the_engine_and_the_trace (args carry --control-vector-scaled FILE:1.5 and range 12 17; trace lists the dial; next message restarts without). Live test live_dial_changes_answers_through_respond on the 2B: -1.5 gloomy, 0 neutral, +1.5 energetic.
+
 ## Next
-- Step 2: brain_facade ignored tests; dials in respond (live).
 - Step 3: Tauri v2 commands. Step 4: verify.
 
 ## Findings
+- app/src-tauri/binaries/llama-server-* finds its dylibs only in a bundle or target/Frameworks (rpath @loader_path, ../Frameworks), not binaries/lib; tests use LAH_LLAMA_SERVER or PATH (Homebrew) for answers.
 - Fresh checkout: run scripts/build-brain.sh before cargo build (tauri build script needs binaries/lah-brain-aarch64-apple-darwin).

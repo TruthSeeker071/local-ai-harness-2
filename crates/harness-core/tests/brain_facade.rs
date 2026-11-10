@@ -3,9 +3,7 @@
 //! of `lah-brain` in app/src-tauri/binaries (found beside the llama-server the
 //! config names), and skip with a note otherwise.
 //!
-//! `build_dial` and `delete_dial` save through `Harness::save_controls`
-//! (branch v2/core); their full runs are `#[ignore]`d until that is merged:
-//! `cargo test --test brain_facade -- --ignored`.
+//! `build_dial` and `delete_dial` save through `Harness::save_controls`.
 
 mod harness_support;
 
@@ -13,6 +11,9 @@ use harness_core::controls::{Controls, Dial};
 use harness_core::harness::{BrainTarget, DialDraft, Harness, HarnessConfig, HarnessEvent};
 use harness_support::{config, data_dir, Recorder, DEV_MODEL_ID};
 use std::path::{Path, PathBuf};
+
+/// Live jobs run one at a time (a scan and an engine side by side can run out of memory).
+static LIVE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn binaries() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri/binaries")
@@ -110,6 +111,7 @@ async fn brain_jobs_explain_what_is_missing() {
 
 #[tokio::test]
 async fn live_brain_scan_through_the_harness() {
+    let _turn = LIVE.lock().await;
     let Some(dir) = data_dir(true) else { return };
     let Some(cfg) = brain_config(&dir) else { return };
     let h = Harness::open(cfg).await.unwrap();
@@ -136,6 +138,7 @@ async fn live_brain_scan_through_the_harness() {
 
 #[tokio::test]
 async fn live_brain_scan_with_a_saved_dial() {
+    let _turn = LIVE.lock().await;
     let Some(dir) = data_dir(true) else { return };
     let Some(cfg) = brain_config(&dir) else { return };
     // A dial built by the tool directly, listed in controls.json (no save_controls needed).
@@ -170,6 +173,7 @@ async fn live_brain_scan_with_a_saved_dial() {
 
 #[tokio::test]
 async fn live_build_dial_rejects_blank_examples_before_running() {
+    let _turn = LIVE.lock().await;
     let Some(dir) = data_dir(true) else { return };
     let Some(cfg) = brain_config(&dir) else { return };
     let h = Harness::open(cfg).await.unwrap();
@@ -182,8 +186,8 @@ async fn live_build_dial_rejects_blank_examples_before_running() {
 }
 
 #[tokio::test]
-#[ignore = "needs Harness::save_controls (branch v2/core)"]
 async fn live_build_then_delete_a_dial() {
+    let _turn = LIVE.lock().await;
     let Some(dir) = data_dir(true) else { return };
     let Some(cfg) = brain_config(&dir) else { return };
     let h = Harness::open(cfg).await.unwrap();
@@ -228,4 +232,63 @@ async fn live_build_then_delete_a_dial() {
     assert!(after.assistant("sunny").unwrap().dials.is_empty());
     assert!(!h.dial_path(&built).exists());
     assert!(h.dial_path(&again).is_file());
+}
+
+/// Acceptance 6 through the facade: a dial built from cheerful versus gloomy
+/// examples, then the same message (greedy, thinking off, no instructions)
+/// answered at -1.5, 0 and +1.5. The dial reaches the engine (the answers
+/// differ only by strength) and the trace lists it.
+#[tokio::test]
+async fn live_dial_changes_answers_through_respond() {
+    let _turn = LIVE.lock().await;
+    use harness_core::agents::permission::DenyAll;
+    use harness_core::harness::{Overrides, RespondRequest, RouterChoice};
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+
+    let Some(dir) = data_dir(true) else { return };
+    let Some(cfg) = brain_config(&dir) else { return };
+    // Answers come from the llama-server the other live tests use
+    // (LAH_LLAMA_SERVER, else PATH): the staged one in binaries/ finds its
+    // dylibs only inside the app bundle (or target/Frameworks).
+    let Some(server) = harness_support::llama_server() else { return };
+    let h = Harness::open(cfg).await.unwrap();
+    let request: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/brain-evidence/dial-cheerful-gloomy.request.json")).unwrap(),
+    )
+    .unwrap();
+    let examples = |k: &str| -> Vec<String> { request[k].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect() };
+    let dial = h
+        .build_dial(
+            DialDraft { name: "Cheerful".into(), description: String::new(), positive: examples("positive"), negative: examples("negative"), model_id: DEV_MODEL_ID.into() },
+            Recorder::default().sink(),
+        )
+        .await
+        .unwrap();
+
+    let answer_cfg = HarnessConfig { llama_server: Some(server), router: RouterChoice::Off, ..config(&dir, None) };
+    let h = Harness::open(answer_cfg).await.unwrap();
+    let mut answers = Vec::new();
+    for strength in [-1.5f32, 0.0, 1.5] {
+        let over: Overrides = serde_json::from_value(serde_json::json!({
+            "model": DEV_MODEL_ID,
+            "sampling": {"temperature": 0.0, "seed": 1, "max_tokens": 60, "thinking": "off"},
+            "dials": [{"dial_id": dial.id, "strength": strength}]
+        }))
+        .unwrap();
+        let req = RespondRequest { text: "Write one sentence about Monday morning.".into(), force_solo: true, overrides: Some(over), ..Default::default() };
+        let reply = h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.unwrap();
+        let trace = reply.trace.clone().unwrap();
+        if strength == 0.0 {
+            assert!(trace.engine.dials.is_empty(), "strength 0 applies nothing");
+        } else {
+            assert!(trace.engine.dials.iter().any(|d| d.dial_id == dial.id && d.strength == strength), "{:?}", trace.engine.dials);
+        }
+        eprintln!("{strength:+}: {}", reply.text);
+        answers.push(reply.text);
+    }
+    assert_ne!(answers[0], answers[1], "-1.5 changes the answer");
+    assert_ne!(answers[2], answers[1], "+1.5 changes the answer");
+    assert_ne!(answers[0], answers[2]);
+    h.shutdown().await;
 }

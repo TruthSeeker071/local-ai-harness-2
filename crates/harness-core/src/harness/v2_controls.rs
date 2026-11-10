@@ -236,14 +236,22 @@ pub(super) struct DialPlan {
     pub notes: Vec<String>,
 }
 
-/// A dial file inside `<data>/dials` (relative paths are taken from there;
-/// anything outside it, or with "..", is refused).
+/// A dial file inside `<data>/dials`. Saved controls store it relative to the
+/// data folder ("dials/x.gguf", as `Controls::validate` requires and
+/// `build_dial` writes); a bare name is taken from the dials folder; anything
+/// outside it, or with "..", is refused.
 fn dial_path(data_dir: &Path, file: &Path) -> Option<PathBuf> {
     let dir = data_dir.join("dials");
     if file.components().any(|c| matches!(c, Component::ParentDir)) {
         return None;
     }
-    let path = if file.is_absolute() { file.to_path_buf() } else { dir.join(file) };
+    let path = if file.is_absolute() {
+        file.to_path_buf()
+    } else if file.starts_with("dials") {
+        data_dir.join(file)
+    } else {
+        dir.join(file)
+    };
     path.starts_with(&dir).then_some(path)
 }
 
@@ -1320,6 +1328,7 @@ mod tests {
     fn dial_files_stay_in_the_dials_folder() {
         let data = Path::new("/data");
         assert_eq!(dial_path(data, Path::new("a.gguf")), Some(PathBuf::from("/data/dials/a.gguf")));
+        assert_eq!(dial_path(data, Path::new("dials/c.gguf")), Some(PathBuf::from("/data/dials/c.gguf")), "as saved controls store it");
         assert_eq!(dial_path(data, Path::new("/data/dials/b.gguf")), Some(PathBuf::from("/data/dials/b.gguf")));
         assert_eq!(dial_path(data, Path::new("/etc/passwd")), None);
         assert_eq!(dial_path(data, Path::new("../x.gguf")), None);

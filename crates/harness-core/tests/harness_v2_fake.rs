@@ -426,3 +426,46 @@ async fn what_if_previews_a_different_pick_without_running_anything() {
     assert!(big.pick.is_some() && big.summary.contains("research"), "{}", big.summary);
     assert!(h.what_if(&req, &h.controls(), Some("mac-3gb")).await.is_err());
 }
+
+/// A brain dial chosen for one message restarts the engine with the control
+/// vector (`--control-vector-scaled FILE:STRENGTH` and its layer range) and
+/// is listed in the trace; the next message without it restarts without it.
+#[tokio::test]
+async fn brain_dials_reach_the_engine_and_the_trace() {
+    let _turn = FAKE.lock().await;
+    let Some(f) = fake() else { return };
+    let h = Harness::open(f.cfg.clone()).await.expect("open");
+    let dials_dir = f.cfg.data_dir.join("dials");
+    std::fs::create_dir_all(&dials_dir).unwrap();
+    std::fs::write(dials_dir.join("cheerful.gguf"), b"stand-in control vector").unwrap();
+    let mut c = h.controls();
+    c.dials.push(
+        serde_json::from_value(json!({
+            "id": "cheerful", "name": "Cheerful", "description": "+ cheerful, - gloomy",
+            "positive": ["What a lovely day!"], "negative": ["Everything is grey."],
+            "model_id": DEV_MODEL_ID, "file": "dials/cheerful.gguf",
+            "layer_start": 12, "layer_end": 17, "recommended_strength": 1.5,
+            "created": "2026-11-09T12:00:00Z"
+        }))
+        .unwrap(),
+    );
+    h.save_controls(c).expect("valid");
+
+    let over = Overrides { dials: Some(vec![serde_json::from_value(json!({"dial_id": "cheerful", "strength": 1.5})).unwrap()]), ..Default::default() };
+    let req = RespondRequest { text: "hello there".into(), overrides: Some(over), ..Default::default() };
+    let reply = h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.expect("answer");
+    let args = f.args();
+    let file = dials_dir.join("cheerful.gguf");
+    assert!(args.contains(&format!("--control-vector-scaled {}:1.5", file.display())), "{args}");
+    assert!(args.contains("--control-vector-layer-range 12 17"), "{args}");
+    let trace = reply.trace.unwrap();
+    assert!(trace.engine.dials.iter().any(|d| d.dial_id == "cheerful" && d.strength == 1.5), "{:?}", trace.engine.dials);
+    let engine = trace.step(StepKind::Engine).unwrap();
+    assert!(engine.summary.contains("Cheerful at +1.50"), "{}", engine.summary);
+
+    let req = RespondRequest { text: "hello again".into(), ..Default::default() };
+    let reply = h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.expect("answer");
+    assert!(!f.args().contains("control-vector"), "restarted without the dial: {}", f.args());
+    assert!(reply.trace.unwrap().engine.dials.is_empty());
+    h.shutdown().await;
+}
