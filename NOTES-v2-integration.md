@@ -27,10 +27,16 @@
 - Run 3: cargo test --workspace (LAH_LLAMA_SERVER=target/debug/llama-server): 453 passed, 0 failed, 3 ignored (network fetch, Hugging Face download, logprob overhead measurement). All live 2B tests ran (no skips).
 - Run 3: npm test 25/25 pass; npm run build passes.
 - Acceptance 7 confirmed in code: ask_before_web_after_reading defaults to true (controls.rs), respond applies it (harness.rs with_policies), call_checked enforces it, controls_tools.rs tests it.
+- Run 3: acceptance 1 via `harness2 xray` on the 2B (temp data folder): 9 steps, scoreboard of 12 models, 2 labeled prompt parts with exact token counts, first word "The" 98% (alternatives "Paris" 1%). Saved to docs/screenshots-v2/xray/cli-xray-france-2b.txt.
+- Run 3: CLI fix: the scoreboard said "the score multiplies the factors" but "Leaves memory free" (priority 0 by default) is not counted; it now prints "Not counted in the score (priority 0): Leaves memory free." (the app already marks it "ignored").
+- Run 3: acceptance tests rerun with output: assistant ("Ahoy! Paris, matey." / "Ahoy, Sam!" vs plain answers; 8 labeled parts), branch ("My favorite fruit is the apple..."), dial through respond (-1.5 gloomy, 0, +1.5 energetic), Paris scan, saved priorities follow the preview. All pass.
+- Run 3: version 1 `cargo build -p harness-cli` passes, `harness scan --sim mac-16gb` runs, v1 git status unchanged. v1 data folder identical before and after (file list, sizes, mtimes); nothing there newer than 2026-10-28.
 
 ## Next
-- Step 4: acceptance 1-9 evidence (CLI harness2 xray on the 2B, facade tests), v1 build, data folder compare after runs.
+- Nothing left in steps 1-4; see Findings for open items.
 
 ## Findings
 - app/src-tauri/binaries/llama-server-* finds its dylibs only in a bundle or target/Frameworks (rpath @loader_path, ../Frameworks), not binaries/lib; tests use LAH_LLAMA_SERVER or PATH (Homebrew) for answers.
 - Fresh checkout: run scripts/build-brain.sh before cargo build (tauri build script needs binaries/lah-brain-aarch64-apple-darwin).
+- Without LAH_LLAMA_SERVER the CLI live test run_answers_with_the_dev_model fails after 281 s on Homebrew's older llama-server (build 11429); with the bundled build 11476 it passes in seconds.
+- The real app smoke run was not repeated in run 3 (app code unchanged since that run on 84e4c50).

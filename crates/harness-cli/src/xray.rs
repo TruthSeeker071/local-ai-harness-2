@@ -123,6 +123,10 @@ pub fn print_trace(t: &Trace) {
         if !weights.is_empty() {
             println!("   Your priorities: {}.", weights.join(", "));
         }
+        let ignored: Vec<&str> = first.factors.iter().filter(|f| f.weight.abs() < 1e-6).map(|f| f.label.as_str()).collect();
+        if !ignored.is_empty() {
+            println!("   Not counted in the score (priority 0): {}.", ignored.join(", "));
+        }
         for n in &t.scoreboard.notes {
             println!("   Note: {n}");
         }
