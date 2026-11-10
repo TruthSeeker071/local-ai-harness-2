@@ -8,6 +8,7 @@
 // rules the Rust side follows.
 
 import {
+  ALL_PATH,
   KNOBS,
   clone,
   defaultControls,
@@ -202,7 +203,18 @@ export async function resetControls(_ctx: MockV2Context, section: ControlsSectio
   const cur = load();
   const next = withSectionDefaults(cur, section);
   next.changes = cur.changes;
-  const sections = section === "all" ? (["priorities", "rules", "models", "generation", "tools", "team", "assistants", "memory", "dials"] as const) : [section];
+  if (section === "all") {
+    // One entry with one Undo, like the real backend (controls.rs reset_all).
+    const before = getPath(cur, ALL_PATH);
+    const after = getPath(next, ALL_PATH);
+    const parts = ["priorities", "rules", "models", "generation", "tools", "team", "assistants", "memory", "dials", "default_assistant", "xray_words"] as const;
+    const differ = parts.filter((p) => JSON.stringify(getPath(cur, p)) !== JSON.stringify(getPath(next, p))).length;
+    const made = differ ? log(next, [{ what: `Reset everything to the defaults (${differ} part${differ === 1 ? "" : "s"})`, path: ALL_PATH, before, after }]) : [];
+    state = next;
+    persist();
+    return clone(made);
+  }
+  const sections = [section];
   const drafts: ChangeDraft[] = [];
   for (const s of sections) {
     const before = getPath(cur, s);
@@ -211,7 +223,6 @@ export async function resetControls(_ctx: MockV2Context, section: ControlsSectio
     drafts.push({ what: `Reset ${sectionOf(s).label} to the defaults`, path: s, before, after });
     if (s === "assistants" && cur.default_assistant) drafts.push({ what: "Went back to the plain default assistant", path: "default_assistant", before: cur.default_assistant, after: null });
   }
-  if (section === "all" && cur.xray_words !== next.xray_words) drafts.push({ what: "Turned on Word-by-word X-ray", path: "xray_words", before: cur.xray_words, after: true });
   const made = log(next, drafts);
   state = next;
   persist();

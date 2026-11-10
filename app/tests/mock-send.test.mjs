@@ -101,3 +101,24 @@ test("the preview names the model that would really answer, and the next message
   assert.equal(reply.model_id, w.pick.model_id, "the next message follows the preview");
   await backend.saveControls(c);
 });
+
+test("reset everything is one history entry, and one undo brings it all back", async () => {
+  const c = await backend.getControls();
+  const changed = {
+    ...c,
+    priorities: { ...c.priorities, speed: 2 },
+    memory: [...c.memory, { id: "m-test", text: "I like tea.", enabled: true }],
+  };
+  await backend.saveControls(changed);
+  const before = await backend.getControls();
+  const made = await backend.resetControls("all");
+  assert.equal(made.length, 1);
+  assert.match(made[0].what, /^Reset everything to the defaults \(/);
+  const reset = await backend.getControls();
+  assert.equal(reset.memory.length, 0);
+  await backend.undoChange(made[0].id);
+  const back = await backend.getControls();
+  const strip = (x) => ({ ...x, changes: [] });
+  assert.deepEqual(strip(back), strip(before), "every section is back, memory notes included");
+  await backend.saveControls(c);
+});

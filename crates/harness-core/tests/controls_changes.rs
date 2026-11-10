@@ -320,6 +320,37 @@ fn reset_by_section_logs_changes_and_keeps_the_log() {
 }
 
 #[test]
+fn reset_everything_is_one_change_with_one_undo() {
+    let mut c = Controls::default();
+    let mut next = c.clone();
+    next.priorities.speed = 2.0;
+    next.assistants.push(tutor());
+    next.default_assistant = Some("tutor".into());
+    next.memory.push(note("veg", "I am vegetarian"));
+    next.dials.push(dial("cheer", "dials/cheer.gguf"));
+    c.apply(next, NOW).unwrap();
+    let mut before = c.clone();
+    before.changes.clear();
+
+    let r = c.reset("all", NOW).unwrap();
+    assert_eq!(r.len(), 1, "one entry in the history, not one per section");
+    assert!(r[0].what.starts_with("Reset everything to the defaults ("), "{}", r[0].what);
+    assert!(c.memory.is_empty() && c.dials.is_empty() && c.assistants.is_empty());
+
+    // One undo brings every section back, memory notes included.
+    c.undo(r[0].id, NOW).unwrap();
+    let mut after = c.clone();
+    after.changes.clear();
+    assert_eq!(after, before);
+    assert!(c.changes.iter().any(|x| x.id == r[0].id && x.undone));
+
+    // Nothing to reset: nothing logged.
+    let mut fresh = Controls::default();
+    assert!(fresh.reset("all", NOW).unwrap().is_empty());
+    assert!(fresh.changes.is_empty());
+}
+
+#[test]
 fn export_and_import_round_trip_without_the_log() {
     let mut c = Controls::default();
     let mut next = c.clone();

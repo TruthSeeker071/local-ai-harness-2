@@ -7,6 +7,7 @@ import "../../styles/controls.css";
 import type { Backend, Change, Controls, ControlsSection } from "../../backend";
 import { h, setChildren, type Child } from "../dom";
 import { SECTIONS, diffControls, sectionOf, type ChangeDraft } from "../controls/model";
+import { ALL_PATH } from "../controls/model";
 import { IMPORT_KEYS, hub, merged } from "../controls/store";
 import { confirmDialog, errText, help, screen, uid } from "../controls/widgets";
 import { toast } from "../toast";
@@ -44,7 +45,7 @@ function shown(v: unknown): string {
 
 /** Whether a later change (still in effect) touched the same setting. */
 function touchedLater(c: Change, all: Change[]): boolean {
-  return all.some((x) => x.id > c.id && !x.undone && (x.path === c.path || x.path.startsWith(`${c.path}.`) || c.path.startsWith(`${x.path}.`)));
+  return all.some((x) => x.id > c.id && !x.undone && (x.path === c.path || x.path === ALL_PATH || c.path === ALL_PATH || x.path.startsWith(`${c.path}.`) || c.path.startsWith(`${x.path}.`)));
 }
 
 function mount(el: HTMLElement, backend: Backend): () => void {
@@ -104,7 +105,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
     const ok = await confirmDialog({
       title: all ? "Reset everything to the defaults?" : `Reset ${label} to the defaults?`,
       text: all
-        ? "Every section goes back to how the app started: priorities, rules, models, writing dials, tools, teams, assistants, memory notes and brain dials. The change history stays, so you can undo this."
+        ? "Every section goes back to how the app started: priorities, rules, models, writing dials, tools, teams, assistants, memory notes and brain dials. The change history stays, and the reset is one entry in it: one Undo brings everything back."
         : `${label} goes back to how the app started. The other sections stay as they are. You can undo this in the list below.`,
       confirm: all ? "Reset everything" : "Reset",
       danger: true,
@@ -187,7 +188,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
               "dl",
               { class: "facts" },
               h("dt", { text: "Setting" }),
-              h("dd", { class: "mono", text: c.path }),
+              h("dd", { class: "mono", text: c.path === ALL_PATH ? "every setting" : c.path }),
               h("dt", { text: "Before" }),
               h("dd", null, h("pre", { class: "chg-value", text: shown(c.before) })),
               h("dt", { text: "After" }),

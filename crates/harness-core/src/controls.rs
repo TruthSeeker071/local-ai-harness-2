@@ -815,10 +815,35 @@ impl Controls {
             }
             "memory" => next.memory = d.memory,
             "dials" => next.dials = d.dials,
-            "all" => next = d,
+            "all" => return self.reset_all(now),
             other => anyhow::bail!("there is no settings section called \"{other}\" (known: {})", SECTIONS.join(", ")),
         }
         self.apply(next, now).map_err(|e| anyhow::anyhow!("{e}"))
+    }
+
+    /// Reset everything as one change (path `ALL_PATH`), so one Undo brings
+    /// every section back. Nothing is logged when nothing differs.
+    fn reset_all(&mut self, now: &str) -> anyhow::Result<Vec<Change>> {
+        let d = Controls { changes: Vec::new(), ..Controls::default() };
+        let settings = diff(self, &d).len();
+        if settings == 0 {
+            return Ok(Vec::new());
+        }
+        let change = Change {
+            id: self.next_change_id(),
+            at: now.to_string(),
+            what: format!("Reset everything to the defaults ({settings} setting{})", if settings == 1 { "" } else { "s" }),
+            path: ALL_PATH.to_string(),
+            before: get_path(self, ALL_PATH)?,
+            after: get_path(&d, ALL_PATH)?,
+            undone: false,
+        };
+        let mut next = d;
+        next.changes = std::mem::take(&mut self.changes);
+        next.changes.push(change.clone());
+        trim_log(&mut next.changes);
+        *self = next;
+        Ok(vec![change])
     }
 
     /// Export as pretty JSON without the change log (dial vector files are not
@@ -892,6 +917,9 @@ fn corrupt_path(path: &Path) -> PathBuf {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "controls.json".into());
     path.with_file_name(format!("{name}.corrupt"))
 }
+
+/// Change path of "Reset everything": every setting at once (not the log).
+pub const ALL_PATH: &str = "*";
 
 fn trim_log(changes: &mut Vec<Change>) {
     if changes.len() > MAX_CHANGES {
@@ -1355,7 +1383,13 @@ fn field_sentence(
 
 /// The value at a change-log path.
 fn get_path(c: &Controls, path: &str) -> anyhow::Result<serde_json::Value> {
-    let j = json(c);
+    let mut j = json(c);
+    if path == ALL_PATH {
+        if let Some(o) = j.as_object_mut() {
+            o.remove("changes");
+        }
+        return Ok(j);
+    }
     let mut parts = path.splitn(3, '.');
     let head = parts.next().unwrap_or("");
     let second = parts.next();
@@ -1384,6 +1418,11 @@ fn get_path(c: &Controls, path: &str) -> anyhow::Result<serde_json::Value> {
 /// optional values, map entries and keyed items).
 fn set_path(c: &Controls, path: &str, value: &serde_json::Value) -> anyhow::Result<Controls> {
     use anyhow::{anyhow, bail};
+    if path == ALL_PATH {
+        let mut all: Controls = serde_json::from_value(value.clone()).map_err(|e| anyhow!("the saved settings could not be read back ({e})"))?;
+        all.changes = c.changes.clone();
+        return Ok(all);
+    }
     let mut j = json(c);
     let mut parts = path.splitn(3, '.');
     let head = parts.next().unwrap_or("");

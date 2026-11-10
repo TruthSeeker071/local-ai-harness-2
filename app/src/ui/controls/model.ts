@@ -422,6 +422,7 @@ export const SECTIONS: { id: Exclude<ControlsSection, "all">; label: string }[] 
 
 /** Plain section name for a change path ("generation.temperature" is "How it writes"). */
 export function sectionOf(path: string): { id: string; label: string } {
+  if (path === ALL_PATH) return { id: "all", label: "Everything" };
   const head = path.split(".")[0] ?? path;
   if (head === "default_assistant") return { id: "assistants", label: "Assistants" };
   if (head === "xray_words") return { id: "xray", label: "Word-by-word X-ray" };
@@ -592,8 +593,15 @@ function joinWords(parts: string[]): string {
 
 const LIST_SECTIONS = ["rules", "assistants", "memory", "dials"] as const;
 
+/** Change path of "Reset everything": every setting at once, not the log (controls.rs ALL_PATH). */
+export const ALL_PATH = "*";
+
 /** The value at a change path, or null when absent. */
 export function getPath(c: Controls, path: string): unknown {
+  if (path === ALL_PATH) {
+    const { changes: _log, ...rest } = c;
+    return clone(rest);
+  }
   if (path === "default_assistant") return c.default_assistant ?? null;
   if (path === "xray_words") return c.xray_words;
   const dot = path.indexOf(".");
@@ -617,6 +625,10 @@ export function getPath(c: Controls, path: string): unknown {
 /** Writes `value` at a change path (used by undo and by reverting one unsaved change). */
 export function setPath(c: Controls, path: string, value: unknown): void {
   const v = clone(value ?? null);
+  if (path === ALL_PATH) {
+    Object.assign(c, v ?? defaultControls(), { changes: c.changes });
+    return;
+  }
   if (path === "default_assistant") {
     c.default_assistant = (v as string | null) ?? null;
     return;
