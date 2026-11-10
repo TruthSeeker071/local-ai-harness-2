@@ -337,7 +337,9 @@ export class AssistantMessageView {
       const name = m.reply?.model_name ?? (d ? this.actions.modelName(d.pick.model_id) : "");
       const task = taskLabel(m.reply?.task ?? d!.pick.task);
       const speed = m.reply ? fmtTps(m.reply.decode_tps) : "";
-      const label = [name, task, speed, m.reply?.team || d?.team.mode === "team" ? "team" : ""].filter(Boolean).join(" · ");
+      // Which assistant wrote it (none: the plain answer).
+      const as = m.trace?.assistant ? `as ${m.trace.assistant}` : "";
+      const label = [name, as, task, speed, m.reply?.team || d?.team.mode === "team" ? "team" : ""].filter(Boolean).join(" · ");
       if (d) {
         const chip: HTMLButtonElement = h(
           "button",

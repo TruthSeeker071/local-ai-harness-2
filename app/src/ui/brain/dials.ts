@@ -217,7 +217,7 @@ export function mountDials(el: HTMLElement, backend: Backend): () => void {
 
   const renderCreate = (d: DialData, draft: WizardDraft | null) => {
     showNotice();
-    inner = mountWizard(body, backend, d.models, draft, (dial) => {
+    inner = mountWizard(body, backend, d.models, draft, d.controls.dials.map((x) => x.name), (dial) => {
       if (dial) {
         announce(`Brain dial ${dial.name} is ready.`);
         void go({ at: "dial", id: dial.id, built: true });

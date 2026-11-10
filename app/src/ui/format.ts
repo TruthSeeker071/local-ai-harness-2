@@ -32,9 +32,9 @@ export function fmtDuration(secs: number): string {
   return m === 0 ? `about ${h} h` : `about ${h} h ${m} min`;
 }
 
-/** "21 tok/s". */
+/** "21 word pieces/s" (one unit across the app; the X-ray explains word pieces). */
 export function fmtTps(tps: number | null | undefined): string {
-  return tps === null || tps === undefined ? "" : `${Math.round(tps)} tok/s`;
+  return tps === null || tps === undefined ? "" : `${Math.round(tps)} word pieces/s`;
 }
 
 /** "32k" tokens. */

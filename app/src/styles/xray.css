@@ -908,6 +908,12 @@ h4.xr-h {
   font-weight: 600;
 }
 
+/* In a rewrite: the word the user chose, not the model. */
+.xr-w.forced {
+  outline: 2px dashed var(--border-strong);
+  outline-offset: 1px;
+}
+
 .xr-words-text .xr-w:hover {
   outline: 1px solid var(--border-strong);
 }

@@ -51,7 +51,7 @@ function shareFrom(message: string): number | null {
 }
 
 /** Mounts the wizard into `el`; `done` gets the new dial, or null when cancelled. Returns a cleanup function. */
-export function mountWizard(el: HTMLElement, backend: Backend, models: ModelRow[], initial: WizardDraft | null, done: (dial: Dial | null) => void): () => void {
+export function mountWizard(el: HTMLElement, backend: Backend, models: ModelRow[], initial: WizardDraft | null, taken: string[], done: (dial: Dial | null) => void): () => void {
   const draft: WizardDraft = initial ? { ...initial } : emptyDraft(models);
   if (!chatModels(models).some((m) => m.id === draft.model_id)) draft.model_id = chatModels(models)[0]?.id ?? "";
   const start = JSON.stringify(draft);
@@ -86,6 +86,7 @@ export function mountWizard(el: HTMLElement, backend: Backend, models: ModelRow[
   /** The problem that blocks leaving `s`, or null. */
   const blocker = (s: number): string | null => {
     if (s === 0 && !draft.name.trim()) return "Give the dial a name first, for example “Cheerful”.";
+    if (s === 0 && isTaken(draft.name, taken)) return `You already have a dial called “${draft.name.trim()}”. Try “${freeName(draft.name, taken)}”, so you can tell them apart.`;
     if (s === 1) {
       const p = lines(draft.positive).length;
       const n = lines(draft.negative).length;
@@ -151,7 +152,7 @@ export function mountWizard(el: HTMLElement, backend: Backend, models: ModelRow[
       const t = TEMPLATES.find((x) => x.id === id);
       draft.template = id;
       if (t) {
-        draft.name = t.name;
+        draft.name = freeName(t.name, taken);
         draft.description = t.description;
         draft.positive = t.positive.join("\n");
         draft.negative = t.negative.join("\n");
@@ -393,4 +394,16 @@ export function mountWizard(el: HTMLElement, backend: Backend, models: ModelRow[
     if (timer !== null) clearInterval(timer);
     el.replaceChildren();
   };
+}
+
+function isTaken(name: string, taken: string[]): boolean {
+  const n = name.trim().toLowerCase();
+  return taken.some((t) => t.trim().toLowerCase() === n);
+}
+
+/** `name`, or "name 2", "name 3"... when a dial already has it. */
+export function freeName(name: string, taken: string[]): string {
+  const base = name.trim();
+  if (!isTaken(base, taken)) return base;
+  for (let i = 2; ; i++) if (!isTaken(`${base} ${i}`, taken)) return `${base} ${i}`;
 }

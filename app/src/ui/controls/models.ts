@@ -33,10 +33,29 @@ function canDo(m: ModelRow, t: TaskKind): boolean {
   return true;
 }
 
-/** "writes about 38 words a second". */
+/** "writes about 50 word pieces a second (about 38 words)". */
 export function speedWords(tps: number | null): string {
   if (tps === null) return "too big to run on this Mac";
-  return `writes about ${Math.max(1, Math.round(tps * 0.75))} words a second`;
+  return `writes about ${Math.max(1, Math.round(tps))} word pieces a second (about ${Math.max(1, Math.round(tps * 0.75))} words)`;
+}
+
+/** Why a chosen model will not be used yet (shown under the select), or null. */
+export function pinWarning(id: string): string | null {
+  const m = hub.models.find((x) => x.id === id);
+  if (!m) return null;
+  if (m.fit === "no_fit") return `${m.name} does not fit this Mac, so the app will keep picking automatically.`;
+  if (!m.installed) return `${m.name} is not downloaded yet. Until it is, the app picks automatically. Download it in Settings.`;
+  return null;
+}
+
+/** A model option; models too big for this Mac cannot be chosen (unless already chosen). */
+export function modelOption(m: ModelRow, current: string | null): HTMLElement {
+  return h("option", {
+    value: m.id,
+    text: `${m.name}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`,
+    selected: m.id === current,
+    disabled: m.fit === "no_fit" && m.id !== current,
+  });
 }
 
 function pinRow(ctx: Ctx, t: TaskKind): HTMLElement {
@@ -48,15 +67,22 @@ function pinRow(ctx: Ctx, t: TaskKind): HTMLElement {
     h("option", { value: "", text: "Automatic", selected: cur === "" }),
     answerModels()
       .filter((m) => canDo(m, t))
-      .map((m) => h("option", { value: m.id, text: `${m.name}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`, selected: m.id === cur })),
+      .map((m) => modelOption(m, cur)),
   );
   if (cur && !hub.models.some((m) => m.id === cur)) sel.append(h("option", { value: cur, text: cur, selected: true }));
+  const warn = h("p", { class: "field-warn small", role: "status", id: `${id}-w` });
+  const showWarn = () => {
+    warn.textContent = pinWarning(sel.value) ?? "";
+    warn.hidden = !warn.textContent;
+  };
+  showWarn();
   sel.addEventListener("change", () => {
     if (sel.value) ctx.draft.models.pinned[t] = sel.value;
     else delete ctx.draft.models.pinned[t];
+    showWarn();
     ctx.changed(["models"]);
   });
-  return h("div", { class: "pin-row" }, h("label", { for: id, class: "pin-label", text: taskName(t) }), sel);
+  return h("div", { class: "pin-row" }, h("label", { for: id, class: "pin-label", text: taskName(t) }), sel, warn);
 }
 
 function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {

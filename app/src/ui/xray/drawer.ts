@@ -29,10 +29,15 @@ const HIDDEN_FLUSH_MS = 250;
 let lastTab: TabId = "decided";
 let current: XrayDrawer | null = null;
 
+/** The answer the drawer showed last: the same answer reopens on its last tab, a new one on "How it decided". */
+let lastMsgId: string | null = null;
+
 /** Opens the X-ray for `msg` (closing any other). */
 export function openXray(msg: AssistantMessage, host: XrayHost, opts: { tab?: TabId; returnFocus?: HTMLElement | null } = {}): void {
   current?.close(false);
-  current = new XrayDrawer(msg, host, opts.tab ?? lastTab, opts.returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  const tab = opts.tab ?? (msg.id === lastMsgId ? lastTab : "decided");
+  lastMsgId = msg.id;
+  current = new XrayDrawer(msg, host, tab, opts.returnFocus ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null));
 }
 
 /** Closes the drawer, if open. */

@@ -11,10 +11,13 @@ import { chatModels, getControls, modelName } from "../brain/data";
 import { closeExplainer, details, helpButton, labelWithHelp } from "../brain/explain";
 import { type Answer, CANCELLED, type Running, askOnce, averageConfidence, errText, randomSeed, singleRequest } from "../brain/run";
 import { pct, signed } from "../brain/words";
-import { h, setChildren } from "../dom";
+import { h, newId, setChildren } from "../dom";
+import type { AssistantMessage } from "../state";
+import { openXray } from "../xray/drawer";
+import { compactTrace, replyWithoutTrace } from "../xray/model";
 import { icon } from "../icons";
 import { renderMarkdown } from "../markdown";
-import { announce } from "../toast";
+import { announce, toast } from "../toast";
 import type { View } from "../views/registry";
 
 type Side = "a" | "b";
@@ -211,6 +214,35 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
 
   // ---- Results ------------------------------------------------------------------------
 
+  /** Opens the X-ray drawer for a Compare answer (rewriting from a word stays a chat feature). */
+  const xrayAnswer = (question: string, a: Answer, from: HTMLElement) => {
+    const trace = compactTrace(a.trace!);
+    const msg: AssistantMessage = {
+      id: newId(),
+      role: "assistant",
+      replyTo: "",
+      text: a.reply.text,
+      reasoning: trace.thinking ?? "",
+      status: "done",
+      reply: replyWithoutTrace(a.reply),
+      trace,
+      tokens: trace.tokens?.tokens,
+      time: Date.now(),
+    };
+    openXray(
+      msg,
+      {
+        backend,
+        modelName: (id) => modelName(models, id),
+        question: () => question,
+        isBusy: () => false,
+        rewrite: () => toast("Rewriting from a word works on answers in the chat. Send this message there to try it."),
+        showVersion: () => {},
+      },
+      { tab: "decided", returnFocus: from },
+    );
+  };
+
   const resultCard = (side: Side) => {
     const body = h("div", { class: "bx-answer cx-answer" });
     const state = h("span", { class: "bx-col-state muted small", text: "Waiting" });
@@ -316,6 +348,8 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
         h("div", { class: "cx-results" }, cards.a.card, cards.b.card),
         differ,
       );
+      // The answers appear below the setups: bring them into view.
+      results.scrollIntoView({ block: "start", behavior: "smooth" });
       for (const side of ["a", "b"] as Side[]) {
         const setup = clone(saved[side]);
         const c = cards[side];
@@ -341,6 +375,7 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
             c.foot,
             asked ? h("p", { class: "bx-warn", text: `This setup asked for ${asked}, but ${a.reply.model_name} answered${setup.dials.length ? ", so its brain dials did not apply" : ""}.` }) : null,
             h("p", { class: "muted small", text: [a.reply.model_name, tps, `${a.reply.completion_tokens} word pieces`].filter(Boolean).join(", ") }),
+            a.trace ? h("button", { class: "btn small", type: "button", onclick: (ev: Event) => xrayAnswer(text, a, ev.currentTarget as HTMLElement) }, "X-ray this answer") : null,
           );
           outcomes[side] = { setup, model, answer: a, error: null };
         } catch (e) {

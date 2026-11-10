@@ -348,6 +348,11 @@ textarea.text-input {
   color: var(--warn);
 }
 
+.field-warn {
+  margin: 4px 0 0;
+  color: var(--warn);
+}
+
 .import-warn {
   padding: 8px 10px;
   border-radius: 8px;

@@ -97,13 +97,15 @@ class WordsTab implements TabView {
     const share = sureShare(toks);
     const first = firstWord(toks);
     if (share !== null && first) {
+      // In a rewrite, the word the user chose is not the model's own pick.
+      const chosen = this.ctx.version.branch?.at === toks.indexOf(first);
       lines.push(
         h(
           "p",
           { class: "xr-lead-sub" },
           `It was very sure of ${pct(share)} of the word pieces. Its first word, `,
           h("strong", { text: `"${showPiece(first.text)}"` }),
-          `, had a ${pct(first.prob)} chance.`,
+          chosen ? `, is the word you chose (the model gave it ${pct(first.prob)}).` : `, had a ${pct(first.prob)} chance.`,
         ),
       );
     }
@@ -151,15 +153,22 @@ class WordsTab implements TabView {
       if (lead) frag.push(document.createTextNode(lead));
       const lv = levelOf(t.prob);
       const fmt = isFormatting(core);
+      const forced = this.ctx.version.branch?.at === i;
       if (fmt && (core === "**" || core === "__")) bold = !bold;
       frag.push(
         h("span", {
-          class: `xr-w l${lv}${fmt ? " fmt" : bold ? " b" : ""}${i === this.selected ? " selected" : ""}`,
+          class: `xr-w l${lv}${fmt ? " fmt" : bold ? " b" : ""}${forced ? " forced" : ""}${i === this.selected ? " selected" : ""}`,
           role: "button",
           tabindex: i === this.focusIdx ? "0" : "-1",
           "data-i": String(i),
-          title: fmt ? "Formatting mark: the chat does not show it, it draws the text bold, as a heading or as code" : null,
-          "aria-label": `"${core}"${fmt ? " (formatting mark)" : ""}, ${pct(t.prob)} sure, ${LEVELS[lv]!.name.toLowerCase()}`,
+          title: forced
+            ? `You chose this word (the model gave it ${pct(t.prob)})`
+            : fmt
+              ? "Formatting mark: the chat does not show it, it draws the text bold, as a heading or as code"
+              : null,
+          "aria-label": forced
+            ? `"${core}", the word you chose; the model gave it ${pct(t.prob)}`
+            : `"${core}"${fmt ? " (formatting mark)" : ""}, ${pct(t.prob)} sure, ${LEVELS[lv]!.name.toLowerCase()}`,
           "aria-current": i === this.selected ? "true" : null,
           text: core,
         }),

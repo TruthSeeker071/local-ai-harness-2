@@ -6,7 +6,7 @@
 import type { Assistant, Controls, Dial, DialSetting, Knob, SamplingParams } from "../../backend";
 import { h, type Child } from "../dom";
 import { FORMATS, fmtKnobValue, fmtNum } from "../controls/model";
-import { answerModels } from "../controls/models";
+import { answerModels, modelOption, pinWarning } from "../controls/models";
 import { genKnob, genKnobs } from "../controls/sections";
 import { hub } from "../controls/store";
 import { confirmDialog, help, segmented, switchControl, uid } from "../controls/widgets";
@@ -369,11 +369,18 @@ function modelChoice(a: Assistant, host: EditorHost): HTMLElement {
     "select",
     { class: "select", id },
     h("option", { value: "", text: "Automatic (the app picks, following your priorities)", selected: a.model === null }),
-    models.map((m) => h("option", { value: m.id, text: `${m.name}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`, selected: m.id === a.model })),
+    models.map((m) => modelOption(m, a.model)),
   );
   if (a.model && !models.some((m) => m.id === a.model)) sel.append(h("option", { value: a.model, text: a.model, selected: true }));
+  const warn = h("p", { class: "field-warn small", role: "status" });
+  const showWarn = () => {
+    warn.textContent = pinWarning(sel.value) ?? "";
+    warn.hidden = !warn.textContent;
+  };
+  showWarn();
   sel.addEventListener("change", () => {
     a.model = sel.value || null;
+    showWarn();
     host.changed(false);
   });
   return block(
@@ -381,7 +388,7 @@ function modelChoice(a: Assistant, host: EditorHost): HTMLElement {
     "Model",
     "Usually best on Automatic. Choose a model only if this assistant should always use it.",
     null,
-    h("div", { class: "field" }, h("label", { class: "field-label", for: id, text: "Model for this assistant" }), sel),
+    h("div", { class: "field" }, h("label", { class: "field-label", for: id, text: "Model for this assistant" }), sel, warn),
   );
 }
 
