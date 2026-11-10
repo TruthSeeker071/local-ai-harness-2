@@ -183,6 +183,10 @@ pub struct RespondRequest {
     /// first when the user's "ask before going online" switch is on.
     #[serde(default)]
     pub files_read_earlier: bool,
+    /// Version 2: a plain answer, no tool-using agent even for research-style
+    /// messages (compare lab and dial test bench: only the setup differs).
+    #[serde(default)]
+    pub no_tools: bool,
 }
 
 /// Version 2: settings for one message only, on top of the saved controls.
@@ -875,6 +879,10 @@ impl Harness {
         use crate::trace::{EngineXray, Trace, TokenXray};
         use v2_controls as v2;
         let _turn = self.engine_turn(events, cancel).await?;
+        if let Some(ov) = &req.overrides {
+            crate::controls::check_message_settings(ov.sampling.as_ref(), ov.priorities.as_ref(), ov.dials.as_deref().unwrap_or_default())
+                .map_err(|e| anyhow!("{e}"))?;
+        }
         let started = Instant::now();
         let mut log = v2::StepLog::new(events.clone());
         let res = v2::resolve(&self.controls(), &req);
@@ -968,7 +976,7 @@ impl Harness {
             }
         };
         let engine_ms = v2::ms(t);
-        let solo = !(team.mode == TeamMode::Team || cls.task == TaskKind::Research);
+        let solo = req.no_tools || !(team.mode == TeamMode::Team || cls.task == TaskKind::Research);
         let top_n = if res.controls.xray_words && solo { Some(v2::XRAY_TOP_N) } else { None };
 
         // What the model is told.

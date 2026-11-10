@@ -185,6 +185,8 @@ export interface RespondRequest {
   overrides?: Overrides | null;
   /** Version 2: files were attached or read earlier in this chat (web fetches then ask first). */
   files_read_earlier?: boolean;
+  /** Version 2: a plain answer with no tools, even for research-style messages (compare lab, dial test bench). */
+  no_tools?: boolean;
 }
 
 /** harness.rs Reply. */

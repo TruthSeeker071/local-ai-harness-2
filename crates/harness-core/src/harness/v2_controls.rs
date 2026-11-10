@@ -1176,6 +1176,10 @@ impl Harness {
         let started = Instant::now();
         let mut log = StepLog::new(events.clone());
         let mut req = breq.request.clone();
+        let ov = req.overrides.as_ref();
+        controls::check_message_settings(ov.and_then(|o| o.sampling.as_ref()), ov.and_then(|o| o.priorities.as_ref()), ov.and_then(|o| o.dials.as_deref()).unwrap_or_default())
+            .and_then(|()| controls::check_message_settings(breq.sampling.as_ref(), None, &[]))
+            .map_err(|e| anyhow!("{e}"))?;
         // The same model as the original answer, whatever the controls say now.
         let mut ov = req.overrides.clone().unwrap_or_default();
         ov.model = Some(breq.model_id.clone());

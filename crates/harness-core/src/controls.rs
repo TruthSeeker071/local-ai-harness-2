@@ -552,6 +552,20 @@ pub const MAX_DIAL_STRENGTH: f32 = 4.0;
 pub const MAX_HELPERS: u32 = 16;
 /// Longest id (rules, assistants, memory notes, dials).
 pub const MAX_ID_CHARS: usize = 64;
+/// Size limits the app's screens already keep to, checked again here for
+/// imported files and direct saves (memory notes go into every prompt).
+pub const MAX_NOTE_CHARS: usize = 400;
+pub const MAX_NOTES: usize = 50;
+pub const MAX_RULES: usize = 200;
+pub const MAX_RULE_WORDS: usize = 50;
+pub const MAX_WORD_CHARS: usize = 100;
+pub const MAX_TOOL_SETTINGS: usize = 200;
+pub const MAX_EXAMPLES: usize = 8;
+pub const MAX_EXAMPLE_CHARS: usize = 4000;
+pub const MAX_NAME_CHARS: usize = 64;
+pub const MAX_SHORT_TEXT_CHARS: usize = 400;
+pub const MAX_DIALS: usize = 200;
+pub const MAX_DIAL_EXAMPLES: usize = 64;
 /// Reserved assistant id: `RespondRequest.assistant_id = Some("plain")` answers
 /// with no assistant even when another assistant is the default. No user
 /// assistant may use it.
@@ -652,10 +666,16 @@ impl Controls {
         check_sampling(&mut errs, "", &self.generation);
 
         check_ids(&mut errs, "rule", self.rules.iter().map(|r| r.id.as_str()));
+        check_count(&mut errs, "rules", self.rules.len(), MAX_RULES);
         for r in &self.rules {
             if !r.when_contains.iter().any(|w| !w.trim().is_empty()) {
                 errs.push(format!("the rule \"{}\" needs at least one word to look for", r.id));
             }
+            check_count(&mut errs, &format!("words in the rule \"{}\"", r.id), r.when_contains.len(), MAX_RULE_WORDS);
+            if r.when_contains.iter().any(|w| w.chars().count() > MAX_WORD_CHARS) {
+                errs.push(format!("a word in the rule \"{}\" is longer than {MAX_WORD_CHARS} characters", r.id));
+            }
+            check_len(&mut errs, &format!("the note of rule \"{}\"", r.id), &r.note, MAX_SHORT_TEXT_CHARS);
         }
 
         for (task, id) in &self.models.pinned {
@@ -668,9 +688,10 @@ impl Controls {
                 errs.push(format!("the blocked model \"{id}\" is not a model id"));
             }
         }
+        check_count(&mut errs, "tool settings", self.tools.per_tool.len(), MAX_TOOL_SETTINGS);
         for name in self.tools.per_tool.keys() {
-            if name.trim().is_empty() || name.chars().any(char::is_control) {
-                errs.push("a tool setting has no tool name".to_string());
+            if name.trim().is_empty() || name.chars().any(char::is_control) || name.chars().count() > MAX_ID_CHARS {
+                errs.push("a tool setting has no valid tool name".to_string());
             }
         }
         if let Some(n) = self.team.max_helpers
@@ -691,6 +712,13 @@ impl Controls {
             if a.name.trim().is_empty() {
                 errs.push(format!("the assistant \"{}\" needs a name", a.id));
             }
+            check_len(&mut errs, &format!("the name of assistant {}", a.id), &a.name, MAX_NAME_CHARS);
+            check_len(&mut errs, &format!("the icon of assistant {who}"), &a.icon, 16);
+            check_count(&mut errs, &format!("examples of assistant {who}"), a.examples.len(), MAX_EXAMPLES);
+            if a.examples.iter().any(|e| e.user.chars().count() > MAX_EXAMPLE_CHARS || e.assistant.chars().count() > MAX_EXAMPLE_CHARS) {
+                errs.push(format!("an example of assistant {who} is longer than {MAX_EXAMPLE_CHARS} characters"));
+            }
+            check_count(&mut errs, &format!("brain dials of assistant {who}"), a.dials.len(), MAX_DIALS);
             let chars = a.instructions.chars().count();
             if chars > MAX_INSTRUCTIONS_CHARS {
                 errs.push(format!(
@@ -714,14 +742,23 @@ impl Controls {
         }
 
         check_ids(&mut errs, "memory note", self.memory.iter().map(|m| m.id.as_str()));
+        check_count(&mut errs, "memory notes", self.memory.len(), MAX_NOTES);
         for m in &self.memory {
             if m.text.trim().is_empty() {
                 errs.push(format!("the memory note \"{}\" is empty", m.id));
             }
+            check_len(&mut errs, &format!("the memory note \"{}\"", m.id), &m.text, MAX_NOTE_CHARS);
         }
 
         check_ids(&mut errs, "brain dial", self.dials.iter().map(|d| d.id.as_str()));
+        check_count(&mut errs, "brain dials", self.dials.len(), MAX_DIALS);
         for d in &self.dials {
+            check_len(&mut errs, &format!("the name of brain dial {}", d.id), &d.name, MAX_NAME_CHARS);
+            check_len(&mut errs, &format!("the description of brain dial {}", d.id), &d.description, MAX_SHORT_TEXT_CHARS);
+            check_count(&mut errs, &format!("examples of brain dial {}", d.id), d.positive.len().max(d.negative.len()), MAX_DIAL_EXAMPLES);
+            if d.positive.iter().chain(&d.negative).any(|e| e.chars().count() > MAX_EXAMPLE_CHARS) {
+                errs.push(format!("an example of brain dial {} is longer than {MAX_EXAMPLE_CHARS} characters", d.id));
+            }
             if !is_dial_file(&d.file) {
                 errs.push(format!(
                     "the brain dial {} points to a file outside the dials folder ({})",
@@ -930,6 +967,49 @@ fn trim_log(changes: &mut Vec<Change>) {
 
 // ---------------------------------------------------------------------------
 // Validation helpers
+
+fn check_count(errs: &mut Vec<String>, what: &str, n: usize, max: usize) {
+    if n > max {
+        errs.push(format!("there can be at most {max} {what} (there are {n})"));
+    }
+}
+
+fn check_len(errs: &mut Vec<String>, what: &str, text: &str, max: usize) {
+    let n = text.chars().count();
+    if n > max {
+        errs.push(format!("{what} is too long ({n} characters, at most {max})"));
+    }
+}
+
+/// Settings sent with one message (compare lab, chat dials, rewrites): the
+/// same ranges as saved settings.
+pub fn check_message_settings(
+    sampling: Option<&SamplingParams>,
+    priorities: Option<&Priorities>,
+    dials: &[DialSetting],
+) -> Result<(), InvalidControls> {
+    let mut errs = Vec::new();
+    if let Some(s) = sampling {
+        check_sampling(&mut errs, "this message: ", s);
+    }
+    if let Some(p) = priorities {
+        for (path, v) in [
+            ("priorities.quality", p.quality),
+            ("priorities.speed", p.speed),
+            ("priorities.headroom", p.headroom),
+            ("priorities.battery", p.battery),
+        ] {
+            check_range(&mut errs, "this message: ", label_of(path), v, 0.0, 2.0);
+        }
+    }
+    for d in dials {
+        check_range(&mut errs, "this message: ", "brain dial strength", d.strength, -MAX_DIAL_STRENGTH, MAX_DIAL_STRENGTH);
+    }
+    if dials.len() > MAX_DIALS {
+        errs.push(format!("this message: there can be at most {MAX_DIALS} brain dials"));
+    }
+    if errs.is_empty() { Ok(()) } else { Err(InvalidControls(errs)) }
+}
 
 fn check_range(errs: &mut Vec<String>, prefix: &str, label: &str, v: f32, min: f32, max: f32) {
     if !v.is_finite() || v < min || v > max {

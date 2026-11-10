@@ -551,3 +551,29 @@ async fn saved_priorities_change_the_next_message_like_the_preview_said() {
     assert_eq!(send().await.unwrap().model_id, preview, "the next message follows the saved priorities");
     h.shutdown().await;
 }
+
+#[tokio::test]
+async fn out_of_range_settings_for_one_message_are_refused() {
+    let dir = data_dir(false).unwrap();
+    let h = Harness::open(config(&dir, Some("mac-16gb"))).await.expect("open");
+    let over: Overrides = serde_json::from_value(json!({"dials": [{"dial_id": "cheerful", "strength": 100.0}]})).unwrap();
+    let req = RespondRequest { text: "hi".into(), overrides: Some(over), ..Default::default() };
+    let err = h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.unwrap_err();
+    assert!(format!("{err:#}").contains("brain dial strength must be between -4 and 4"), "{err:#}");
+}
+
+#[tokio::test]
+async fn compare_runs_answer_research_messages_without_tools() {
+    let _turn = FAKE.lock().await;
+    let Some(f) = fake() else { return };
+    let h = Harness::open(f.cfg.clone()).await.expect("open");
+    let text = "Research the latest reviews of the Framework laptop and summarize them with sources";
+    let req = RespondRequest { text: text.into(), force_solo: true, no_tools: true, ..Default::default() };
+    let reply = h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.expect("answer");
+    assert_eq!(reply.task, harness_core::task::TaskKind::Research, "classified as research");
+    assert!(!reply.team);
+    // A plain answer: streamed with word confidence, and no tools offered to the model.
+    assert!(reply.trace.as_ref().unwrap().tokens.is_some(), "a plain answer has word-by-word confidence");
+    assert!(f.requests("/v1/chat/completions").iter().all(|b| b.get("tools").is_none()), "no tools were offered");
+    h.shutdown().await;
+}

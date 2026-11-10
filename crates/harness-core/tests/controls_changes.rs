@@ -351,6 +351,43 @@ fn reset_everything_is_one_change_with_one_undo() {
 }
 
 #[test]
+fn sizes_and_counts_are_limited_like_the_screens() {
+    let mut c = Controls::default();
+    c.memory.push(note("big", &"x".repeat(935_000)));
+    for i in 0..3000 {
+        c.rules.push(TaskRule {
+            id: format!("r{i}"),
+            enabled: true,
+            when_contains: vec!["hello".repeat(21)],
+            treat_as: TaskKind::Code,
+            splittable: false,
+            note: String::new(),
+        });
+    }
+    let mut a = tutor();
+    a.examples = (0..9).map(|_| harness_core::controls::Example { user: "q".into(), assistant: "a".into() }).collect();
+    c.assistants.push(a);
+    let errs = c.validate().unwrap_err().0;
+    let all = errs.join(" | ");
+    assert!(all.contains("the memory note \"big\" is too long (935000 characters, at most 400)"), "{all}");
+    assert!(all.contains("there can be at most 200 rules (there are 3000)"), "{all}");
+    assert!(all.contains("longer than 100 characters"), "{all}");
+    assert!(all.contains("there can be at most 8 examples of assistant"), "{all}");
+    let ok = Controls::default();
+    assert!(Controls::import_json(&serde_json::to_string(&c).unwrap()).is_err(), "imports are checked too");
+    assert!(ok.validate().is_ok());
+
+    // Settings for one message: the same ranges.
+    use harness_core::controls::{check_message_settings, DialSetting};
+    let wild = harness_core::engine::sampling::SamplingParams { temperature: Some(f32::NAN), ..Default::default() };
+    assert!(check_message_settings(Some(&wild), None, &[]).is_err());
+    let strong = [DialSetting { dial_id: "cheer".into(), strength: 100.0 }];
+    let err = check_message_settings(None, None, &strong).unwrap_err().0.join(" ");
+    assert!(err.contains("brain dial strength must be between -4 and 4"), "{err}");
+    assert!(check_message_settings(None, None, &[DialSetting { dial_id: "cheer".into(), strength: 1.5 }]).is_ok());
+}
+
+#[test]
 fn export_and_import_round_trip_without_the_log() {
     let mut c = Controls::default();
     let mut next = c.clone();

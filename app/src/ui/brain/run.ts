@@ -119,9 +119,9 @@ export function askOnce(backend: Backend, request: RespondRequest, onText: (text
   };
 }
 
-/** A one-message request with no history or files. */
+/** A one-message request with no history, files or tools (only the setup differs between runs). */
 export function singleRequest(text: string, extra: Pick<RespondRequest, "assistant_id" | "overrides">): RespondRequest {
-  return { history: [], text, files: [], images: [], allow_download: false, force_solo: true, ...extra };
+  return { history: [], text, files: [], images: [], allow_download: false, force_solo: true, no_tools: true, ...extra };
 }
 
 /** Average confidence of the answer's words (0..1), when the trace has them. */
