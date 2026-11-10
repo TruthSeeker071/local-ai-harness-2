@@ -409,6 +409,35 @@ async fn controls_save_undo_reset_export_and_import() {
 }
 
 #[tokio::test]
+async fn the_preview_names_the_model_that_would_really_answer() {
+    // Only the 9B is downloaded. Speed first would prefer a smaller model that
+    // is not downloaded: the preview still names the 9B (it is what answers)
+    // and mentions the other one as a download.
+    let dir = data_dir(false).unwrap();
+    fake_install(dir.path(), "qwen3.5-9b", "Q4_K_M");
+    let mut cfg = config(&dir, Some("mac-16gb"));
+    cfg.router = RouterChoice::Off;
+    let h = Harness::open(cfg).await.expect("open");
+    let req = UserRequest { text: "hi, what's a good name for a cat?".into(), ..Default::default() };
+    let mut fast = h.controls();
+    fast.priorities.quality = 0.3;
+    fast.priorities.speed = 2.0;
+    let w = h.what_if(&req, &fast, None).await.expect("preview");
+    let pick = w.pick.as_ref().unwrap();
+    assert_eq!(pick.model_id, "qwen3.5-9b", "the downloaded model is what would answer");
+    assert!(!pick.needs_download);
+    assert!(w.summary.starts_with("A general chat message would still use Qwen 3.5 9B."), "{}", w.summary);
+    let better = w.if_downloaded.expect("a faster model that is not downloaded");
+    assert_ne!(better.model_id, "qwen3.5-9b");
+    assert!(better.bytes > 0, "{better:?}");
+    println!("would pick {} ({} bytes) if downloaded", better.name, better.bytes);
+    // With the saved controls the 9B is also the best overall: no hint.
+    let now = h.what_if(&req, &h.controls(), None).await.expect("preview");
+    assert_eq!(now.pick.unwrap().model_id, "qwen3.5-9b");
+    assert!(now.if_downloaded.is_none(), "{:?}", now.if_downloaded);
+}
+
+#[tokio::test]
 async fn what_if_previews_a_different_pick_without_running_anything() {
     let dir = data_dir(false).unwrap();
     let mut cfg = config(&dir, Some("mac-16gb"));

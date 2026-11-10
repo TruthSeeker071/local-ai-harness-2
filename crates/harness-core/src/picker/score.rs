@@ -899,6 +899,12 @@ pub fn pick_scored(cls: &Classification, ctx: &PickContext) -> Result<(Pick, Sco
     pick_inner(cls, ctx, ctx.hardware, ctx.allow_download, true)
 }
 
+/// Version 2: the pick if every model were downloaded (downloads allowed, no
+/// bonus for the ones already on disk), for "would be picked if you download it".
+pub fn pick_if_all_downloaded(cls: &Classification, ctx: &PickContext) -> Result<Pick, PickError> {
+    pick_inner(cls, ctx, ctx.hardware, true, false).map(|(pick, _)| pick)
+}
+
 /// The model to set up on first launch (what a typical chat on this machine
 /// should use). Ignores what is installed: this is what we download.
 ///

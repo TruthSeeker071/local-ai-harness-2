@@ -88,3 +88,16 @@ test('the "plain" assistant id answers without the default assistant', async () 
   assert.equal(withDefault.trace?.prompt?.parts?.some((p) => p.kind === "assistant"), named.trace?.prompt?.parts?.some((p) => p.kind === "assistant"));
   assert.equal(plain.trace?.prompt?.parts?.some((p) => p.kind === "assistant") ?? false, false, "no assistant part in the plain prompt");
 });
+
+test("the preview names the model that would really answer, and the next message uses it", async () => {
+  const c = await backend.getControls();
+  const fast = { ...c, priorities: { ...c.priorities, speed: 2, quality: 0.3 } };
+  const req = { text: "hello there", attachments: [], history_tokens: 0 };
+  const w = await backend.whatIf(req, fast, null);
+  assert.ok(w.pick && !w.pick.needs_download, "a downloaded model answers when one can");
+  if (w.if_downloaded) assert.notEqual(w.if_downloaded.model_id, w.pick.model_id);
+  await backend.saveControls(fast);
+  const reply = await send({ text: "hello there", assistant_id: PLAIN_ASSISTANT });
+  assert.equal(reply.model_id, w.pick.model_id, "the next message follows the preview");
+  await backend.saveControls(c);
+});

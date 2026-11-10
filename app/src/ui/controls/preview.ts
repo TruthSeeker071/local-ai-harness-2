@@ -63,7 +63,8 @@ function thisMac(): string {
 export function pickName(w: WhatIf): string {
   if (!w.pick) return "No model can answer";
   const name = hub.modelName(w.pick.model_id);
-  return `${name}${w.pick.needs_download ? " (not downloaded yet)" : ""}${w.team?.mode === "team" ? ", with helpers" : ""}`;
+  const better = w.if_downloaded ? ` (${w.if_downloaded.name} would be picked if you download it, ${fmtBytes(w.if_downloaded.bytes)})` : "";
+  return `${name}${w.pick.needs_download ? " (not downloaded yet)" : ""}${w.team?.mode === "team" ? ", with helpers" : ""}${better}`;
 }
 
 function samePick(a: WhatIf, b: WhatIf): boolean {

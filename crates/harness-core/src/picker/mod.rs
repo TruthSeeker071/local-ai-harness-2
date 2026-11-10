@@ -22,7 +22,7 @@ pub mod rules;
 pub mod score;
 
 pub use rules::classify_rules;
-pub use score::{default_model, pick, pick_scored};
+pub use score::{default_model, pick, pick_if_all_downloaded, pick_scored};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

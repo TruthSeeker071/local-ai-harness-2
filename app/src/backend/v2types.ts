@@ -351,9 +351,12 @@ export interface UserRequestLite {
 export interface WhatIf {
   classification: Classification;
   scoreboard: Scoreboard;
+  /** The model that would really answer (downloaded ones first). */
   pick: Pick | null;
   team: TeamPlan | null;
   summary: string;
+  /** A model that is not downloaded and would be picked instead if it were. */
+  if_downloaded?: { model_id: string; name: string; bytes: number } | null;
 }
 
 export interface BrainTarget {

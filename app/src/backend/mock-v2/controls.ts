@@ -390,16 +390,19 @@ export async function whatIf(ctx: MockV2Context, request: UserRequestLite, contr
     rows.push({ model_id: m.id, name: m.name, installed: installed.has(m.id), fit, factors, total: r3(total), chosen: false, rejected, tokens_per_sec: tps, cand, m });
   }
   rows.sort((a, b) => b.total - a.total);
-  let chosen = rows.find((r) => !r.rejected) ?? null;
+  // Like the real picker: a downloaded model answers when one can; others only after a download.
+  const best = rows.find((r) => !r.rejected) ?? null;
+  let chosen = rows.find((r) => !r.rejected && r.installed) ?? best;
   const pinnedId = controls.models.pinned[task];
   const reasons: string[] = [];
   if (pinnedId) {
     const pinned = rows.find((r) => r.model_id === pinnedId);
-    if (pinned && !pinned.rejected) {
+    if (pinned && !pinned.rejected && (pinned.installed || !chosen?.installed)) {
       chosen = pinned;
       reasons.push(`You pinned this model for ${taskPhrase(task)}`);
     } else {
-      notes.push(`You pinned ${mockModel(pinnedId)?.name ?? pinnedId} for ${taskPhrase(task)}, but it cannot be used here (${pinned?.rejected ?? "unknown model"}), so the app picked automatically.`);
+      const why = pinned?.rejected ?? (pinned ? "it is not downloaded yet" : "unknown model");
+      notes.push(`You pinned ${mockModel(pinnedId)?.name ?? pinnedId} for ${taskPhrase(task)}, but it cannot be used here (${why}), so the app picked automatically.`);
     }
   }
   let pick: Pick | null = null;
@@ -410,10 +413,7 @@ export async function whatIf(ctx: MockV2Context, request: UserRequestLite, contr
     if (!reasons.length) reasons.push(`Best score for ${taskPhrase(task)} with your priorities`);
     reasons.push(chosen.fit === "comfortable" ? `Fits comfortably: ${(m.size_bytes / GB).toFixed(1)} GB of the ${(budget / GB).toFixed(1)} GB for AI` : `Tight fit: ${(m.size_bytes / GB).toFixed(1)} GB of the ${(budget / GB).toFixed(1)} GB for AI`);
     if (chosen.tokens_per_sec) reasons.push(`About ${Math.round(chosen.tokens_per_sec)} tokens a second`);
-    if (!chosen.installed) {
-      const fallback = rows.find((r) => r !== chosen && !r.rejected && r.installed);
-      notes.push(fallback ? `${m.name} is not downloaded yet. Until it is, ${fallback.name} answers.` : `${m.name} is not downloaded yet; the app would offer to download it.`);
-    }
+    if (!chosen.installed) notes.push(`${m.name} is not downloaded yet; the app would offer to download it.`);
     pick = {
       model_id: m.id,
       quant: m.quant,
@@ -443,6 +443,7 @@ export async function whatIf(ctx: MockV2Context, request: UserRequestLite, contr
   } else {
     notes.push(`No model can do ${taskPhrase(task)} on this Mac with these settings.`);
   }
+  const ifDownloaded = pick && best && best !== chosen && !best.installed ? { model_id: best.m.id, name: best.m.name, bytes: best.m.size_bytes } : null;
   const summary = pick
     ? `${sentenceStart(task)} would use ${mockModel(pick.model_id)!.name}${pick.needs_download ? " (not downloaded yet)" : ""}${team?.mode === "team" ? " with a team of helpers" : ""}.`
     : `${sentenceStart(task)} could not be answered on this Mac with these settings.`;
@@ -452,6 +453,7 @@ export async function whatIf(ctx: MockV2Context, request: UserRequestLite, contr
     pick,
     team,
     summary,
+    if_downloaded: ifDownloaded,
   };
 }
 

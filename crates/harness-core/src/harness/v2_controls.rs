@@ -51,6 +51,19 @@ pub struct WhatIf {
     pub team: Option<TeamPlan>,
     /// One plain sentence: "A coding question would use Qwen 3.6 27B (was Qwen 3.5 9B)".
     pub summary: String,
+    /// A model that is not downloaded and would be picked instead of `pick`
+    /// if it were (`pick` is what would really answer now).
+    #[serde(default)]
+    pub if_downloaded: Option<BetterDownload>,
+}
+
+/// A better pick that needs a download first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BetterDownload {
+    pub model_id: String,
+    pub name: String,
+    /// Download size of its default file.
+    pub bytes: u64,
 }
 
 /// Rewrite an answer from a chosen word.
@@ -1014,8 +1027,12 @@ impl Harness {
         let name = |id: &str| catalog.get(id).map_or(id.to_string(), |e| e.name.clone());
         let what = task_phrase(cls.task);
         let what = format!("{}{}", what[..1].to_uppercase(), &what[1..]);
+        let mut if_downloaded = None;
         let (pick, scoreboard, team, summary) = match next {
             Ok((pick, board, downloads)) => {
+                if !downloads {
+                    if_downloaded = self.better_if_downloaded(&hw, &cls, controls, &pick.model_id);
+                }
                 let mut team = agents::plan_team(&cls, &pick, &hw, &catalog);
                 apply_team_prefs(&mut team, &controls.team, &pick, false);
                 let dl = if downloads { " (after a download)" } else { "" };
@@ -1033,7 +1050,31 @@ impl Harness {
                 format!("With these settings no model could answer {what} here: {e}.")
             }),
         };
-        Ok(WhatIf { classification: cls, scoreboard, pick, team, summary })
+        Ok(WhatIf { classification: cls, scoreboard, pick, team, summary, if_downloaded })
+    }
+
+    /// The model the picker would choose if downloads were allowed, when it
+    /// is not `installed_pick` (so not downloaded yet).
+    fn better_if_downloaded(&self, hw: &HardwareSnapshot, cls: &Classification, controls: &Controls, installed_pick: &str) -> Option<BetterDownload> {
+        let catalog = self.catalog();
+        let installed: HashSet<String> = unique_ids(&self.store.installed(&catalog)).into_iter().collect();
+        let fb = self.feedback_snapshot();
+        let ctx = PickContext {
+            hardware: hw,
+            catalog: &catalog,
+            installed: &installed,
+            feedback: Some(&fb),
+            speeds: Some(&fb.data.speeds),
+            allow_download: true,
+            curated_only: self.cfg.curated_only,
+            controls: Some(controls),
+        };
+        let best = picker::pick_if_all_downloaded(cls, &ctx).ok()?;
+        if best.model_id == installed_pick || installed.contains(&best.model_id) {
+            return None;
+        }
+        let entry = catalog.get(&best.model_id)?;
+        Some(BetterDownload { model_id: entry.id.clone(), name: entry.name.clone(), bytes: entry.default_file().size_bytes })
     }
 
     /// Pick among installed models, else with downloads (third value true).
