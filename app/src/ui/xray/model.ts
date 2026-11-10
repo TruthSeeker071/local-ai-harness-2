@@ -183,11 +183,12 @@ export function branchTokens(b: AnswerBranch, keep: TokenInfo[], traceTokens: To
 /** Longest prompt part kept in the chat file; the model still read all of it. */
 const PART_KEEP = 12_000;
 const RENDERED_KEEP = 40_000;
+const SHORTENED_MARK = "[Shortened here to keep the chat file small.";
 
 function shorten(text: string, keep: number): string {
   if (text.length <= keep) return text;
   const more = text.length - keep;
-  return `${text.slice(0, keep)}\n\n[Shortened here to keep the chat file small. The model read ${more.toLocaleString("en-US")} more characters that are not stored.]`;
+  return `${text.slice(0, keep)}\n\n${SHORTENED_MARK} The model read ${more.toLocaleString("en-US")} more characters that are not stored.]`;
 }
 
 function round4(n: number): number {
@@ -215,6 +216,17 @@ export function compactTrace(trace: Trace): Trace {
     },
     tokens: trace.tokens ? { ...trace.tokens, tokens: compactTokens(trace.tokens.tokens) } : trace.tokens,
   };
+}
+
+/**
+ * The exact text the model read for an answer, when a brain scan can read it
+ * too: stored in full (not shortened by `compactTrace`), and with no thinking
+ * notes (those came between the prompt and the answer).
+ */
+export function scannablePrompt(trace: Trace | null | undefined): string | null {
+  const rendered = trace?.prompt.rendered ?? null;
+  if (!rendered || rendered.includes(SHORTENED_MARK) || trace?.thinking) return null;
+  return rendered;
 }
 
 /** A reply without its trace (the message keeps the trace once, separately). */

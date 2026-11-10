@@ -35,7 +35,17 @@ pub struct BrainTarget {
     /// Brain dials to apply during the scan (dial id, strength).
     #[serde(default)]
     pub dials: Vec<(String, f32)>,
+    /// The exact text the model read for the answer (the X-ray's rendered
+    /// prompt, `PromptXray::rendered`). When set, the scan reads it and then
+    /// `answer_so_far`, instead of rendering `message` alone.
+    #[serde(default)]
+    pub prompt: Option<String>,
 }
+
+/// Said with every scan of the answer's exact text.
+pub const SCAN_READS_THE_ANSWER_TEXT: &str = "This scan read the exact text the model read for this answer: the app's instructions, any assistant, memory notes, examples and earlier messages, and your message.";
+/// Said with every scan of the message alone.
+pub const SCAN_READS_THE_MESSAGE_ONLY: &str = "This scan read only your message, not the app's instructions, assistant, memory notes or earlier messages, so its numbers can differ from the answer's.";
 
 fn default_top_k() -> u32 {
     5
@@ -86,7 +96,7 @@ impl Harness {
     }
 
     async fn scan_job(&self, target: BrainTarget, events: EventSink) -> anyhow::Result<BrainScan> {
-        if target.message.trim().is_empty() {
+        if target.message.trim().is_empty() && target.prompt.as_deref().is_none_or(|p| p.trim().is_empty()) {
             bail!("Type a message to scan first.");
         }
         let (entry, model) = self.brain_model(&target.model_id).await?;
@@ -112,16 +122,18 @@ impl Harness {
         let _alone = self.engines_alone(&say).await;
         say(&format!("Getting {} ready for the brain scan", entry.name));
         self.make_room_for_brain(&entry, &model, &say).await?;
-        let req = ScanRequest {
-            model_path: model.path.clone(),
-            text: String::new(),
-            positions: target.positions,
-            top_k: target.top_k,
-            gpu_layers: -1,
-            dials,
-            chat: Some(ScanChat { user: target.message, answer_so_far: target.answer_so_far, thinking: false }),
+        let (text, chat, note) = match target.prompt.filter(|p| !p.trim().is_empty()) {
+            Some(prompt) => (format!("{prompt}{}", target.answer_so_far), None, SCAN_READS_THE_ANSWER_TEXT),
+            None => (
+                String::new(),
+                Some(ScanChat { user: target.message, answer_so_far: target.answer_so_far, thinking: false }),
+                SCAN_READS_THE_MESSAGE_ONLY,
+            ),
         };
-        xray::scan_with(&tool, &req, xray::BRAIN_TIMEOUT, |m| say(m)).await
+        let req = ScanRequest { model_path: model.path.clone(), text, positions: target.positions, top_k: target.top_k, gpu_layers: -1, dials, chat };
+        let mut scan = xray::scan_with(&tool, &req, xray::BRAIN_TIMEOUT, |m| say(m)).await?;
+        scan.notes.insert(0, note.to_string());
+        Ok(scan)
     }
 
     /// Build a dial from examples, save its vector under `<data>/dials/`, add it

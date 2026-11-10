@@ -46,7 +46,7 @@ use tokio_util::sync::CancellationToken;
 mod v2_brain;
 mod v2_controls;
 
-pub use v2_brain::{BrainTarget, DialDraft};
+pub use v2_brain::{BrainTarget, DialDraft, SCAN_READS_THE_ANSWER_TEXT, SCAN_READS_THE_MESSAGE_ONLY};
 pub use v2_controls::{BranchRequest, WhatIf};
 
 /// Picker step 2 options.

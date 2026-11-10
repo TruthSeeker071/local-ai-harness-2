@@ -11,6 +11,7 @@ import {
   compactTrace,
   levelOf,
   pct,
+  scannablePrompt,
   shownIndex,
   shownText,
   showPiece,
@@ -86,6 +87,16 @@ test("stored traces are shortened and rounded", () => {
   assert.equal(c.tokens.tokens[0].prob, 0.1235);
   assert.equal(c.tokens.tokens[0].alternatives[0].prob, 0);
   assert.equal(trace.prompt.parts[0].text.length, 20_000, "the original is not changed");
+});
+
+test("the brain scan reads the answer's exact prompt only when it is stored in full and had no thinking", () => {
+  const trace = (rendered, thinking = null) => ({ prompt: { parts: [], context_tokens: 4096, used_tokens: 10, rendered, exact_tokens: true }, thinking });
+  const text = "<|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n";
+  assert.equal(scannablePrompt(trace(text)), text);
+  assert.equal(scannablePrompt(trace(text, "Let me think")), null, "thinking notes came between prompt and answer");
+  assert.equal(scannablePrompt(compactTrace({ ...trace("y".repeat(50_000)), steps: [], tokens: null })), null, "a shortened prompt cannot be scanned");
+  assert.equal(scannablePrompt(trace(null)), null);
+  assert.equal(scannablePrompt(null), null);
 });
 
 test("mock word pieces rebuild the text exactly, with chances that add up", () => {

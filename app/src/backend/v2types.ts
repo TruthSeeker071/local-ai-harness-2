@@ -364,6 +364,8 @@ export interface BrainTarget {
   top_k: number;
   /** [dial id, strength] */
   dials: [string, number][];
+  /** The exact text the model read for the answer (trace.prompt.rendered); scanned instead of `message` alone. */
+  prompt?: string | null;
 }
 
 export interface DialDraft {

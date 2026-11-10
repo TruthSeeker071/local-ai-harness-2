@@ -7,7 +7,7 @@ import { h, newId } from "../dom";
 import { note } from "./bits";
 import { section } from "./explain";
 import type { TabCtx, TabView } from "./host";
-import { isBlank, showPiece } from "./model";
+import { isBlank, scannablePrompt, showPiece } from "./model";
 
 /** Words offered in the picker (the scan looks at one moment; later words rarely matter more). */
 const PICKABLE = 300;
@@ -26,6 +26,7 @@ export function brainTarget(ctx: TabCtx, at: number | null): BrainTarget {
     positions: null,
     top_k: 5,
     dials: (engine?.dials ?? []).map((d) => [d.dial_id, d.strength] as [string, number]),
+    prompt: scannablePrompt(v.trace ?? ctx.msg.trace ?? null),
   };
 }
 
@@ -69,10 +70,13 @@ export function brainTab(ctx: TabCtx): TabView {
     const t = brainTarget(ctx, i);
     const word = i === null ? (toks.find((x) => !isBlank(x.text))?.text ?? null) : (toks[i]?.text ?? null);
     const name = ctx.host.modelName(t.model_id);
+    const given = t.prompt
+      ? "the exact text it read for this answer (the app's instructions, any assistant, memory notes, examples, earlier messages and your message)"
+      : "only your message (not the app's instructions, assistant, memory notes or earlier messages, so its numbers can differ from the answer's)";
     preview.textContent =
       i === null
-        ? `The scan gives ${name} your message and looks at the moment it chose the first word of its answer${word ? ` ("${showPiece(word)}")` : ""}.`
-        : `The scan gives ${name} your message and the answer up to just before "${showPiece(word ?? "")}", then looks at the moment it chose that word.`;
+        ? `The scan gives ${name} ${given} and looks at the moment it chose the first word of its answer${word ? ` ("${showPiece(word)}")` : ""}.`
+        : `The scan gives ${name} ${given}, plus the answer up to just before "${showPiece(word ?? "")}", then looks at the moment it chose that word.`;
   };
   select.addEventListener("change", describe);
   describe();

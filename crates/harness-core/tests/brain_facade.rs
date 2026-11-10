@@ -37,6 +37,7 @@ fn france(dials: Vec<(String, f32)>) -> BrainTarget {
         positions: None,
         top_k: 5,
         dials,
+        prompt: None,
     }
 }
 
@@ -295,10 +296,10 @@ async fn live_dial_changes_answers_through_respond() {
 
 // ---------------------------------------------------------------- stopping (fake tool)
 
-/// A fake `lah-brain` that writes its pid, touches `touch` (a stand-in for the
-/// dial file it is writing) and then hangs; a sparse stand-in for the 2B.
+/// A fake `lah-brain` running `body` (sh) beside a fake llama-server, and a
+/// sparse stand-in for the 2B (counts as installed, uses no disk).
 #[cfg(unix)]
-fn hanging_tool(dir: &tempfile::TempDir, touch: &Path) -> (HarnessConfig, PathBuf) {
+fn fake_brain(dir: &tempfile::TempDir, body: &str) -> HarnessConfig {
     use std::os::unix::fs::PermissionsExt;
     let catalog = harness_core::catalog::Catalog::embedded();
     let file = catalog.get(DEV_MODEL_ID).unwrap().file("Q4_K_M").unwrap().clone();
@@ -308,16 +309,19 @@ fn hanging_tool(dir: &tempfile::TempDir, touch: &Path) -> (HarnessConfig, PathBu
 
     let bin = dir.path().join("bin");
     std::fs::create_dir_all(&bin).unwrap();
-    let pid_file = dir.path().join("tool.pid");
     let tool = bin.join("lah-brain");
-    std::fs::write(
-        &tool,
-        format!("#!/bin/sh\ncat > /dev/null\n: > '{}'\necho $$ > '{}'\nexec sleep 30\n", touch.display(), pid_file.display()),
-    )
-    .unwrap();
+    std::fs::write(&tool, format!("#!/bin/sh\n{body}\n")).unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let cfg = HarnessConfig { llama_server: Some(bin.join("llama-server")), ..config(dir, Some("mac-16gb")) };
-    (cfg, pid_file)
+    HarnessConfig { llama_server: Some(bin.join("llama-server")), ..config(dir, Some("mac-16gb")) }
+}
+
+/// A fake `lah-brain` that writes its pid, touches `touch` (a stand-in for the
+/// dial file it is writing) and then hangs.
+#[cfg(unix)]
+fn hanging_tool(dir: &tempfile::TempDir, touch: &Path) -> (HarnessConfig, PathBuf) {
+    let pid_file = dir.path().join("tool.pid");
+    let body = format!("cat > /dev/null\n: > '{}'\necho $$ > '{}'\nexec sleep 30", touch.display(), pid_file.display());
+    (fake_brain(dir, &body), pid_file)
 }
 
 #[cfg(unix)]
@@ -453,4 +457,70 @@ async fn a_message_waits_for_a_running_brain_job_instead_of_loading_a_second_cop
     scan_cancel.cancel();
     let _ = scan.await;
     assert!(tokio::task::spawn_blocking(move || wait_gone(pid)).await.unwrap());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_scan_of_an_answer_reads_the_exact_text_the_model_read() {
+    let _turn = LIVE.lock().await;
+    let dir = data_dir(false).unwrap();
+    let request = dir.path().join("request.json");
+    let out = r#"{"n_layers":2,"n_embd":4,"tokens":["a","b"],"activity":[[0.5,0.25],[0.75,1.0]],"activity_from":0,"lens":[{"token_index":1,"token":"b","layers":[{"layer":0,"top":[{"text":"x","prob":0.1}]},{"layer":1,"top":[{"text":" Paris","prob":0.8}]}]}],"secs":0.5,"notes":["From the tool."]}"#;
+    let cfg = fake_brain(&dir, &format!("cat > '{}'\nprintf '%s' '{out}'", request.display()));
+    let h = Harness::open(cfg).await.unwrap();
+    let sent = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&request).unwrap()).unwrap() };
+
+    // With the answer's prompt: that text, then the answer so far, and no re-rendering.
+    let prompt = "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nThe capital of France?<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n";
+    let target = BrainTarget { prompt: Some(prompt.into()), answer_so_far: "The capital is".into(), ..france(vec![]) };
+    let scan = h.brain_scan(target, Recorder::default().sink()).await.unwrap();
+    assert_eq!(sent()["text"], format!("{prompt}The capital is"));
+    assert!(sent().get("chat").is_none_or(serde_json::Value::is_null), "{}", sent());
+    assert_eq!(scan.notes[0], harness_core::harness::SCAN_READS_THE_ANSWER_TEXT);
+    assert_eq!(scan.notes[1], "From the tool.");
+
+    // Without it: the message alone, and the result says so first.
+    let scan = h.brain_scan(france(vec![]), Recorder::default().sink()).await.unwrap();
+    assert_eq!(sent()["chat"]["user"], "Complete the sentence: The capital of France is");
+    assert_eq!(scan.notes[0], harness_core::harness::SCAN_READS_THE_MESSAGE_ONLY);
+    assert!(scan.notes[0].contains("only your message"));
+}
+
+/// The X-ray's brain scan of an answer matches the answer: the scan of the
+/// exact rendered prompt gives the answer's first word the same chance the
+/// engine reported (the scan of the message alone did not: 58% against 56%).
+#[tokio::test]
+async fn live_scan_of_an_answer_matches_its_first_word() {
+    let _turn = LIVE.lock().await;
+    use harness_core::agents::permission::DenyAll;
+    use harness_core::harness::{Overrides, RespondRequest, RouterChoice};
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+
+    let Some(dir) = data_dir(true) else { return };
+    let Some(cfg) = brain_config(&dir) else { return };
+    let Some(server) = harness_support::llama_server() else { return };
+    let answer_cfg = HarnessConfig { llama_server: Some(server), router: RouterChoice::Off, ..config(&dir, None) };
+    let h = Harness::open(answer_cfg).await.unwrap();
+    let over: Overrides = serde_json::from_value(serde_json::json!({
+        "model": DEV_MODEL_ID,
+        "sampling": {"temperature": 0.0, "seed": 1, "max_tokens": 12, "thinking": "off"}
+    }))
+    .unwrap();
+    let req = RespondRequest { text: "What is the capital of France?".into(), force_solo: true, overrides: Some(over), ..Default::default() };
+    let reply = h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.unwrap();
+    h.shutdown().await;
+    let trace = reply.trace.unwrap();
+    let first = trace.tokens.as_ref().unwrap().tokens[0].clone();
+    let rendered = trace.prompt.rendered.clone().expect("the answer's rendered prompt");
+
+    let h = Harness::open(cfg).await.unwrap();
+    let target = BrainTarget { prompt: Some(rendered.clone()), message: "What is the capital of France?".into(), ..france(vec![]) };
+    let scan = h.brain_scan(target, Recorder::default().sink()).await.unwrap();
+    assert_eq!(scan.tokens.concat(), rendered, "the scan read exactly the answer's text");
+    let last = scan.lens[0].layers.last().unwrap();
+    let top = &last.top[0];
+    eprintln!("answer: {:?} {:.3}; scan: {:?} {:.3}", first.text, first.prob, top.text, top.prob);
+    assert_eq!(top.text, first.text, "the scan's last layer picks the answer's first word");
+    assert!((top.prob - first.prob).abs() < 0.03, "scan {:.3} vs answer {:.3}", top.prob, first.prob);
 }

@@ -228,11 +228,12 @@ export async function brainScan(ctx: MockV2Context, streamId: string, target: Br
   if (!ctx.installed().includes(target.model_id)) {
     throw new Error(`${shape.name} is not installed on this Mac, so it cannot be scanned. Download it in Settings or pick another model.`);
   }
-  if (!target.message.trim() && !target.answer_so_far.trim()) throw new Error("There is no text to scan. Type a message first.");
+  const prompt = target.prompt?.trim() ? target.prompt : null;
+  if (!prompt && !target.message.trim() && !target.answer_so_far.trim()) throw new Error("There is no text to scan. Type a message first.");
   const progress = (message: string) => ctx.emit(streamId, { type: "brain_progress", message });
   const step = (share: number) => ctx.wait(streamId, Math.round(shape.scan_secs * 1000 * share * 0.9));
 
-  const tokens = mockPieces(renderTemplate(target.message, target.answer_so_far));
+  const tokens = mockPieces(prompt ? prompt + target.answer_so_far : renderTemplate(target.message, target.answer_so_far));
   const n = shape.n_layers;
   if (shape.pauses_chat) {
     progress("Pausing the chat model to make room in memory");
@@ -262,7 +263,12 @@ export async function brainScan(ctx: MockV2Context, streamId: string, target: Br
   });
 
   const from = Math.max(0, tokens.length - ACTIVITY_TOKENS);
-  const notes = ["The text is scanned as the model sees it, including chat markers such as [message start] that the app adds around your message."];
+  // The same first note as the real backend (harness v2_brain.rs SCAN_READS_*).
+  const notes = [
+    prompt
+      ? "This scan read the exact text the model read for this answer: the app's instructions, any assistant, memory notes, examples and earlier messages, and your message."
+      : "This scan read only your message, not the app's instructions, assistant, memory notes or earlier messages, so its numbers can differ from the answer's.",
+  ];
   if (from > 0) notes.push(`Activity covers the last ${ACTIVITY_TOKENS} word pieces of ${tokens.length}.`);
   if (shape.pauses_chat) notes.push("The chat model was paused during the scan to make room in memory; it reloads with your next message.");
   for (const [id, s] of target.dials) {
