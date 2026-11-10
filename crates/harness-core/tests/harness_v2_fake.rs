@@ -294,6 +294,29 @@ async fn an_assistant_model_that_is_missing_falls_back_with_a_note() {
 }
 
 #[tokio::test]
+async fn files_read_in_a_chat_carry_over_to_its_next_messages() {
+    let _turn = FAKE.lock().await;
+    let Some(f) = fake() else { return };
+    let h = Harness::open(f.cfg.clone()).await.expect("open");
+    let ask = |req: RespondRequest| {
+        let h = &h;
+        async move { h.respond(req, Arc::new(DenyAll), Recorder::default().sink(), CancellationToken::new()).await.expect("answer") }
+    };
+    let plain = ask(RespondRequest { text: "hi".into(), ..Default::default() }).await;
+    assert!(!plain.files_read, "nothing was read");
+    let attached = ask(RespondRequest {
+        text: "Summarize this".into(),
+        files: vec![harness_core::harness::FileInput { name: "notes.txt".into(), text: "secret plans".into() }],
+        ..Default::default()
+    })
+    .await;
+    assert!(attached.files_read, "an attached file counts as read");
+    let next = ask(RespondRequest { text: "thanks".into(), files_read_earlier: attached.files_read, ..Default::default() }).await;
+    assert!(next.files_read, "it stays read for the rest of the chat");
+    h.shutdown().await;
+}
+
+#[tokio::test]
 async fn branch_continues_from_the_chosen_word() {
     let _turn = FAKE.lock().await;
     let Some(f) = fake() else { return };

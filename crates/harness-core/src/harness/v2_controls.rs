@@ -1285,6 +1285,7 @@ impl Harness {
             secs: started.elapsed().as_secs_f32(),
             max_concurrency: 0,
             trace: Some(Box::new(trace.clone())),
+            files_read: req.files_read_earlier || !req.files.is_empty(),
         };
         events(HarnessEvent::Trace { trace: Box::new(trace) });
         events(HarnessEvent::Done { reply: reply.clone() });

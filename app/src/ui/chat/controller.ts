@@ -291,6 +291,7 @@ export class ChatController {
       assistant_id: conv.assistant_id ?? null,
       // Per-chat settings for this message: merge every source, never replace.
       overrides: mergeOverrides(chatDialOverrides(conv)),
+      files_read_earlier: filesReadEarlier(conv, user.id),
     };
   }
 
@@ -686,4 +687,14 @@ export class ChatController {
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : typeof e === "string" ? e : JSON.stringify(e);
+}
+
+/** Whether files were attached or read by a tool earlier in this chat (before message `upTo`); the backend then asks before web fetches. */
+export function filesReadEarlier(conv: Conversation, upTo: string): boolean {
+  for (const m of conv.messages) {
+    if (m.id === upTo) break;
+    if (m.role === "user" && m.attachments.length > 0) return true;
+    if (m.role === "assistant" && m.reply?.files_read) return true;
+  }
+  return false;
 }

@@ -183,6 +183,8 @@ export interface RespondRequest {
   assistant_id?: string | null;
   /** Version 2: settings for this message only. */
   overrides?: Overrides | null;
+  /** Version 2: files were attached or read earlier in this chat (web fetches then ask first). */
+  files_read_earlier?: boolean;
 }
 
 /** harness.rs Reply. */
@@ -198,6 +200,8 @@ export interface Reply {
   secs: number;
   /** Version 2: the X-ray of this answer. */
   trace?: Trace | null;
+  /** Version 2: files were attached or read for this answer (or earlier in the chat). */
+  files_read?: boolean;
 }
 
 /** harness.rs Status. */

@@ -68,6 +68,27 @@ async fn without_policies_the_registry_behaves_like_version_1() {
 }
 
 #[tokio::test]
+async fn files_from_earlier_in_the_chat_keep_web_fetches_asking() {
+    let (_tmp, _root, base) = setup();
+    // A failed read gave the model nothing, so it does not count.
+    let reg = base.with_policies(&ToolPolicies::default());
+    let gate = Recorder::new(PermissionDecision::Deny);
+    assert!(!call(&reg, "read_file", json!({"path": "missing.txt"}), &gate).await.ok);
+    assert!(!reg.has_read_files(), "a failed read is not a read");
+    assert!(!call(&reg, "fetch_url", fetch(), &gate).await.denied);
+    assert!(gate.asked().is_empty());
+
+    // Attached files, or files read for an earlier answer in the chat: the
+    // next task starts as if it had read them.
+    let next_message = base.with_policies(&ToolPolicies::default());
+    next_message.mark_files_read();
+    let gate = Recorder::new(PermissionDecision::Deny);
+    let out = call(&next_message, "fetch_url", fetch(), &gate).await;
+    assert!(out.denied, "{out:?}");
+    assert!(gate.asked()[0].summary.contains("read or attached earlier in this chat"), "{}", gate.asked()[0].summary);
+}
+
+#[tokio::test]
 async fn web_fetch_after_reading_asks_by_default_with_a_clear_reason() {
     let (_tmp, _root, base) = setup();
     assert!(ToolPolicies::default().ask_before_web_after_reading);

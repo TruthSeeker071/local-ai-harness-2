@@ -668,6 +668,8 @@ async fn chat(cli: &Cli, args: &ChatArgs) -> anyhow::Result<ExitCode> {
         eprintln!("Chat with local models; each message picks its own. {CHAT_HELP}");
     }
     let mut history: Vec<Turn> = Vec::new();
+    // Files read in this chat keep later web fetches asking first.
+    let mut files_read = false;
     // Model, task and text of the last answered message.
     let mut last: Option<(String, TaskKind, String)> = None;
     loop {
@@ -718,11 +720,18 @@ async fn chat(cli: &Cli, args: &ChatArgs) -> anyhow::Result<ExitCode> {
 
         let token = CancellationToken::new();
         *current.lock().unwrap_or_else(|e| e.into_inner()) = Some(token.clone());
-        let req = RespondRequest { history: history.clone(), text: text.clone(), allow_download: args.yes, ..Default::default() };
+        let req = RespondRequest {
+            history: history.clone(),
+            text: text.clone(),
+            allow_download: args.yes,
+            files_read_earlier: files_read,
+            ..Default::default()
+        };
         let printer = Printer::new(style);
         let result = respond_once(&h, req, gate.clone(), &printer, token).await;
         current.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Ok(reply) = result {
+            files_read |= reply.files_read;
             history.push(Turn { role: MsgRole::User, text: text.clone() });
             history.push(Turn { role: MsgRole::Assistant, text: reply.text });
             last = Some((reply.model_id, reply.task, text));

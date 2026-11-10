@@ -178,6 +178,11 @@ pub struct RespondRequest {
     /// Version 2: one-message overrides (compare lab, "try with these settings").
     #[serde(default)]
     pub overrides: Option<Overrides>,
+    /// Version 2: files were attached or read earlier in this chat (an earlier
+    /// `Reply::files_read`). Earlier answers may quote them, so a web fetch asks
+    /// first when the user's "ask before going online" switch is on.
+    #[serde(default)]
+    pub files_read_earlier: bool,
 }
 
 /// Version 2: settings for one message only, on top of the saved controls.
@@ -212,6 +217,11 @@ pub struct Reply {
     /// Version 2: the X-ray of this answer (also emitted as `HarnessEvent::Trace`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trace: Option<Box<crate::trace::Trace>>,
+    /// Version 2: files were attached to this message, read by a tool for this
+    /// answer, or earlier in the chat. Send it as `files_read_earlier` with the
+    /// next messages of the same chat.
+    #[serde(default)]
+    pub files_read: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1002,6 +1012,7 @@ impl Harness {
         let gate: Arc<dyn PermissionGate> =
             Arc::new(EventGate { inner: gate, events: events.clone(), ids: self.permission_ids.clone() });
         let mut thinking_text = String::new();
+        let mut files_read = req.files_read_earlier || !req.files.is_empty();
         let (text, completion_tokens, timings, max_concurrency, tokens, prompt_used) = if solo {
             let used = rendered_tokens.unwrap_or(prompt_x.used_tokens + v2::message_overhead(&messages));
             let available = pick.context_tokens.saturating_sub(used).max(room);
@@ -1021,9 +1032,14 @@ impl Harness {
         } else {
             let task = agent_task(&req);
             let tools = self.tools.with_policies(&res.controls.tools);
+            if files_read {
+                // Attached files are in the task text; earlier answers may quote files.
+                tools.mark_files_read();
+            }
             let (answer, concurrency) = self
                 .run_agents(team.mode == TeamMode::Team, &task, team, main, helper, &tools, gate.as_ref(), events, cancel, thinking)
                 .await?;
+            files_read |= tools.has_read_files();
             // Agent runs report no usage: estimate the answer's tokens.
             let tokens = rules::estimate_tokens(&answer);
             (answer, tokens, None, concurrency, None, 0)
@@ -1077,6 +1093,7 @@ impl Harness {
             secs: started.elapsed().as_secs_f32(),
             max_concurrency,
             trace: Some(Box::new(trace.clone())),
+            files_read,
         };
         events(HarnessEvent::Trace { trace: Box::new(trace) });
         events(HarnessEvent::Done { reply: reply.clone() });

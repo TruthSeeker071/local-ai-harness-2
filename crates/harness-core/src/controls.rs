@@ -503,8 +503,8 @@ pub fn knobs() -> Vec<Knob> {
         knob(
             "tools.ask_before_web_after_reading",
             "Ask before going online after reading your files",
-            "Once a helper has read one of your files in a task, it must ask you before it opens any web page in that same task.",
-            "On (recommended): a web request cannot quietly carry your file contents to a website. Off: web pages open without asking, as in version 1.",
+            "Once your files were read by a helper or attached in a chat, a helper must ask you before it opens any web page in that chat.",
+            "On (recommended): a helper cannot open a web page (which could carry your file contents to a website) without asking you first. Tools you set to Allow that are not web tools are not covered. Off: web pages open without asking, as in version 1.",
             "fetch_url permission after read_file, list_dir or search_text",
             Toggle,
             (None, None, None),

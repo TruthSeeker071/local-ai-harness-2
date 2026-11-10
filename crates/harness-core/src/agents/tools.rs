@@ -132,7 +132,7 @@ pub const LOCAL_READ_TOOLS: [&str; 3] = ["read_file", "list_dir", "search_text"]
 
 /// Added to the permission summary of a web fetch that asks because files were read.
 pub const WEB_AFTER_READING_REASON: &str =
-    "asking because your files were read earlier in this task, and a web request could carry their contents out";
+    "asking because your files were read or attached earlier in this chat, and a web request could carry their contents out";
 
 #[derive(Clone, Default)]
 pub struct ToolRegistry {
@@ -159,7 +159,13 @@ impl ToolRegistry {
         }
     }
 
-    /// True once a local read tool (or any read-only tool) ran in this task.
+    /// Version 2: count files as read in this task before any tool runs (the
+    /// task text carries attached files, or earlier answers may quote files).
+    pub fn mark_files_read(&self) {
+        self.read_local.store(true, AtomicOrdering::SeqCst);
+    }
+
+    /// True once a local read tool (or any read-only tool) ran successfully in this task.
     pub fn has_read_files(&self) -> bool {
         self.read_local.load(AtomicOrdering::SeqCst)
     }
@@ -277,12 +283,17 @@ impl ToolRegistry {
                 };
             }
         }
-        if LOCAL_READ_TOOLS.contains(&name) || spec.risk == Risk::ReadOnly {
-            self.read_local.store(true, AtomicOrdering::SeqCst);
-        }
+        let reads_local = LOCAL_READ_TOOLS.contains(&name) || spec.risk == Risk::ReadOnly;
         let run = AssertUnwindSafe(tool.call(args)).catch_unwind();
         match tokio::time::timeout(TOOL_TIMEOUT, run).await {
-            Ok(Ok(Ok(text))) => ToolOutcome { tool: name.to_string(), ok: true, text, denied: false },
+            Ok(Ok(Ok(text))) => {
+                // Only a read that returned something counts: a failed one
+                // (say, no folder shared) gave the model nothing to send out.
+                if reads_local {
+                    self.read_local.store(true, AtomicOrdering::SeqCst);
+                }
+                ToolOutcome { tool: name.to_string(), ok: true, text, denied: false }
+            }
             Ok(Ok(Err(e))) => ToolOutcome::failed(name, format!("{name} failed: {e:#}")),
             Ok(Err(_)) => ToolOutcome::failed(name, format!("{name} failed: internal error in the tool")),
             Err(_) => ToolOutcome::failed(name, format!("{name} timed out after {} s", TOOL_TIMEOUT.as_secs())),
