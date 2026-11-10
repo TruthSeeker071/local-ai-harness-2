@@ -504,7 +504,7 @@ async fn live_scan_of_an_answer_matches_its_first_word() {
     let h = Harness::open(answer_cfg).await.unwrap();
     let over: Overrides = serde_json::from_value(serde_json::json!({
         "model": DEV_MODEL_ID,
-        "sampling": {"temperature": 0.0, "seed": 1, "max_tokens": 12, "thinking": "off"}
+        "sampling": {"temperature": 0.0, "seed": 1, "max_tokens": 16, "thinking": "off"}
     }))
     .unwrap();
     let req = RespondRequest { text: "What is the capital of France?".into(), force_solo: true, overrides: Some(over), ..Default::default() };
