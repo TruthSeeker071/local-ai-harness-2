@@ -182,6 +182,8 @@ export class AssistantMessageView {
     const showDownloadHere = live?.download && !(m.needsDownload && m.needsDownload.state === "downloading");
     if (live?.download && showDownloadHere) {
       nodes.push(downloadLine(live.download, this.actions.modelName(live.download.model_id)));
+    } else if (live?.waiting) {
+      nodes.push(h("div", { class: "status-line" }, h("span", { class: "spinner", "aria-hidden": "true" }), `${live.waiting}...`));
     } else if (live?.loading) {
       nodes.push(h("div", { class: "status-line" }, h("span", { class: "spinner", "aria-hidden": "true" }), `Loading ${live.loading}...`));
     } else if (m.status === "streaming" && !m.text && !m.team && !m.needsDownload) {

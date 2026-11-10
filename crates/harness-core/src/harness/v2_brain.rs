@@ -109,6 +109,7 @@ impl Harness {
         let tool = self.brain_tool()?;
         let say = progress_sink(&events);
         let _job = brain_job(&say).await;
+        let _alone = self.engines_alone(&say).await;
         say(&format!("Getting {} ready for the brain scan", entry.name));
         self.make_room_for_brain(&entry, &model, &say).await?;
         let req = ScanRequest {
@@ -151,6 +152,7 @@ impl Harness {
         let tool = self.brain_tool()?;
         let say = progress_sink(&events);
         let _job = brain_job(&say).await;
+        let _alone = self.engines_alone(&say).await;
 
         let dials_dir = self.cfg.data_dir.join("dials");
         std::fs::create_dir_all(&dials_dir)

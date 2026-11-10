@@ -1100,6 +1100,7 @@ impl Harness {
     /// How the given model's tokenizer splits `text` (starts that model's engine
     /// if needed; uses the loaded model when `model_id` is None).
     pub async fn tokenize(&self, model_id: Option<&str>, text: &str) -> anyhow::Result<Vec<TokenPiece>> {
+        let _turn = self.engine_turn(&quiet(), &CancellationToken::new()).await?;
         let (client, _) = self.engine_for(model_id).await?;
         client.tokenize(text).await
     }
@@ -1107,6 +1108,7 @@ impl Harness {
     /// The model's most likely next words after `text` (rendered as an
     /// assistant reply start), for the choice-wheel demo.
     pub async fn next_words(&self, model_id: Option<&str>, text: &str, top_n: u32) -> anyhow::Result<Vec<TokenAlt>> {
+        let _turn = self.engine_turn(&quiet(), &CancellationToken::new()).await?;
         let (client, _) = self.engine_for(model_id).await?;
         let messages = [ChatMessage::user("Continue this text.")];
         let prompt = format!("{}{text}", client.apply_template(&messages, Some(false)).await?);
@@ -1128,6 +1130,7 @@ impl Harness {
     }
 
     async fn branch_inner(&self, breq: BranchRequest, events: &EventSink, cancel: &CancellationToken) -> anyhow::Result<Reply> {
+        let _turn = self.engine_turn(events, cancel).await?;
         let started = Instant::now();
         let mut log = StepLog::new(events.clone());
         let mut req = breq.request.clone();
@@ -1340,4 +1343,9 @@ mod tests {
         assert_eq!(thousands(1234), "1,234");
         assert_eq!(thousands(1_234_567), "1,234,567");
     }
+}
+
+/// An event sink that drops everything (for calls with no stream).
+fn quiet() -> EventSink {
+    Arc::new(|_| {})
 }

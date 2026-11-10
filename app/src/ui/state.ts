@@ -62,6 +62,8 @@ export interface LiveState {
   /** Model name while the engine loads it. */
   loading: string | null;
   download: DownloadProgress | null;
+  /** Why the answer has not started yet (a brain scan or dial build holds the model). */
+  waiting?: string | null;
 }
 
 /** Version 2: an answer rewritten from a chosen word ("branch"). */

@@ -353,6 +353,10 @@ pub struct Harness {
     /// Where model files live (shared with version 1 by default).
     #[allow(dead_code)] // read by the version 2 brain and dial code
     models_dir: PathBuf,
+    /// Version 2: answers, rewrites and word probes share the engines (read);
+    /// a brain scan or dial build holds it alone (write), so it never stops an
+    /// engine mid-answer and no message loads a model beside it.
+    engine_gate: tokio::sync::RwLock<()>,
 }
 
 impl Harness {
@@ -424,6 +428,7 @@ impl Harness {
             controls: Mutex::new(crate::controls::Controls::load(&cfg_controls_path)),
             controls_path: cfg_controls_path,
             models_dir,
+            engine_gate: tokio::sync::RwLock::new(()),
         })
     }
 
@@ -616,6 +621,7 @@ impl Harness {
             .find_installed(entry, &entry.default_file().quant)
             .ok_or_else(|| anyhow!("{} is not installed; download it first (harness pull {id})", entry.name))?;
         let spec = engine_spec(inst.path.clone(), None, BENCH_CONTEXT, 1);
+        let _turn = self.engine_turn(&events, &CancellationToken::new()).await?;
         let client = self.ensure_engine(EngineRole::Main, &id, spec, &events, &CancellationToken::new()).await?;
 
         // A fresh first line keeps llama-server's prompt cache from skipping the prompt.
@@ -858,6 +864,7 @@ impl Harness {
     ) -> anyhow::Result<Reply> {
         use crate::trace::{EngineXray, Trace, TokenXray};
         use v2_controls as v2;
+        let _turn = self.engine_turn(events, cancel).await?;
         let started = Instant::now();
         let mut log = v2::StepLog::new(events.clone());
         let res = v2::resolve(&self.controls(), &req);
@@ -1643,6 +1650,38 @@ fn store_error(e: StoreError) -> anyhow::Error {
     match e {
         StoreError::Cancelled => anyhow::Error::new(Cancelled),
         other => anyhow::Error::new(other),
+    }
+}
+
+impl Harness {
+    /// Version 2: a shared turn on the engines; waits (saying so) while a brain
+    /// scan or dial build runs. Ends early with `Cancelled` when `cancel` fires.
+    pub(crate) async fn engine_turn(
+        &self,
+        events: &EventSink,
+        cancel: &CancellationToken,
+    ) -> anyhow::Result<tokio::sync::RwLockReadGuard<'_, ()>> {
+        if let Ok(turn) = self.engine_gate.try_read() {
+            return Ok(turn);
+        }
+        events(HarnessEvent::BrainProgress {
+            message: "Waiting for the brain scan or dial build to finish (the model is busy with it)".to_string(),
+        });
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(Cancelled.into()),
+            turn = self.engine_gate.read() => Ok(turn),
+        }
+    }
+
+    /// Version 2: the engines alone, for a brain job; waits (saying so) for
+    /// answers being written to finish.
+    pub(crate) async fn engines_alone(&self, say: &impl Fn(&str)) -> tokio::sync::RwLockWriteGuard<'_, ()> {
+        if let Ok(alone) = self.engine_gate.try_write() {
+            return alone;
+        }
+        say("Waiting for the answer being written to finish");
+        self.engine_gate.write().await
     }
 }
 

@@ -317,6 +317,7 @@ export class ChatController {
     switch (e.type) {
       case "decided":
         msg.decision = e.decision;
+        live.waiting = null;
         ui?.changed(conv, msg, "status", "foot");
         break;
       case "needs_download":
@@ -390,7 +391,12 @@ export class ChatController {
         break;
       case "step":
         (msg.steps ??= []).push(e.step);
-        ui?.changed(conv, msg, "strip");
+        if (live.waiting) {
+          live.waiting = null;
+          ui?.changed(conv, msg, "strip", "status");
+        } else {
+          ui?.changed(conv, msg, "strip");
+        }
         break;
       case "token":
         (msg.tokens ??= []).push(e.token);
@@ -398,9 +404,13 @@ export class ChatController {
       case "trace":
         msg.trace = compactTrace(e.trace);
         break;
+      case "brain_progress":
+        // Only sent to a message while a brain scan or dial build holds the model.
+        live.waiting = e.message;
+        ui?.changed(conv, msg, "status");
+        break;
       case "setup_done":
       case "download_done":
-      case "brain_progress":
         break;
     }
   }

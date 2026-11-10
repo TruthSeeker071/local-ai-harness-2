@@ -410,3 +410,47 @@ async fn stopping_a_brain_job_kills_the_tool_and_saves_nothing() {
     let _ = job.await;
     assert!(tokio::task::spawn_blocking(move || wait_gone(pid)).await.unwrap());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_message_waits_for_a_running_brain_job_instead_of_loading_a_second_copy() {
+    use harness_core::agents::permission::DenyAll;
+    use harness_core::harness::RespondRequest;
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+    let _turn = LIVE.lock().await;
+    let dir = data_dir(false).unwrap();
+    let (cfg, pid_file) = hanging_tool(&dir, &dir.path().join("touched"));
+    let h = Arc::new(Harness::open(cfg).await.unwrap());
+
+    let scan_cancel = CancellationToken::new();
+    let scan = {
+        let (h, cancel) = (h.clone(), scan_cancel.clone());
+        tokio::spawn(async move { h.brain_scan_until(france(vec![]), Recorder::default().sink(), &cancel).await })
+    };
+    let pid = {
+        let p = pid_file.clone();
+        tokio::task::spawn_blocking(move || wait_for_pid(&p)).await.unwrap()
+    };
+
+    // The message waits, says why, and touches no engine; stopping it while it waits works.
+    let rec = Recorder::default();
+    let msg_cancel = CancellationToken::new();
+    let msg = {
+        let (h, cancel, sink) = (h.clone(), msg_cancel.clone(), rec.sink());
+        let req = RespondRequest { text: "hello".into(), ..Default::default() };
+        tokio::spawn(async move { h.respond(req, Arc::new(DenyAll), sink, cancel).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(!msg.is_finished(), "the message waits for the scan");
+    let waiting: Vec<String> = progress(&rec);
+    assert_eq!(waiting, vec!["Waiting for the brain scan or dial build to finish (the model is busy with it)".to_string()]);
+    assert!(!rec.kinds().iter().any(|k| k == "decided" || k == "engine_loading"), "{:?}", rec.kinds());
+    msg_cancel.cancel();
+    let err = tokio::time::timeout(std::time::Duration::from_secs(5), msg).await.expect("stops at once").unwrap().unwrap_err();
+    assert!(err.to_string().contains("cancel"), "{err}");
+
+    scan_cancel.cancel();
+    let _ = scan.await;
+    assert!(tokio::task::spawn_blocking(move || wait_gone(pid)).await.unwrap());
+}
