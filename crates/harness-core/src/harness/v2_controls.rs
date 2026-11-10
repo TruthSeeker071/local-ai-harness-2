@@ -802,7 +802,7 @@ fn part_explain(kind: PromptPartKind) -> &'static str {
 }
 
 fn opt<T: std::fmt::Display>(v: Option<T>) -> String {
-    v.map_or_else(|| "model default".to_string(), |v| v.to_string())
+    v.map_or_else(|| "engine default".to_string(), |v| v.to_string())
 }
 
 pub(super) fn engine_step(e: &EngineXray, notes: &[String], ms: u32) -> TraceStep {
@@ -816,9 +816,8 @@ pub(super) fn engine_step(e: &EngineXray, notes: &[String], ms: u32) -> TraceSte
         Some(secs) => (
             "Loaded the model",
             format!(
-                "Loaded {} ({}) in {secs:.1} seconds, with room for {} tokens{dials}.",
+                "Loaded {} in {secs:.1} seconds, with room for {} word pieces{dials}.",
                 e.model_name,
-                e.quant,
                 thousands(e.context_tokens as u64)
             ),
         ),

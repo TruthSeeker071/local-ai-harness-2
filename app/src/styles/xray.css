@@ -1349,6 +1349,9 @@ h4.xr-h {
   .xr-tabs {
     padding-left: 12px;
     padding-right: 12px;
+    /* Every tab stays visible on a narrow window: wrap instead of scrolling sideways. */
+    flex-wrap: wrap;
+    overflow-x: visible;
   }
 
   .xr-drawer .drawer-body {

@@ -135,6 +135,7 @@ function raw(p: PromptXray): HTMLElement {
     { class: "xr-more" },
     h("summary", null, "Show the raw text the model read"),
     h("p", { class: "xr-plain", text: "The markers like <|im_start|> tell the model who is speaking. The answer starts right after the last line." }),
+    /<think>\s*<\/think>\s*$/.test(p.rendered) ? h("p", { class: "xr-plain", text: "The empty <think></think> at the end is an empty notes area: thinking was off, so the model answers directly." }) : null,
     pre,
   );
 }
