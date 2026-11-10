@@ -7,7 +7,7 @@ import { h, newId, setChildren } from "../dom";
 import { meter, note } from "./bits";
 import { explainer, heading, section } from "./explain";
 import type { TabCtx, TabView } from "./host";
-import { choicesFor, firstWord, isBlank, LEVELS, levelOf, pct, shownIndex, showPiece, sureShare, versionName, versionOf } from "./model";
+import { choicesFor, firstWord, isBlank, isFormatting, LEVELS, levelOf, pct, shownIndex, showPiece, sureShare, versionName, versionOf, withoutBoldMarks } from "./model";
 
 /** Least sure words offered as shortcuts. */
 const SHORTCUTS = 5;
@@ -137,6 +137,9 @@ class WordsTab implements TabView {
     this.tokensSeen = toks.length;
     if (this.focusIdx < 0 || this.focusIdx >= toks.length) this.focusIdx = this.selected ?? this.nextClickable(0, 1);
     const frag: Node[] = [];
+    // Markdown as the chat draws it: "**" marks are drawn faintly (still
+    // clickable: the model chose them too), the words between them in bold.
+    let bold = false;
     toks.forEach((t, i) => {
       if (isBlank(t.text)) {
         frag.push(document.createTextNode(t.text));
@@ -147,13 +150,16 @@ class WordsTab implements TabView {
       const core = t.text.slice(lead.length, t.text.length - trail.length);
       if (lead) frag.push(document.createTextNode(lead));
       const lv = levelOf(t.prob);
+      const fmt = isFormatting(core);
+      if (fmt && (core === "**" || core === "__")) bold = !bold;
       frag.push(
         h("span", {
-          class: `xr-w l${lv}${i === this.selected ? " selected" : ""}`,
+          class: `xr-w l${lv}${fmt ? " fmt" : bold ? " b" : ""}${i === this.selected ? " selected" : ""}`,
           role: "button",
           tabindex: i === this.focusIdx ? "0" : "-1",
           "data-i": String(i),
-          "aria-label": `"${core}", ${pct(t.prob)} sure, ${LEVELS[lv]!.name.toLowerCase()}`,
+          title: fmt ? "Formatting mark: the chat does not show it, it draws the text bold, as a heading or as code" : null,
+          "aria-label": `"${core}"${fmt ? " (formatting mark)" : ""}, ${pct(t.prob)} sure, ${LEVELS[lv]!.name.toLowerCase()}`,
           "aria-current": i === this.selected ? "true" : null,
           text: core,
         }),
@@ -544,17 +550,18 @@ class WordsTab implements TabView {
       const sp = tail.search(/\s/);
       shortStart = `...${sp >= 0 && sp < 30 ? tail.slice(sp + 1) : tail}`;
     }
-    const nodes: Node[] = [h("span", { class: "xr-kept", text: shortStart })];
+    // Shown as the chat shows it: without the "**" bold marks.
+    const nodes: Node[] = [h("span", { class: "xr-kept", text: withoutBoldMarks(shortStart) })];
     // Spaces before the word stay outside the mark, so only the word itself is highlighted.
     const marked = (tag: "mark" | "del", cls: string, word: string): Node[] => {
       const lead = /^\s*/.exec(word)![0];
       return [document.createTextNode(lead), h(tag, { class: cls, text: word.slice(lead.length) })];
     };
     if (idx === b) {
-      nodes.push(...marked("mark", "xr-new-word", branch.word), document.createTextNode(v.text.slice(branch.prefixChars)));
+      nodes.push(...marked("mark", "xr-new-word", branch.word), document.createTextNode(withoutBoldMarks(v.text.slice(branch.prefixChars))));
       if (v.status === "streaming") nodes.push(h("span", { class: "xr-caret", "aria-hidden": "true" }));
     } else {
-      nodes.push(...marked("del", "xr-old-word", branch.replaced), document.createTextNode(v.text.slice(keep + branch.replaced.length)));
+      nodes.push(...marked("del", "xr-old-word", branch.replaced), document.createTextNode(withoutBoldMarks(v.text.slice(keep + branch.replaced.length))));
     }
     setChildren(el, nodes);
     const st = this.compareStates.find((s) => s.idx === idx);

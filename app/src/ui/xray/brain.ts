@@ -7,7 +7,7 @@ import { h, newId } from "../dom";
 import { note } from "./bits";
 import { section } from "./explain";
 import type { TabCtx, TabView } from "./host";
-import { isBlank, scannablePrompt, showPiece } from "./model";
+import { isBlank, isFormatting, scannablePrompt, showPiece, wordOfPiece } from "./model";
 
 /** Words offered in the picker (the scan looks at one moment; later words rarely matter more). */
 const PICKABLE = 300;
@@ -56,10 +56,14 @@ export function brainTab(ctx: TabCtx): TabView {
   const select = h("select", { id: selId, class: "xr-select" });
   select.append(h("option", { value: "start" }, "The first word of the answer"));
   let count = 0;
+  const pieces = toks.map((t) => t.text);
   toks.forEach((t, i) => {
-    if (i === 0 || isBlank(t.text) || count >= PICKABLE) return;
+    // Formatting marks ("**") are not offered: the chat does not show them as words.
+    if (i === 0 || isBlank(t.text) || isFormatting(t.text) || count >= PICKABLE) return;
     count++;
-    select.append(h("option", { value: String(i) }, `Word ${i + 1}: "${showPiece(t.text)}"`));
+    const whole = wordOfPiece(pieces, i);
+    const label = `Word piece ${i + 1}: "${showPiece(t.text)}"${whole ? ` (part of "${whole}")` : ""}`;
+    select.append(h("option", { value: String(i) }, label));
   });
   if (ctx.word !== null && ctx.word > 0 && select.querySelector(`option[value="${ctx.word}"]`)) select.value = String(ctx.word);
 

@@ -898,6 +898,16 @@ h4.xr-h {
   cursor: pointer;
 }
 
+/* Markdown as the chat shows it: formatting marks faint, bold text bold. */
+.xr-w.fmt {
+  opacity: 0.45;
+  font-size: 0.85em;
+}
+
+.xr-w.b {
+  font-weight: 600;
+}
+
 .xr-words-text .xr-w:hover {
   outline: 1px solid var(--border-strong);
 }

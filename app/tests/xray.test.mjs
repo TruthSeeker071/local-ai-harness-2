@@ -10,6 +10,7 @@ import {
   chosenPiece,
   compactTrace,
   levelOf,
+  isFormatting,
   pct,
   scannablePrompt,
   shownIndex,
@@ -17,6 +18,8 @@ import {
   showPiece,
   sureShare,
   versionOf,
+  withoutBoldMarks,
+  wordOfPiece,
 } from "../src/ui/xray/model.ts";
 import { continuation, demoAnswer, splitTokens, tokenInfos } from "../src/backend/mock-v2/xray.ts";
 
@@ -125,4 +128,16 @@ test("mock rewrites carry on from the chosen word", () => {
   assert.match(rest, /runs|works|operates|lives|functions/);
   const afterStop = continuation(original, "The app picks the model for each message!");
   assert.match(afterStop, /^ It /);
+});
+
+test("Markdown marks are told apart from words, and split words are joined", () => {
+  for (const mark of ["**", " **", "*", "##", "`", "__"]) assert.ok(isFormatting(mark), mark);
+  for (const word of [" Paris", "**Paris", "ing", "-", "*.", " "]) assert.ok(!isFormatting(word), word);
+  assert.equal(withoutBoldMarks("The capital of France is **Paris**."), "The capital of France is Paris.");
+  const pieces = ["Everyth", "ing", " is", " fine", ".", " Un", "belie", "vably"];
+  assert.equal(wordOfPiece(pieces, 0), "Everything");
+  assert.equal(wordOfPiece(pieces, 1), "Everything");
+  assert.equal(wordOfPiece(pieces, 2), null, "a word of its own");
+  assert.equal(wordOfPiece(pieces, 4), null, "punctuation after a word is not part of it");
+  assert.equal(wordOfPiece(pieces, 6), "Unbelievably");
 });

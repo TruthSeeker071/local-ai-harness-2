@@ -159,7 +159,7 @@ class ScanView {
     const model = this.modelName;
     const headline =
       first && finalGuess && settle
-        ? `After ${quoted(first.token)}, its answer ${quoted(finalGuess.text)} settles from layer ${settle} of ${scan.n_layers}.`
+        ? `${quoted(first.token).startsWith("[") || !first.token.trim() ? "Just before its next word" : `After ${quoted(first.token)}`}, ${quoted(finalGuess.text)} became the top guess at layer ${settle} of ${scan.n_layers} and stayed there.`
         : `Scanned ${scan.n_layers} layers.`;
     announce(`Scan finished. ${headline}`);
     setChildren(
@@ -168,6 +168,8 @@ class ScanView {
         "div",
         { class: "bx-summary" },
         h("p", { class: "bx-headline", text: headline }),
+        // Whether it read the answer's exact text or the message alone (said first by the backend).
+        scan.notes[0]?.startsWith("This scan read") ? h("p", { class: "small", text: scan.notes[0] }) : null,
         h(
           "p",
           { class: "muted small" },

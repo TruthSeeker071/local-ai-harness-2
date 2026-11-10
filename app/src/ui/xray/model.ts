@@ -121,6 +121,30 @@ export function showPiece(text: string): string {
   return text.replace(/\n/g, " ").trim();
 }
 
+/** A piece that is only Markdown formatting ("**", "*", "##", "`"): the chat draws it as bold, a heading or code, not as text. */
+export function isFormatting(text: string): boolean {
+  return /^\s*(\*{1,3}|_{2,3}|#{1,6}|`{1,3}|~~)\s*$/.test(text);
+}
+
+/** Answer text as the chat shows it: without the "**" and "__" marks that make text bold. */
+export function withoutBoldMarks(text: string): string {
+  return text.replace(/\*\*|__/g, "");
+}
+
+/**
+ * The whole word a piece belongs to, when the tokenizer split that word
+ * ("Everyth" + "ing"): the joined word, or null when the piece is a word of its own.
+ */
+export function wordOfPiece(pieces: string[], i: number): string | null {
+  const joins = (k: number): boolean => k > 0 && k < pieces.length && /^[\p{L}\p{N}]/u.test(pieces[k]!) && /[\p{L}\p{N}]$/u.test(pieces[k - 1]!);
+  let a = i;
+  while (joins(a)) a--;
+  let b = i;
+  while (joins(b + 1)) b++;
+  if (a === b) return null;
+  return pieces.slice(a, b + 1).join("").trim();
+}
+
 /** The first piece with a letter or digit (skips Markdown marks like "#" or "**"). */
 export function firstWord(tokens: TokenInfo[]): TokenInfo | undefined {
   return tokens.find((t) => /[\p{L}\p{N}]/u.test(t.text)) ?? tokens.find((t) => !isBlank(t.text));
