@@ -111,7 +111,13 @@ pub(super) fn resolve(saved: &Controls, req: &RespondRequest) -> Resolved {
         controls.priorities = p;
     }
     let mut notes = Vec::new();
-    let wanted = req.assistant_id.clone().or_else(|| controls.default_assistant.clone()).filter(|id| !id.trim().is_empty());
+    // "plain" (controls::PLAIN_ASSISTANT) means no assistant for this message,
+    // even when another assistant is the default.
+    let wanted = req
+        .assistant_id
+        .clone()
+        .or_else(|| controls.default_assistant.clone())
+        .filter(|id| !id.trim().is_empty() && id != controls::PLAIN_ASSISTANT);
     let assistant = wanted.and_then(|id| match controls.assistant(&id) {
         Some(a) => Some(a.clone()),
         None => {
@@ -1278,6 +1284,29 @@ impl Harness {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_assistant_id_answers_without_the_default_assistant() {
+        let mut c = Controls::default();
+        c.assistants.push(Assistant {
+            id: "pirate".into(),
+            name: "Pirate".into(),
+            icon: String::new(),
+            instructions: "Talk like a pirate.".into(),
+            examples: vec![],
+            format: Default::default(),
+            sampling: Default::default(),
+            dials: vec![],
+            model: None,
+            use_memory: true,
+        });
+        c.default_assistant = Some("pirate".into());
+        let by_default = resolve(&c, &RespondRequest::default());
+        assert_eq!(by_default.assistant.map(|a| a.id), Some("pirate".to_string()));
+        let plain = resolve(&c, &RespondRequest { assistant_id: Some(controls::PLAIN_ASSISTANT.into()), ..Default::default() });
+        assert!(plain.assistant.is_none());
+        assert!(plain.notes.is_empty(), "no \"not found\" note: {:?}", plain.notes);
+    }
 
     #[test]
     fn utc_now_is_rfc3339() {

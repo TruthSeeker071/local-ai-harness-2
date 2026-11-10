@@ -72,3 +72,19 @@ test("deeply nested quotes do not overflow the stack", () => {
   assert.ok(quotes.length > 1 && quotes.length <= 32, `${quotes.length} levels`);
   assert.ok(frag.textContent.includes("deep"));
 });
+
+test("a list item followed by an unindented line renders (no crash)", () => {
+  for (const [src, tag, items] of [
+    ["- a\nb", "UL", ["ab"]],
+    ["1. a\n2", "OL", ["a2"]],
+    ["1. first\n2. sec\nond", "OL", ["first", "second"]],
+  ]) {
+    const els = elements(render(src));
+    assert.ok(els.some((el) => el.tagName === tag), `${JSON.stringify(src)} renders a list`);
+    assert.deepEqual(
+      els.filter((el) => el.tagName === "LI").map((el) => el.textContent),
+      items,
+      JSON.stringify(src),
+    );
+  }
+});

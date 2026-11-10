@@ -552,6 +552,10 @@ pub const MAX_DIAL_STRENGTH: f32 = 4.0;
 pub const MAX_HELPERS: u32 = 16;
 /// Longest id (rules, assistants, memory notes, dials).
 pub const MAX_ID_CHARS: usize = 64;
+/// Reserved assistant id: `RespondRequest.assistant_id = Some("plain")` answers
+/// with no assistant even when another assistant is the default. No user
+/// assistant may use it.
+pub const PLAIN_ASSISTANT: &str = "plain";
 
 /// Sections `Controls::reset` accepts.
 pub const SECTIONS: [&str; 10] =
@@ -679,6 +683,9 @@ impl Controls {
             errs.push(format!("there can be at most {MAX_ASSISTANTS} assistants (there are {})", self.assistants.len()));
         }
         check_ids(&mut errs, "assistant", self.assistants.iter().map(|a| a.id.as_str()));
+        if self.assistants.iter().any(|a| a.id == PLAIN_ASSISTANT) {
+            errs.push(format!("the assistant id \"{PLAIN_ASSISTANT}\" is reserved for answering without an assistant; pick another id"));
+        }
         for a in &self.assistants {
             let who = if a.name.trim().is_empty() { a.id.clone() } else { a.name.clone() };
             if a.name.trim().is_empty() {

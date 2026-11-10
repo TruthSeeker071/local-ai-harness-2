@@ -110,7 +110,11 @@ class MockStream {
   cancelled = false;
   waiters: (() => void)[] = [];
 
-  constructor(readonly id: string) {}
+  readonly id: string;
+
+  constructor(id: string) {
+    this.id = id;
+  }
 
   check(): void {
     if (this.cancelled) throw new Cancelled();

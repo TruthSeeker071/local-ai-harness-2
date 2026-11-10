@@ -223,13 +223,24 @@ interface ListFrame {
   ordered: boolean;
 }
 
+/**
+ * Matches the list item on the first line of a block entry. Later lines are
+ * lazy continuations ("- a\nb") and are kept in the item text, after a "\n".
+ */
+function itemOf(raw: string): RegExpExecArray | null {
+  const nl = raw.indexOf("\n");
+  const m = ITEM.exec(nl < 0 ? raw : raw.slice(0, nl));
+  if (m && nl >= 0) m[3] += raw.slice(nl);
+  return m;
+}
+
 function list(block: string[], opts: MarkdownOptions): HTMLElement {
-  const first = ITEM.exec(block[0]!)!;
+  const first = itemOf(block[0]!)!;
   const root = makeList(first[2]!);
   const stack: ListFrame[] = [{ indent: first[1]!.length, el: root, ordered: /\d/.test(first[2]!) }];
   let lastLi: HTMLLIElement | null = null;
   for (const raw of block) {
-    const m = ITEM.exec(raw);
+    const m = itemOf(raw);
     if (!m) {
       if (lastLi) {
         lastLi.appendChild(h("br"));

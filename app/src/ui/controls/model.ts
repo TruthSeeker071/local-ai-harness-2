@@ -20,6 +20,7 @@ import type {
   TokenAlt,
 } from "../../backend/v2types";
 import type { TaskKind } from "../../backend/types";
+import { PLAIN_ASSISTANT } from "../../backend/v2types";
 
 export const SCHEMA_VERSION = 1;
 
@@ -723,6 +724,9 @@ export function validateControls(c: Controls): string[] {
     p.push("Most helpers at once must be between 1 and 8.");
   }
   ids(c.assistants, "assistant");
+  if (c.assistants.some((a) => a.id === PLAIN_ASSISTANT)) {
+    p.push(`The assistant id "${PLAIN_ASSISTANT}" is reserved for answering without an assistant; pick another id.`);
+  }
   if (c.assistants.length > 64) p.push("At most 64 assistants.");
   for (const a of c.assistants) {
     if (!a.name.trim()) p.push("Every assistant needs a name.");

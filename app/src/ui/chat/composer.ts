@@ -4,6 +4,7 @@
 
 import "../../styles/controls.css";
 import type { AttachmentData, Backend } from "../../backend";
+import { PLAIN_ASSISTANT } from "../../backend/v2types";
 import { hub } from "../controls/store";
 import { h, setChildren } from "../dom";
 import { fmtBytes } from "../format";
@@ -96,11 +97,14 @@ export class Composer {
     }
     const conv = shell.store?.current ?? null;
     let value = conv ? (conv.assistant_id ?? null) : this.pendingAssistant;
-    if (value && !c.assistants.some((a) => a.id === value)) value = null;
     const def = c.default_assistant ? c.assistants.find((a) => a.id === c.default_assistant) : undefined;
+    // "No assistant" (the reserved id "plain") only means something when another assistant is the default.
+    if (value === PLAIN_ASSISTANT && !def) value = null;
+    if (value && value !== PLAIN_ASSISTANT && !c.assistants.some((a) => a.id === value)) value = null;
     setChildren(
       this.chooser,
-      h("option", { value: "", text: def ? `Default: ${def.icon} ${def.name}` : "Default: plain assistant", selected: value === null }),
+      h("option", { value: "", text: def ? `Default: ${def.icon} ${def.name}` : "Default: no assistant", selected: value === null }),
+      def ? h("option", { value: PLAIN_ASSISTANT, text: "No assistant (plain answers)", selected: value === PLAIN_ASSISTANT }) : null,
       c.assistants.map((a) => h("option", { value: a.id, text: `${a.icon} ${a.name}`, selected: a.id === value })),
     );
     this.chooser.value = value ?? "";

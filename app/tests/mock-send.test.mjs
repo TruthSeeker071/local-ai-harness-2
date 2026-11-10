@@ -32,7 +32,8 @@ let next = 0;
 function send(request) {
   const streamId = `t${++next}`;
   return new Promise((resolve, reject) => {
-    const off = backend.onEvent((env) => {
+    let off = () => {};
+    void backend.onEvent((env) => {
       if (env.stream_id !== streamId) return;
       if (env.event.type === "done") {
         off();
@@ -41,8 +42,10 @@ function send(request) {
         off();
         reject(new Error(env.event.message));
       }
+    }).then((stop) => {
+      off = stop;
+      void backend.sendMessage(streamId, { history: [], files: [], images: [], allow_download: false, force_solo: true, ...request });
     });
-    void backend.sendMessage(streamId, { history: [], files: [], images: [], allow_download: false, force_solo: true, ...request });
   });
 }
 

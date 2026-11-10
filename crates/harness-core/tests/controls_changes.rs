@@ -412,3 +412,11 @@ fn rules_match_words_case_insensitively_first_enabled_wins() {
     assert_eq!(c.matching_rule("start the car"), None);
     assert_eq!(c.matching_rule("modern art").map(|r| r.id.as_str()), Some("art"));
 }
+
+#[test]
+fn the_plain_assistant_id_is_reserved() {
+    let mut c = Controls::default();
+    c.assistants.push(Assistant { id: harness_core::controls::PLAIN_ASSISTANT.into(), ..tutor() });
+    let err = c.validate().unwrap_err().0.join("; ");
+    assert!(err.contains("reserved"), "{err}");
+}
