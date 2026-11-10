@@ -342,6 +342,19 @@ textarea.text-input {
   vertical-align: 1px;
 }
 
+.badge.warn {
+  margin: 0 6px 0 0;
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.import-warn {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--warn-soft);
+  color: var(--text);
+}
+
 .badge.changed {
   background: var(--warn-soft);
   color: var(--warn);

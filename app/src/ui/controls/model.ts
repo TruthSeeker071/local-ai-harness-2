@@ -593,6 +593,15 @@ function joinWords(parts: string[]): string {
 
 const LIST_SECTIONS = ["rules", "assistants", "memory", "dials"] as const;
 
+/** An imported change that lets tools run without asking, or sets the assistant every chat uses. */
+export function lowersSafety(c: { path: string; after: unknown }): boolean {
+  if (c.path.startsWith("tools.per_tool.")) return c.after === "allow";
+  if (c.path === "tools.ask_before_web_after_reading" || c.path === "tools") {
+    return c.after === false || (typeof c.after === "object" && c.after !== null && (c.after as { ask_before_web_after_reading?: boolean }).ask_before_web_after_reading === false);
+  }
+  return c.path === "default_assistant" && c.after !== null;
+}
+
 /** Change path of "Reset everything": every setting at once, not the log (controls.rs ALL_PATH). */
 export const ALL_PATH = "*";
 

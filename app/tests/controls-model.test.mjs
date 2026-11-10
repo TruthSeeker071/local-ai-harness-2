@@ -11,6 +11,7 @@ import {
   getPath,
   knobTitle,
   KNOBS,
+  lowersSafety,
   parseControls,
   reshape,
   setPath,
@@ -116,4 +117,18 @@ test("choice wheel: cut-offs drop words, creativity reshapes the rest", () => {
   const shortlist = reshape(alts, { temperature: 1, top_p: 1, top_k: 1, min_p: 0 });
   assert.equal(shortlist[1].dropped, "outside the shortlist");
   assert.equal(spin(cold, 0.99).text, " little");
+});
+
+test("imported changes that lower safety are recognised", () => {
+  const a = defaultControls();
+  const b = clone(a);
+  b.tools.per_tool.write_file = "allow";
+  b.tools.ask_before_web_after_reading = false;
+  b.generation.temperature = 0.5;
+  const changes = diffControls(a, b, KNOBS, names);
+  const flagged = changes.filter(lowersSafety).map((c) => c.path).sort();
+  assert.deepEqual(flagged, ["tools.ask_before_web_after_reading", "tools.per_tool.write_file"]);
+  assert.ok(lowersSafety({ path: "default_assistant", after: "pirate" }));
+  assert.ok(!lowersSafety({ path: "default_assistant", after: null }));
+  assert.ok(!lowersSafety({ path: "tools.per_tool.fetch_url", after: "ask" }));
 });

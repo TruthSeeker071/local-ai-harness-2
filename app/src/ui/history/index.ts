@@ -7,7 +7,7 @@ import "../../styles/controls.css";
 import type { Backend, Change, Controls, ControlsSection } from "../../backend";
 import { h, setChildren, type Child } from "../dom";
 import { SECTIONS, diffControls, sectionOf, type ChangeDraft } from "../controls/model";
-import { ALL_PATH } from "../controls/model";
+import { ALL_PATH, lowersSafety } from "../controls/model";
 import { IMPORT_KEYS, hub, merged } from "../controls/store";
 import { confirmDialog, errText, help, screen, uid } from "../controls/widgets";
 import { toast } from "../toast";
@@ -41,6 +41,20 @@ function shown(v: unknown): string {
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   const s = JSON.stringify(v, null, 2);
   return s.length > 1200 ? `${s.slice(0, 1197)}...` : s;
+}
+
+/** The full text an imported assistant or memory note would add to prompts, folded away. */
+function fullText(c: { path: string; after: unknown }): Child {
+  const a = c.after as { instructions?: string; examples?: { user: string; assistant: string }[]; text?: string } | string | null;
+  const parts: string[] = [];
+  if (typeof a === "string" && (c.path.startsWith("memory.") || c.path.endsWith(".instructions"))) parts.push(a);
+  else if (a && typeof a === "object") {
+    if (a.instructions) parts.push(`Instructions:\n${a.instructions}`);
+    for (const [i, e] of (a.examples ?? []).entries()) parts.push(`Example ${i + 1}:\nQuestion: ${e.user}\nAnswer: ${e.assistant}`);
+    if (typeof a.text === "string" && c.path.startsWith("memory.")) parts.push(a.text);
+  }
+  if (!parts.length) return null;
+  return h("details", { class: "mini-details" }, h("summary", null, "Show the full text"), h("pre", { class: "chg-value", text: parts.join("\n\n") }));
 }
 
 /** Whether a later change (still in effect) touched the same setting. */
@@ -249,6 +263,9 @@ function mount(el: HTMLElement, backend: Backend): () => void {
   function importPreview(): Child {
     if (!incoming) return null;
     const n = incoming.changes.length;
+    // Changes that lower safety come first, marked.
+    const lowers = incoming.changes.filter(lowersSafety);
+    const ordered = [...lowers, ...incoming.changes.filter((c) => !lowersSafety(c))];
     return h(
       "section",
       { class: "ctl-section import-preview", "aria-labelledby": "import-preview-title" },
@@ -257,7 +274,26 @@ function mount(el: HTMLElement, backend: Backend): () => void {
         "p",
         { class: "sec-lead", text: n ? `Importing this file would make ${n === 1 ? "1 change" : `${n} changes`}. Nothing has changed yet.` : "This file has the same settings you have now. Nothing would change." },
       ),
-      n ? h("ul", { class: "change-list import-list" }, incoming.changes.map((c) => h("li", null, h("span", { class: "tag", text: sectionOf(c.path).label }), " ", c.what))) : null,
+      lowers.length
+        ? h("p", { class: "import-warn", role: "note" }, h("strong", { text: "Read the first changes carefully. " }), "They let tools run without asking you, stop the app asking before going online after reading your files, or change the assistant that shapes every chat.")
+        : null,
+      n
+        ? h(
+            "ul",
+            { class: "change-list import-list" },
+            ordered.map((c) =>
+              h(
+                "li",
+                null,
+                lowersSafety(c) ? h("span", { class: "badge warn", text: "Lowers safety" }) : null,
+                h("span", { class: "tag", text: sectionOf(c.path).label }),
+                " ",
+                c.what,
+                fullText(c),
+              ),
+            ),
+          )
+        : null,
       h("p", { class: "muted small", text: "Brain dials are not imported: they are made for the models on the Mac that built them. Every imported change can be undone here afterwards." }),
       h(
         "div",
