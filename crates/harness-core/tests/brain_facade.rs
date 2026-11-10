@@ -292,3 +292,121 @@ async fn live_dial_changes_answers_through_respond() {
     assert_ne!(answers[0], answers[2]);
     h.shutdown().await;
 }
+
+// ---------------------------------------------------------------- stopping (fake tool)
+
+/// A fake `lah-brain` that writes its pid, touches `touch` (a stand-in for the
+/// dial file it is writing) and then hangs; a sparse stand-in for the 2B.
+#[cfg(unix)]
+fn hanging_tool(dir: &tempfile::TempDir, touch: &Path) -> (HarnessConfig, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let catalog = harness_core::catalog::Catalog::embedded();
+    let file = catalog.get(DEV_MODEL_ID).unwrap().file("Q4_K_M").unwrap().clone();
+    let model = dir.path().join("models").join(DEV_MODEL_ID).join(&file.hf_file);
+    std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+    std::fs::File::create(&model).unwrap().set_len(file.size_bytes).unwrap();
+
+    let bin = dir.path().join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let pid_file = dir.path().join("tool.pid");
+    let tool = bin.join("lah-brain");
+    std::fs::write(
+        &tool,
+        format!("#!/bin/sh\ncat > /dev/null\n: > '{}'\necho $$ > '{}'\nexec sleep 30\n", touch.display(), pid_file.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let cfg = HarnessConfig { llama_server: Some(bin.join("llama-server")), ..config(dir, Some("mac-16gb")) };
+    (cfg, pid_file)
+}
+
+#[cfg(unix)]
+fn wait_for_pid(path: &Path) -> u32 {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        if let Ok(s) = std::fs::read_to_string(path)
+            && let Ok(pid) = s.trim().parse()
+        {
+            return pid;
+        }
+        assert!(std::time::Instant::now() < until, "the fake tool never started");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[cfg(unix)]
+fn wait_gone(pid: u32) -> bool {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while std::time::Instant::now() < until {
+        let out = std::process::Command::new("ps").args(["-o", "stat=", "-p", &pid.to_string()]).output().unwrap();
+        let stat = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if stat.is_empty() || stat.starts_with('Z') {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    false
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn stopping_a_brain_job_kills_the_tool_and_saves_nothing() {
+    use std::sync::Arc;
+    use tokio_util::sync::CancellationToken;
+    let _turn = LIVE.lock().await;
+    let dir = data_dir(false).unwrap();
+    let dial_file = dir.path().join("dials").join("cheerful.gguf");
+    let (cfg, pid_file) = hanging_tool(&dir, &dial_file);
+    let h = Arc::new(Harness::open(cfg).await.unwrap());
+
+    // A dial build stopped half way: tool killed, its file removed, no dial, no change logged.
+    let cancel = CancellationToken::new();
+    let job = {
+        let (h, cancel) = (h.clone(), cancel.clone());
+        tokio::spawn(async move { h.build_dial_until(draft("Cheerful"), Recorder::default().sink(), &cancel).await })
+    };
+    let pid = {
+        let p = pid_file.clone();
+        tokio::task::spawn_blocking(move || wait_for_pid(&p)).await.unwrap()
+    };
+    assert!(dial_file.exists(), "the fake tool started writing the dial");
+    cancel.cancel();
+    let err = tokio::time::timeout(std::time::Duration::from_secs(5), job).await.expect("stops at once").unwrap().unwrap_err();
+    assert_eq!(err.to_string(), "The dial build was stopped. Nothing was saved.");
+    assert!(tokio::task::spawn_blocking(move || wait_gone(pid)).await.unwrap(), "the brain tool outlived the stop");
+    assert!(!dial_file.exists(), "the half-written dial file is removed");
+    assert!(h.controls().dials.is_empty(), "no dial was saved");
+    assert!(h.controls().changes.is_empty(), "no change was logged");
+
+    // A scan stopped half way: tool killed, and the next job does not wait for it.
+    std::fs::remove_file(&pid_file).unwrap();
+    let cancel = CancellationToken::new();
+    let job = {
+        let (h, cancel) = (h.clone(), cancel.clone());
+        tokio::spawn(async move { h.brain_scan_until(france(vec![]), Recorder::default().sink(), &cancel).await })
+    };
+    let pid = {
+        let p = pid_file.clone();
+        tokio::task::spawn_blocking(move || wait_for_pid(&p)).await.unwrap()
+    };
+    cancel.cancel();
+    let err = tokio::time::timeout(std::time::Duration::from_secs(5), job).await.expect("stops at once").unwrap().unwrap_err();
+    assert_eq!(err.to_string(), "The brain scan was stopped.");
+    assert!(tokio::task::spawn_blocking(move || wait_gone(pid)).await.unwrap(), "the brain tool outlived the stop");
+
+    std::fs::remove_file(&pid_file).unwrap();
+    let rec = Recorder::default();
+    let cancel = CancellationToken::new();
+    let job = {
+        let (h, cancel, sink) = (h.clone(), cancel.clone(), rec.sink());
+        tokio::spawn(async move { h.brain_scan_until(france(vec![]), sink, &cancel).await })
+    };
+    let pid = {
+        let p = pid_file.clone();
+        tokio::task::spawn_blocking(move || wait_for_pid(&p)).await.unwrap()
+    };
+    assert!(!progress(&rec).iter().any(|m| m.starts_with("Waiting for the other")), "{:?}", progress(&rec));
+    cancel.cancel();
+    let _ = job.await;
+    assert!(tokio::task::spawn_blocking(move || wait_gone(pid)).await.unwrap());
+}

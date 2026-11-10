@@ -105,11 +105,13 @@ enum Slot {
 }
 
 /// What a running stream does, so saving settings can stop message streams
-/// (which hold engines) and leave downloads running.
+/// (which hold engines) and leave downloads and brain jobs running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StreamKind {
     Message,
     Download,
+    /// A brain scan or dial build (runs the lah-brain tool).
+    Brain,
 }
 
 struct Stream {
@@ -431,6 +433,20 @@ mod tests {
         assert!(t.is_cancelled() && !d.is_cancelled());
         st.close_stream("s-1");
         assert!(st.open_stream("s-1", StreamKind::Message).is_ok());
+    }
+
+    #[tokio::test]
+    async fn stop_and_quit_reach_brain_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        let st = AppState::new(dir.path().to_path_buf());
+        let b = st.open_stream("b-1", StreamKind::Brain).unwrap();
+        st.cancel_streams(Some(StreamKind::Message));
+        assert!(!b.is_cancelled(), "saving settings leaves brain jobs running");
+        st.cancel_stream("b-1");
+        assert!(b.is_cancelled(), "the Stop button reaches a brain job");
+        let b2 = st.open_stream("b-2", StreamKind::Brain).unwrap();
+        st.shutdown().await;
+        assert!(b2.is_cancelled(), "quitting stops brain jobs");
     }
 }
 

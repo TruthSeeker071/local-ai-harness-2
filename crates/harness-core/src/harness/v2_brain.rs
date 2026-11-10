@@ -16,6 +16,7 @@ use crate::xray::{self, BrainScan, DialBuildRequest, ScanChat, ScanRequest};
 use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
+use tokio_util::sync::CancellationToken;
 
 /// What to scan: a message and (optionally) the answer so far, on one model.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,6 +76,16 @@ impl Harness {
     /// the answer turn opened and thinking switched off (Qwen 3 and 3.5 get the
     /// empty thinking block the template writes for that), then `answer_so_far`.
     pub async fn brain_scan(&self, target: BrainTarget, events: EventSink) -> anyhow::Result<BrainScan> {
+        self.brain_scan_until(target, events, &CancellationToken::new()).await
+    }
+
+    /// `brain_scan` that stops when `cancel` fires: the brain tool is killed
+    /// (it would otherwise hold a whole model in memory for minutes).
+    pub async fn brain_scan_until(&self, target: BrainTarget, events: EventSink, cancel: &CancellationToken) -> anyhow::Result<BrainScan> {
+        until_cancelled(cancel, "The brain scan was stopped.", self.scan_job(target, events)).await
+    }
+
+    async fn scan_job(&self, target: BrainTarget, events: EventSink) -> anyhow::Result<BrainScan> {
         if target.message.trim().is_empty() {
             bail!("Type a message to scan first.");
         }
@@ -115,6 +126,16 @@ impl Harness {
     /// Build a dial from examples, save its vector under `<data>/dials/`, add it
     /// to the controls (logged as a change) and return it. Emits BrainProgress.
     pub async fn build_dial(&self, draft: DialDraft, events: EventSink) -> anyhow::Result<Dial> {
+        self.build_dial_until(draft, events, &CancellationToken::new()).await
+    }
+
+    /// `build_dial` that stops when `cancel` fires: the brain tool is killed,
+    /// its half-written file removed and nothing is saved.
+    pub async fn build_dial_until(&self, draft: DialDraft, events: EventSink, cancel: &CancellationToken) -> anyhow::Result<Dial> {
+        until_cancelled(cancel, "The dial build was stopped. Nothing was saved.", self.dial_job(draft, events)).await
+    }
+
+    async fn dial_job(&self, draft: DialDraft, events: EventSink) -> anyhow::Result<Dial> {
         let name = draft.name.trim().to_string();
         if name.is_empty() {
             bail!("Give the dial a name first.");
@@ -139,6 +160,8 @@ impl Harness {
         let file = PathBuf::from("dials").join(format!("{id}.gguf"));
         let out_path = self.cfg.data_dir.join(&file);
 
+        // Removes a half-written file when the job is stopped (dropped) before saving.
+        let mut unsaved = RemoveOnDrop(Some(out_path.clone()));
         say(&format!("Getting {} ready to build the dial", entry.name));
         self.make_room_for_brain(&entry, &model, &say).await?;
         let req = DialBuildRequest {
@@ -183,6 +206,7 @@ impl Harness {
             let _ = std::fs::remove_file(&out_path);
             return Err(anyhow::Error::new(e).context("the dial was built but could not be saved"));
         }
+        unsaved.0 = None;
         say(&format!("The \"{}\" dial is ready", dial.name));
         Ok(dial)
     }
@@ -319,6 +343,31 @@ fn fits_beside(hw: &HardwareSnapshot, brain: Need, running: &[Option<Need>]) -> 
         };
     }
     memory::check_fit(hw, total).verdict.fits()
+}
+
+/// Run `work` until it finishes or `cancel` fires. Cancelling drops `work`,
+/// which kills the brain tool (`kill_on_drop`).
+async fn until_cancelled<T>(
+    cancel: &CancellationToken,
+    stopped: &str,
+    work: impl std::future::Future<Output = anyhow::Result<T>>,
+) -> anyhow::Result<T> {
+    tokio::select! {
+        biased;
+        () = cancel.cancelled() => bail!("{stopped}"),
+        result = work => result,
+    }
+}
+
+/// Deletes a file when dropped, unless emptied first.
+struct RemoveOnDrop(Option<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 /// Progress lines as `BrainProgress` events.

@@ -6,10 +6,10 @@
 
 use crate::events::emit_error;
 use crate::files;
-use crate::state::AppState;
+use crate::state::{AppState, StreamKind};
 use harness_core::controls::{self, Change, Controls, Dial, Knob};
 use harness_core::engine::sampling::{TokenAlt, TokenPiece};
-use harness_core::harness::{BrainTarget, BranchRequest, DialDraft, EventSink, HarnessEvent, WhatIf};
+use harness_core::harness::{BrainTarget, BranchRequest, DialDraft, EventSink, Harness, HarnessEvent, WhatIf};
 use harness_core::picker::UserRequest;
 use harness_core::xray::BrainScan;
 use std::io::Read;
@@ -30,10 +30,6 @@ fn plain(e: anyhow::Error) -> String {
 fn stream_sink(app: &AppHandle, stream_id: &str) -> EventSink {
     let (app, stream_id) = (app.clone(), stream_id.to_string());
     Arc::new(move |event: HarnessEvent| crate::events::emit(&app, &stream_id, event))
-}
-
-fn check_stream_id(id: &str) -> CmdResult<()> {
-    if files::valid_id(id) { Ok(()) } else { Err(format!("invalid stream id {id:?}: use 1-64 letters, digits, '_' or '-'")) }
 }
 
 // ---- controls ---------------------------------------------------------------
@@ -211,18 +207,33 @@ pub async fn branch_message(
 /// `stream_id` while it runs.
 #[tauri::command]
 pub async fn brain_scan(app: AppHandle, state: State<'_, AppState>, stream_id: String, target: BrainTarget) -> CmdResult<BrainScan> {
-    check_stream_id(&stream_id)?;
-    let h = state.harness().await?;
-    h.brain_scan(target, stream_sink(&app, &stream_id)).await.map_err(plain)
+    let (cancel, h) = open_brain(&state, &stream_id).await?;
+    let result = h.brain_scan_until(target, stream_sink(&app, &stream_id), &cancel).await;
+    state.close_stream(&stream_id);
+    result.map_err(plain)
 }
 
 /// Build a brain dial from examples and save it; `brain_progress` events
 /// arrive on `stream_id`.
 #[tauri::command]
 pub async fn build_dial(app: AppHandle, state: State<'_, AppState>, stream_id: String, draft: DialDraft) -> CmdResult<Dial> {
-    check_stream_id(&stream_id)?;
-    let h = state.harness().await?;
-    h.build_dial(draft, stream_sink(&app, &stream_id)).await.map_err(plain)
+    let (cancel, h) = open_brain(&state, &stream_id).await?;
+    let result = h.build_dial_until(draft, stream_sink(&app, &stream_id), &cancel).await;
+    state.close_stream(&stream_id);
+    result.map_err(plain)
+}
+
+/// Register a brain job as a stream, so `cancel_stream` (the Stop button) and
+/// quitting the app stop it, then take the harness.
+async fn open_brain(state: &AppState, stream_id: &str) -> CmdResult<(tokio_util::sync::CancellationToken, Arc<Harness>)> {
+    let cancel = state.open_stream(stream_id, StreamKind::Brain)?;
+    match state.harness().await {
+        Ok(h) => Ok((cancel, h)),
+        Err(e) => {
+            state.close_stream(stream_id);
+            Err(e)
+        }
+    }
 }
 
 #[tauri::command]
