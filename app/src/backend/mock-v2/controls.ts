@@ -25,6 +25,7 @@ import {
 import { MOCK_MODELS, classify, mockHardware, mockModel, teamPlan, type MockModel } from "../mock-data";
 import type { Candidate, FitVerdict, HardwareSnapshot, Pick, Settings, TaskKind } from "../types";
 import type { Change, Controls, ControlsSection, Dial, Factor, Knob, ScoreRow, UserRequestLite, WhatIf } from "../v2types";
+import { PLAIN_ASSISTANT } from "../v2types";
 import type { MockV2Context } from "./context";
 
 const KEY = "lah2-mock-controls";
@@ -508,7 +509,7 @@ export function removeDial(dialId: string): void {
 export function styleAnswer(assistantId: string | null, text: string): string {
   const c = load();
   const id = assistantId ?? c.default_assistant;
-  const a = id ? c.assistants.find((x) => x.id === id) : undefined;
+  const a = id && id !== PLAIN_ASSISTANT ? c.assistants.find((x) => x.id === id) : undefined;
   if (!a) return text;
   let body = text;
   const paras = body.split(/\n{2,}/);

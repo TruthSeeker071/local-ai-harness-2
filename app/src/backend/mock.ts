@@ -433,6 +433,14 @@ export class MockBackend implements Backend {
     const fileNames = req.files.map((f) => f.name);
     let text = mockXray.demoAnswer(req.text) ?? answerText(cls.task, req.text, fileNames, imageNames);
     text = mockControls.styleAnswer(req.assistant_id ?? null, text);
+    // Brain dials (this message's, else the assistant's), only those built for
+    // the answering model, like the real dial plan.
+    const known = controls?.dials ?? [];
+    const dialSet = (req.overrides?.dials ?? mockXray.assistantFor(controls, req)?.dials ?? []).filter((d) => {
+      const dial = known.find((x) => x.id === d.dial_id) ?? mockBrain.localDials().find((x) => x.id === d.dial_id);
+      return !dial || dial.model_id === m.id;
+    });
+    text = mockBrain.dialTone(dialSet, req.text, text, known) ?? text;
     const team = decision.team.mode === "team";
     const record: TokenInfo[] | null = controls?.xray_words === false ? null : [];
     let thought: string | null = null;

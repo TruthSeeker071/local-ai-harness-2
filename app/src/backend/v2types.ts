@@ -4,6 +4,13 @@
 
 import type { Classification, FitVerdict, Pick, TaskKind, TeamPlan } from "./types";
 
+/**
+ * Reserved assistant id: `RespondRequest.assistant_id = "plain"` answers with no
+ * assistant even when another assistant is the default. No user assistant may
+ * use this id (controls.rs PLAIN_ASSISTANT).
+ */
+export const PLAIN_ASSISTANT = "plain";
+
 // ---- engine/sampling.rs -------------------------------------------------
 
 export type ThinkingMode = "auto" | "on" | "off";

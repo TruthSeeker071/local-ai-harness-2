@@ -26,6 +26,7 @@ import type {
   TraceStep,
 } from "../v2types";
 import type { HardwareSnapshot } from "../types";
+import { PLAIN_ASSISTANT } from "../v2types";
 import { answerText, classify, mockHardware, mockModel, type MockModel } from "../mock-data";
 import * as mockControls from "./controls";
 import type { MockV2Context } from "./context";
@@ -349,10 +350,12 @@ export function resolveSampling(controls: Controls | null, req: RespondRequest, 
   return { sampling, thinking };
 }
 
-function assistantFor(controls: Controls | null, req: RespondRequest) {
+/** The assistant this message answers as: the chosen one, else the default; "plain" means none. */
+export function assistantFor(controls: Controls | null, req: RespondRequest) {
   if (!controls) return null;
   const id = req.assistant_id ?? controls.default_assistant;
-  return id ? (controls.assistants.find((a) => a.id === id) ?? null) : null;
+  if (!id || id === PLAIN_ASSISTANT) return null;
+  return controls.assistants.find((a) => a.id === id) ?? null;
 }
 
 // ---- the picker's scoreboard ----------------------------------------------------
