@@ -971,6 +971,7 @@ impl Harness {
         let mut next = current.clone();
         let out = f(&mut next)?;
         next.save(&self.controls_path)?;
+        self.restore_trashed_dials(&next);
         *current = next;
         Ok(out)
     }

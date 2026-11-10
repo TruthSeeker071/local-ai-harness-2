@@ -128,7 +128,7 @@ export function mountDials(el: HTMLElement, backend: Backend): () => void {
       text: users.length
         ? `${users.join(" and ")} use${users.length === 1 ? "s" : ""} this dial and will stop using it. Chats that had it on will answer without it.`
         : "Chats that had it on will answer without it.",
-      hint: "The dial's file is removed from this Mac. Right after deleting, you can build it again from the same examples.",
+      hint: "You can undo this in History for 30 days; after that the dial's file is removed from this Mac, and you can build it again from the same examples.",
       confirm: "Delete dial",
       danger: true,
     });

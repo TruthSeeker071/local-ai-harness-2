@@ -524,3 +524,35 @@ async fn live_scan_of_an_answer_matches_its_first_word() {
     assert_eq!(top.text, first.text, "the scan's last layer picks the answer's first word");
     assert!((top.prob - first.prob).abs() < 0.03, "scan {:.3} vs answer {:.3}", top.prob, first.prob);
 }
+
+#[tokio::test]
+async fn undoing_a_dial_delete_brings_its_file_back() {
+    let dir = data_dir(false).unwrap();
+    let mut c = Controls::default();
+    c.dials.push(dial("cheerful", DEV_MODEL_ID));
+    c.dials.push(dial("gloomy", DEV_MODEL_ID));
+    write_controls(dir.path(), &c);
+    let dials = dir.path().join("dials");
+    std::fs::create_dir_all(dials.join(".trash")).unwrap();
+    std::fs::write(dials.join("cheerful.gguf"), b"vector").unwrap();
+    std::fs::write(dials.join("gloomy.gguf"), b"vector 2").unwrap();
+    // A file deleted long ago is purged at the next delete.
+    let stale = dials.join(".trash").join("old.gguf");
+    std::fs::write(&stale, b"old").unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(40 * 86_400);
+    std::fs::File::options().write(true).open(&stale).unwrap().set_modified(long_ago).unwrap();
+
+    let h = Harness::open(config(&dir, Some("mac-16gb"))).await.unwrap();
+    h.delete_dial("cheerful").unwrap();
+    assert!(!dials.join("cheerful.gguf").exists(), "gone from the dials folder");
+    assert!(dials.join(".trash").join("cheerful.gguf").is_file(), "kept for undo");
+    assert!(!stale.exists(), "trash older than 30 days is purged");
+
+    let removed = h.controls().changes.last().unwrap().clone();
+    assert!(removed.what.contains("Cheerful"), "{}", removed.what);
+    h.undo_change(removed.id).unwrap();
+    assert!(h.controls().dial("cheerful").is_some());
+    assert_eq!(std::fs::read(dials.join("cheerful.gguf")).unwrap(), b"vector", "the file is back, so the dial works again");
+    assert!(!dials.join(".trash").join("cheerful.gguf").exists());
+    assert!(dials.join("gloomy.gguf").is_file(), "other dials are untouched");
+}

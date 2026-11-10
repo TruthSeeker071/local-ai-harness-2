@@ -75,6 +75,11 @@ const MAX_DIAL_ID: usize = 40;
 /// Largest strength stored as a dial's recommendation (`Controls::validate` range).
 const MAX_RECOMMENDED_STRENGTH: f32 = 4.0;
 
+/// Where deleted dial files wait, so an undo can bring them back.
+const DIAL_TRASH: &str = "dials/.trash";
+/// Days a deleted dial's file is kept for undo.
+const TRASH_DAYS: u64 = 30;
+
 /// One brain job at a time: each loads a whole model into memory.
 static BRAIN_JOB: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -170,7 +175,11 @@ impl Harness {
         std::fs::create_dir_all(&dials_dir)
             .with_context(|| format!("could not create the folder for brain dials ({})", dials_dir.display()))?;
         let taken: Vec<String> = self.controls().dials.into_iter().map(|d| d.id).collect();
-        let id = unique_dial_id(&name, |id| taken.iter().any(|t| t == id) || dials_dir.join(format!("{id}.gguf")).exists());
+        // Not the id of a deleted dial either: undoing that delete brings its file back.
+        let trash = self.cfg.data_dir.join(DIAL_TRASH);
+        let id = unique_dial_id(&name, |id| {
+            taken.iter().any(|t| t == id) || dials_dir.join(format!("{id}.gguf")).exists() || trash.join(format!("{id}.gguf")).exists()
+        });
         let file = PathBuf::from("dials").join(format!("{id}.gguf"));
         let out_path = self.cfg.data_dir.join(&file);
 
@@ -225,8 +234,10 @@ impl Harness {
         Ok(dial)
     }
 
-    /// Delete a dial and its vector file (logged as a change); assistants that
-    /// used it drop it.
+    /// Delete a dial (logged as a change); assistants that used it drop it.
+    /// Its vector file moves to `dials/.trash/`, so undoing the change in the
+    /// history brings the dial back working; trashed files older than
+    /// `TRASH_DAYS` are removed.
     pub fn delete_dial(&self, dial_id: &str) -> anyhow::Result<()> {
         let mut next = self.controls();
         let Some(at) = next.dials.iter().position(|d| d.id == dial_id) else {
@@ -242,13 +253,41 @@ impl Harness {
             tracing::warn!(file = %dial.file.display(), "not deleting a dial file outside the dials folder");
             return Ok(());
         }
-        match std::fs::remove_file(self.dial_path(&dial)) {
+        let trash = self.cfg.data_dir.join(DIAL_TRASH);
+        purge_old_trash(&trash);
+        let from = self.dial_path(&dial);
+        let moved = std::fs::create_dir_all(&trash).and_then(|()| {
+            let to = trash.join(from.file_name().unwrap_or_default());
+            std::fs::rename(&from, &to)?;
+            // Dated by the deletion, for the purge.
+            std::fs::File::options().write(true).open(&to)?.set_modified(std::time::SystemTime::now())
+        });
+        match moved {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => {
                 // The dial is gone from the list either way; a stray file is harmless.
-                tracing::warn!(file = %dial.file.display(), "could not delete the dial file: {e}");
+                tracing::warn!(file = %dial.file.display(), "could not move the dial file to the trash: {e}");
                 Ok(())
+            }
+        }
+    }
+
+    /// Put back trashed vector files of dials that are in the controls again
+    /// (after an undo). Runs after every controls change.
+    pub(crate) fn restore_trashed_dials(&self, controls: &crate::controls::Controls) {
+        let trash = self.cfg.data_dir.join(DIAL_TRASH);
+        for dial in &controls.dials {
+            if !is_dial_file(&dial.file) {
+                continue;
+            }
+            let path = self.dial_path(dial);
+            let Some(name) = path.file_name() else { continue };
+            let trashed = trash.join(name);
+            if !path.exists() && trashed.is_file()
+                && let Err(e) = std::fs::rename(&trashed, &path)
+            {
+                tracing::warn!(file = %dial.file.display(), "could not restore the dial file: {e}");
             }
         }
     }
@@ -428,6 +467,18 @@ fn unique_dial_id(name: &str, taken: impl Fn(&str) -> bool) -> String {
         .map(|n| format!("{base}-{n}"))
         .find(|id| !taken(id))
         .expect("some numbered id is free")
+}
+
+/// Remove trashed dial files deleted more than `TRASH_DAYS` ago.
+fn purge_old_trash(trash: &Path) {
+    let Ok(entries) = std::fs::read_dir(trash) else { return };
+    let max_age = std::time::Duration::from_secs(TRASH_DAYS * 86_400);
+    for entry in entries.flatten() {
+        let old = entry.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok()).is_some_and(|age| age > max_age);
+        if old && entry.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// `dials/<name>` with nothing else: no "..", not absolute.
