@@ -1,0 +1,2352 @@
+{
+  "decision": {
+    "classification": {
+      "confidence": 0.55,
+      "context_tokens_needed": 1038,
+      "needs_tools": false,
+      "needs_vision": false,
+      "signals": [
+        "short message, no task signals"
+      ],
+      "source": "rules",
+      "splittable": false,
+      "task": "chat"
+    },
+    "hardware": {
+      "ai_budget_bytes": 12713115648,
+      "arch": "aarch64",
+      "available_memory_bytes": 6732644352,
+      "battery_percent": 100,
+      "chip": "Apple M1 Pro",
+      "cpu_cores": 8,
+      "free_disk_bytes": 84913455104,
+      "gpus": [
+        {
+          "name": "Apple M1 Pro",
+          "unified": true,
+          "vendor": "apple",
+          "vram_bytes": 12713115648
+        }
+      ],
+      "memory_bandwidth_gbps": 200,
+      "os": "macos",
+      "perf_cores": 6,
+      "power": "ac",
+      "simulated": null,
+      "thermal": "nominal",
+      "total_memory_bytes": 17179869184
+    },
+    "kept_loaded": false,
+    "pick": {
+      "alternatives": [
+        {
+          "context_tokens": 4096,
+          "est_tokens_per_sec": 6.540905,
+          "fit": "no_fit",
+          "model_id": "qwen3.6-27b",
+          "quant": "Q4_K_M",
+          "rejected": "not downloaded, and downloads are off",
+          "score": {
+            "conditions": 1,
+            "feedback": 1,
+            "fit": 0,
+            "headroom": 0.05,
+            "installed": 1,
+            "quality": 0.862,
+            "speed": 0.57187873,
+            "total": 0
+          }
+        },
+        {
+          "context_tokens": 4096,
+          "est_tokens_per_sec": 6.003144,
+          "fit": "no_fit",
+          "model_id": "gemma-4-31b",
+          "quant": "Q4_K_M",
+          "rejected": "not downloaded, and downloads are off",
+          "score": {
+            "conditions": 1,
+            "feedback": 1,
+            "fit": 0,
+            "headroom": 0.05,
+            "installed": 1,
+            "quality": 0.852,
+            "speed": 0.54786605,
+            "total": 0
+          }
+        },
+        {
+          "context_tokens": 4096,
+          "est_tokens_per_sec": 62.23769,
+          "fit": "no_fit",
+          "model_id": "qwen3.6-35b-a3b",
+          "quant": "Q4_K_M",
+          "rejected": "not downloaded, and downloads are off",
+          "score": {
+            "conditions": 1,
+            "feedback": 1,
+            "fit": 0,
+            "headroom": 0.05,
+            "installed": 1,
+            "quality": 0.852,
+            "speed": 1,
+            "total": 0
+          }
+        },
+        {
+          "context_tokens": 4096,
+          "est_tokens_per_sec": 42.872932,
+          "fit": "no_fit",
+          "model_id": "gemma-4-26b-a4b",
+          "quant": "Q4_K_M",
+          "rejected": "not downloaded, and downloads are off",
+          "score": {
+            "conditions": 1,
+            "feedback": 1,
+            "fit": 0,
+            "headroom": 0.05,
+            "installed": 1,
+            "quality": 0.826,
+            "speed": 1,
+            "total": 0
+          }
+        },
+        {
+          "context_tokens": 16384,
+          "est_tokens_per_sec": 19.364416,
+          "fit": "comfortable",
+          "model_id": "qwen3.5-9b",
+          "quant": "Q4_K_M",
+          "rejected": "not downloaded, and downloads are off",
+          "score": {
+            "conditions": 1,
+            "feedback": 1,
+            "fit": 1,
+            "headroom": 0.59638315,
+            "installed": 1,
+            "quality": 0.825,
+            "speed": 0.98398215,
+            "total": 0
+          }
+        },
+        {
+          "context_tokens": 4096,
+          "est_tokens_per_sec": 39.520927,
+          "fit": "no_fit",
+          "model_id": "gpt-oss-120b",
+          "quant": "MXFP4",
+          "rejected": "not downloaded, and downloads are off",
+          "score": {
+            "conditions": 1,
+            "feedback": 1,
+            "fit": 0,
+            "headroom": 0.05,
+            "installed": 1,
+            "quality": 0.808,
+            "speed": 1,
+            "total": 0
+          }
+        }
+      ],
+      "classification": {
+        "confidence": 0.55,
+        "context_tokens_needed": 1038,
+        "needs_tools": false,
+        "needs_vision": false,
+        "signals": [
+          "short message, no task signals"
+        ],
+        "source": "rules",
+        "splittable": false,
+        "task": "chat"
+      },
+      "context_tokens": 16384,
+      "est_tokens_per_sec": 85.88142,
+      "fit": "comfortable",
+      "model_id": "qwen3.5-2b",
+      "needs_download": false,
+      "quant": "Q4_K_M",
+      "reasons": [
+        "This is probably a chat message (short message, no task signals).",
+        "Qwen 3.5 2B is the strongest model for chat that fits this Mac (66/100).",
+        "Uses about 2.9 of 12.7 GB available to AI.",
+        "About 55 tokens/s on this machine (estimated from memory bandwidth).",
+        "Context set to 16,384 tokens.",
+        "Uses the Q4_K_M file already on this Mac: the Q8_0 file it would prefer is not downloaded."
+      ],
+      "score": {
+        "conditions": 1,
+        "feedback": 1,
+        "fit": 1,
+        "headroom": 0.8313409,
+        "installed": 1.05,
+        "quality": 0.665,
+        "speed": 1,
+        "total": 0.69825
+      },
+      "task": "chat",
+      "thinking": false,
+      "with_mmproj": false
+    },
+    "scoreboard": {
+      "notes": [],
+      "rows": [
+        {
+          "chosen": true,
+          "factors": [
+            {
+              "explain": "Scores 66 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.665,
+              "weight": 1
+            },
+            {
+              "explain": "Fits comfortably: needs about 2.9 of the 12.7 GB this Mac can use for AI.",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "About 55 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Already on this Mac, so a small bonus: no download wait.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1.05,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 83% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.8313409,
+              "weight": 0
+            }
+          ],
+          "fit": "comfortable",
+          "installed": true,
+          "model_id": "qwen3.5-2b",
+          "name": "Qwen 3.5 2B",
+          "tokens_per_sec": 54.67162,
+          "total": 0.69825
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 86 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.862,
+              "weight": 1
+            },
+            {
+              "explain": "Does not fit: model file 16.8 GB is 98% of 17 GB RAM (limit 70%).",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 0,
+              "weight": 1
+            },
+            {
+              "explain": "About 7 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 0.57187873,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.05,
+              "weight": 0
+            }
+          ],
+          "fit": "no_fit",
+          "installed": false,
+          "model_id": "qwen3.6-27b",
+          "name": "Qwen 3.6 27B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 6.540905,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 85 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.852,
+              "weight": 1
+            },
+            {
+              "explain": "Does not fit: model file 18.3 GB is 107% of 17 GB RAM (limit 70%).",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 0,
+              "weight": 1
+            },
+            {
+              "explain": "About 6 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 0.54786605,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.05,
+              "weight": 0
+            }
+          ],
+          "fit": "no_fit",
+          "installed": false,
+          "model_id": "gemma-4-31b",
+          "name": "Gemma 4 31B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 6.003144,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 85 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.852,
+              "weight": 1
+            },
+            {
+              "explain": "Does not fit: model file 20.4 GB is 119% of 17 GB RAM (limit 70%).",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 0,
+              "weight": 1
+            },
+            {
+              "explain": "About 62 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.05,
+              "weight": 0
+            }
+          ],
+          "fit": "no_fit",
+          "installed": false,
+          "model_id": "qwen3.6-35b-a3b",
+          "name": "Qwen 3.6 35B-A3B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 62.23769,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 83 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.826,
+              "weight": 1
+            },
+            {
+              "explain": "Does not fit: model file 17.0 GB is 99% of 17 GB RAM (limit 70%).",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 0,
+              "weight": 1
+            },
+            {
+              "explain": "About 43 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.05,
+              "weight": 0
+            }
+          ],
+          "fit": "no_fit",
+          "installed": false,
+          "model_id": "gemma-4-26b-a4b",
+          "name": "Gemma 4 26B A4B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 42.872932,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 82 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.825,
+              "weight": 1
+            },
+            {
+              "explain": "Fits comfortably: needs about 6.9 of the 12.7 GB this Mac can use for AI.",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "About 19 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 0.98398215,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 60% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.59638315,
+              "weight": 0
+            }
+          ],
+          "fit": "comfortable",
+          "installed": false,
+          "model_id": "qwen3.5-9b",
+          "name": "Qwen 3.5 9B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 19.364416,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 81 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.808,
+              "weight": 1
+            },
+            {
+              "explain": "Does not fit: model file 63.4 GB is 369% of 17 GB RAM (limit 70%).",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 0,
+              "weight": 1
+            },
+            {
+              "explain": "About 40 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.05,
+              "weight": 0
+            }
+          ],
+          "fit": "no_fit",
+          "installed": false,
+          "model_id": "gpt-oss-120b",
+          "name": "gpt-oss 120B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 39.520927,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 79 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.791,
+              "weight": 1
+            },
+            {
+              "explain": "Fits comfortably: needs about 4.0 of the 12.7 GB this Mac can use for AI.",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "About 40 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.7674895,
+              "weight": 0
+            }
+          ],
+          "fit": "comfortable",
+          "installed": false,
+          "model_id": "qwen3.5-4b",
+          "name": "Qwen 3.5 4B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 40.132244,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 77 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.774,
+              "weight": 1
+            },
+            {
+              "explain": "A tight fit: needs about 12.4 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 0.7589787,
+              "weight": 1
+            },
+            {
+              "explain": "About 12 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 0.78165984,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 28% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.28112906,
+              "weight": 0
+            }
+          ],
+          "fit": "tight",
+          "installed": false,
+          "model_id": "qwen3-14b",
+          "name": "Qwen 3 14B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 12.219841,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 74 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.736,
+              "weight": 1
+            },
+            {
+              "explain": "A tight fit: needs about 12.7 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 0.73747116,
+              "weight": 1
+            },
+            {
+              "explain": "About 55 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 26% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.26016393,
+              "weight": 0
+            }
+          ],
+          "fit": "tight",
+          "installed": false,
+          "model_id": "gpt-oss-20b",
+          "name": "gpt-oss 20B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 54.809464,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 60 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.6,
+              "weight": 1
+            },
+            {
+              "explain": "Fits comfortably: needs about 3.9 of the 12.7 GB this Mac can use for AI.",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "About 72 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.7739223,
+              "weight": 0
+            }
+          ],
+          "fit": "comfortable",
+          "installed": false,
+          "model_id": "gemma-4-e2b",
+          "name": "Gemma 4 E2B",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 71.583534,
+          "total": 0
+        },
+        {
+          "chosen": false,
+          "factors": [
+            {
+              "explain": "Scores 44 out of 100 on public tests for chat.",
+              "key": "quality",
+              "label": "Good at this task",
+              "value": 0.443,
+              "weight": 1
+            },
+            {
+              "explain": "Fits comfortably: needs about 7.7 of the 12.7 GB this Mac can use for AI.",
+              "key": "fit",
+              "label": "Fits in memory",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "About 22 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+              "key": "speed",
+              "label": "Fast enough",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "No thumbs up or down for this kind of question yet, so no change.",
+              "key": "feedback",
+              "label": "Your ratings",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Not downloaded yet.",
+              "key": "installed",
+              "label": "Already downloaded",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Plugged in and cool, so no change.",
+              "key": "conditions",
+              "label": "Battery and heat",
+              "value": 1,
+              "weight": 1
+            },
+            {
+              "explain": "Leaves about 55% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+              "key": "headroom",
+              "label": "Leaves memory free",
+              "value": 0.5499254,
+              "weight": 0
+            }
+          ],
+          "fit": "comfortable",
+          "installed": false,
+          "model_id": "llama-3.1-8b",
+          "name": "Llama 3.1 8B Instruct",
+          "rejected": "not downloaded, and downloads are off",
+          "tokens_per_sec": 22.354364,
+          "total": 0
+        }
+      ],
+      "task": "chat"
+    },
+    "team": {
+      "ctx_per_helper": 0,
+      "engine_slots": 1,
+      "helper_model_id": null,
+      "helpers_parallel": 0,
+      "lead_ctx": 16384,
+      "limited_by": null,
+      "max_subtasks": 0,
+      "mode": "solo",
+      "reasons": [
+        "chat task: one model answers directly"
+      ]
+    }
+  },
+  "ok": true,
+  "reply": {
+    "completion_tokens": 8,
+    "decode_tps": 68.77917,
+    "max_concurrency": 0,
+    "model_id": "qwen3.5-2b",
+    "model_name": "Qwen 3.5 2B",
+    "prompt_tps": 324.01645,
+    "secs": 2.1436136,
+    "task": "chat",
+    "team": false,
+    "text": "The capital of France is Paris.",
+    "trace": {
+      "engine": {
+        "completion_tokens": 8,
+        "context_tokens": 16384,
+        "decode_tps": 68.77917,
+        "dials": [],
+        "load_secs": 1.827286,
+        "model_file": "Qwen3.5-2B-Q4_K_M.gguf",
+        "model_id": "qwen3.5-2b",
+        "model_name": "Qwen 3.5 2B",
+        "prompt_tokens": 57,
+        "prompt_tps": 324.01645,
+        "quant": "Q4_K_M",
+        "restarted": true,
+        "sampling": {
+          "thinking": "auto"
+        },
+        "slots": 1,
+        "thinking": false
+      },
+      "memory": {
+        "budget_bytes": 12713115648,
+        "context_tokens": 16384,
+        "conversation_bytes": 221528064,
+        "explain": "The model takes 1.3 GB, its conversation memory 0.2 GB for 16,384 tokens, and the engine about 0.7 GB; 10.5 GB of the 12.7 GB for AI stays free.",
+        "free_bytes": 10546751744,
+        "model_bytes": 1280835840,
+        "other_bytes": 0,
+        "overhead_bytes": 664000000,
+        "slots": 1
+      },
+      "prompt": {
+        "context_tokens": 16384,
+        "exact_tokens": true,
+        "parts": [
+          {
+            "included": true,
+            "kind": "base",
+            "label": "App instructions",
+            "text": "You are a helpful assistant running locally on the user's own computer. Answer clearly and accurately. If you are not sure, say so.",
+            "tokens": 28
+          },
+          {
+            "included": true,
+            "kind": "user",
+            "label": "Your message",
+            "text": "What is the capital of France? Answer in one sentence.",
+            "tokens": 12
+          }
+        ],
+        "rendered": "<|im_start|>system\nYou are a helpful assistant running locally on the user's own computer. Answer clearly and accurately. If you are not sure, say so.<|im_end|>\n<|im_start|>user\nWhat is the capital of France? Answer in one sentence.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        "used_tokens": 40
+      },
+      "scoreboard": {
+        "notes": [],
+        "rows": [
+          {
+            "chosen": true,
+            "factors": [
+              {
+                "explain": "Scores 66 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.665,
+                "weight": 1
+              },
+              {
+                "explain": "Fits comfortably: needs about 2.9 of the 12.7 GB this Mac can use for AI.",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "About 55 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Already on this Mac, so a small bonus: no download wait.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1.05,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 83% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.8313409,
+                "weight": 0
+              }
+            ],
+            "fit": "comfortable",
+            "installed": true,
+            "model_id": "qwen3.5-2b",
+            "name": "Qwen 3.5 2B",
+            "tokens_per_sec": 54.67162,
+            "total": 0.69825
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 86 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.862,
+                "weight": 1
+              },
+              {
+                "explain": "Does not fit: model file 16.8 GB is 98% of 17 GB RAM (limit 70%).",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 0,
+                "weight": 1
+              },
+              {
+                "explain": "About 7 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 0.57187873,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.05,
+                "weight": 0
+              }
+            ],
+            "fit": "no_fit",
+            "installed": false,
+            "model_id": "qwen3.6-27b",
+            "name": "Qwen 3.6 27B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 6.540905,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 85 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.852,
+                "weight": 1
+              },
+              {
+                "explain": "Does not fit: model file 18.3 GB is 107% of 17 GB RAM (limit 70%).",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 0,
+                "weight": 1
+              },
+              {
+                "explain": "About 6 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 0.54786605,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.05,
+                "weight": 0
+              }
+            ],
+            "fit": "no_fit",
+            "installed": false,
+            "model_id": "gemma-4-31b",
+            "name": "Gemma 4 31B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 6.003144,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 85 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.852,
+                "weight": 1
+              },
+              {
+                "explain": "Does not fit: model file 20.4 GB is 119% of 17 GB RAM (limit 70%).",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 0,
+                "weight": 1
+              },
+              {
+                "explain": "About 62 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.05,
+                "weight": 0
+              }
+            ],
+            "fit": "no_fit",
+            "installed": false,
+            "model_id": "qwen3.6-35b-a3b",
+            "name": "Qwen 3.6 35B-A3B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 62.23769,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 83 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.826,
+                "weight": 1
+              },
+              {
+                "explain": "Does not fit: model file 17.0 GB is 99% of 17 GB RAM (limit 70%).",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 0,
+                "weight": 1
+              },
+              {
+                "explain": "About 43 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.05,
+                "weight": 0
+              }
+            ],
+            "fit": "no_fit",
+            "installed": false,
+            "model_id": "gemma-4-26b-a4b",
+            "name": "Gemma 4 26B A4B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 42.872932,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 82 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.825,
+                "weight": 1
+              },
+              {
+                "explain": "Fits comfortably: needs about 6.9 of the 12.7 GB this Mac can use for AI.",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "About 19 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 0.98398215,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 60% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.59638315,
+                "weight": 0
+              }
+            ],
+            "fit": "comfortable",
+            "installed": false,
+            "model_id": "qwen3.5-9b",
+            "name": "Qwen 3.5 9B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 19.364416,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 81 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.808,
+                "weight": 1
+              },
+              {
+                "explain": "Does not fit: model file 63.4 GB is 369% of 17 GB RAM (limit 70%).",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 0,
+                "weight": 1
+              },
+              {
+                "explain": "About 40 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 5% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.05,
+                "weight": 0
+              }
+            ],
+            "fit": "no_fit",
+            "installed": false,
+            "model_id": "gpt-oss-120b",
+            "name": "gpt-oss 120B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 39.520927,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 79 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.791,
+                "weight": 1
+              },
+              {
+                "explain": "Fits comfortably: needs about 4.0 of the 12.7 GB this Mac can use for AI.",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "About 40 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.7674895,
+                "weight": 0
+              }
+            ],
+            "fit": "comfortable",
+            "installed": false,
+            "model_id": "qwen3.5-4b",
+            "name": "Qwen 3.5 4B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 40.132244,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 77 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.774,
+                "weight": 1
+              },
+              {
+                "explain": "A tight fit: needs about 12.4 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 0.7589787,
+                "weight": 1
+              },
+              {
+                "explain": "About 12 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 0.78165984,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 28% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.28112906,
+                "weight": 0
+              }
+            ],
+            "fit": "tight",
+            "installed": false,
+            "model_id": "qwen3-14b",
+            "name": "Qwen 3 14B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 12.219841,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 74 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.736,
+                "weight": 1
+              },
+              {
+                "explain": "A tight fit: needs about 12.7 of 12.7 GB, so other big apps may slow it down. Other apps hold a lot of memory right now, which costs points.",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 0.73747116,
+                "weight": 1
+              },
+              {
+                "explain": "About 55 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 26% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.26016393,
+                "weight": 0
+              }
+            ],
+            "fit": "tight",
+            "installed": false,
+            "model_id": "gpt-oss-20b",
+            "name": "gpt-oss 20B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 54.809464,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 60 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.6,
+                "weight": 1
+              },
+              {
+                "explain": "Fits comfortably: needs about 3.9 of the 12.7 GB this Mac can use for AI.",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "About 72 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 77% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.7739223,
+                "weight": 0
+              }
+            ],
+            "fit": "comfortable",
+            "installed": false,
+            "model_id": "gemma-4-e2b",
+            "name": "Gemma 4 E2B",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 71.583534,
+            "total": 0
+          },
+          {
+            "chosen": false,
+            "factors": [
+              {
+                "explain": "Scores 44 out of 100 on public tests for chat.",
+                "key": "quality",
+                "label": "Good at this task",
+                "value": 0.443,
+                "weight": 1
+              },
+              {
+                "explain": "Fits comfortably: needs about 7.7 of the 12.7 GB this Mac can use for AI.",
+                "key": "fit",
+                "label": "Fits in memory",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "About 22 tokens per second here (estimated from memory speed); 20 feels fast enough for chat.",
+                "key": "speed",
+                "label": "Fast enough",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "No thumbs up or down for this kind of question yet, so no change.",
+                "key": "feedback",
+                "label": "Your ratings",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Not downloaded yet.",
+                "key": "installed",
+                "label": "Already downloaded",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Plugged in and cool, so no change.",
+                "key": "conditions",
+                "label": "Battery and heat",
+                "value": 1,
+                "weight": 1
+              },
+              {
+                "explain": "Leaves about 55% of this Mac's 17 GB free for other apps. It does not count unless you raise \"Leave memory free\".",
+                "key": "headroom",
+                "label": "Leaves memory free",
+                "value": 0.5499254,
+                "weight": 0
+              }
+            ],
+            "fit": "comfortable",
+            "installed": false,
+            "model_id": "llama-3.1-8b",
+            "name": "Llama 3.1 8B Instruct",
+            "rejected": "not downloaded, and downloads are off",
+            "tokens_per_sec": 22.354364,
+            "total": 0
+          }
+        ],
+        "task": "chat"
+      },
+      "steps": [
+        {
+          "details": [
+            {
+              "label": "Chip",
+              "value": "Apple M1 Pro"
+            },
+            {
+              "explain": "All the memory this computer has.",
+              "label": "Memory",
+              "value": "16 GB"
+            },
+            {
+              "explain": "The part of memory the graphics chip can use; a model and its conversation memory must fit in it.",
+              "label": "Memory for AI",
+              "value": "12.7 GB"
+            },
+            {
+              "explain": "Memory other apps are not using at the moment.",
+              "label": "Free right now",
+              "value": "6.7 GB"
+            },
+            {
+              "explain": "On battery or when hot, the app prefers smaller models to save power and heat.",
+              "label": "Power and heat",
+              "value": "plugged in and cool"
+            },
+            {
+              "explain": "How fast the chip reads memory; this sets how fast a model writes.",
+              "label": "Memory speed",
+              "value": "200 GB/s"
+            }
+          ],
+          "kind": "machine",
+          "ms": 13,
+          "summary": "This Mac has 16 GB of memory, about 12.7 GB of it usable for AI right now, and it is plugged in and cool.",
+          "title": "Checked this Mac"
+        },
+        {
+          "details": [
+            {
+              "explain": "The kind of task decides which skills matter when choosing a model.",
+              "label": "Kind of task",
+              "value": "chat"
+            },
+            {
+              "explain": "Below a threshold, a sorting model is asked when one is set up.",
+              "label": "How sure",
+              "value": "55%"
+            },
+            {
+              "label": "Sorted by",
+              "value": "Built-in word patterns (rules)"
+            },
+            {
+              "explain": "What in the message pointed to this kind of task.",
+              "label": "Clues",
+              "value": "short message, no task signals"
+            },
+            {
+              "explain": "How much text the model must hold at once (context): the message, files and earlier messages.",
+              "label": "Working memory needed",
+              "value": "about 1,038 tokens"
+            }
+          ],
+          "kind": "task",
+          "ms": 0,
+          "summary": "This is probably a general chat message (short message, no task signals).",
+          "title": "Sorted your message"
+        },
+        {
+          "details": [
+            {
+              "explain": "Every model in the list is scored; the scoreboard shows each factor.",
+              "label": "Models compared",
+              "value": "12 considered, 1 could run this here"
+            },
+            {
+              "explain": "Good at this task 0.67, Fits in memory 1.00, Fast enough 1.00, Your ratings 1.00, Already downloaded 1.05, Battery and heat 1.00",
+              "label": "Qwen 3.5 2B",
+              "value": "chosen, score 0.70"
+            },
+            {
+              "explain": "Not used: not downloaded, and downloads are off.",
+              "label": "Qwen 3.6 27B",
+              "value": "not used"
+            },
+            {
+              "explain": "Not used: not downloaded, and downloads are off.",
+              "label": "Gemma 4 31B",
+              "value": "not used"
+            },
+            {
+              "explain": "Not used: not downloaded, and downloads are off.",
+              "label": "Qwen 3.6 35B-A3B",
+              "value": "not used"
+            },
+            {
+              "explain": "Not used: not downloaded, and downloads are off.",
+              "label": "Gemma 4 26B A4B",
+              "value": "not used"
+            },
+            {
+              "explain": "Not used: not downloaded, and downloads are off.",
+              "label": "Qwen 3.5 9B",
+              "value": "not used"
+            },
+            {
+              "label": "Why",
+              "value": "Uses about 2.9 of 12.7 GB available to AI."
+            },
+            {
+              "label": "Why",
+              "value": "About 55 tokens/s on this machine (estimated from memory bandwidth)."
+            },
+            {
+              "label": "Why",
+              "value": "Context set to 16,384 tokens."
+            },
+            {
+              "label": "Why",
+              "value": "Uses the Q4_K_M file already on this Mac: the Q8_0 file it would prefer is not downloaded."
+            }
+          ],
+          "kind": "choose",
+          "ms": 14,
+          "summary": "Qwen 3.5 2B is the strongest model for chat that fits this Mac (66/100).",
+          "title": "Chose a model"
+        },
+        {
+          "details": [
+            {
+              "explain": "The model's file, loaded into memory.",
+              "label": "Model",
+              "value": "1.3 GB"
+            },
+            {
+              "explain": "Grows with how much text the model can hold at once (the KV cache).",
+              "label": "Conversation memory",
+              "value": "0.2 GB"
+            },
+            {
+              "explain": "Working space the engine needs to run (compute buffers).",
+              "label": "Engine",
+              "value": "0.7 GB"
+            },
+            {
+              "label": "Memory for AI",
+              "value": "12.7 GB"
+            },
+            {
+              "label": "Free",
+              "value": "10.5 GB"
+            },
+            {
+              "explain": "The most text the model can hold at once: instructions, conversation and answer together.",
+              "label": "Working memory (context)",
+              "value": "16,384 tokens"
+            }
+          ],
+          "kind": "memory",
+          "ms": 0,
+          "summary": "The model takes 1.3 GB, its conversation memory 0.2 GB for 16,384 tokens, and the engine about 0.7 GB; 10.5 GB of the 12.7 GB for AI stays free.",
+          "title": "Planned memory use"
+        },
+        {
+          "details": [
+            {
+              "label": "Why",
+              "value": "chat task: one model answers directly"
+            }
+          ],
+          "kind": "team",
+          "ms": 0,
+          "summary": "One model answers on its own (no helper team).",
+          "title": "Solo or team"
+        },
+        {
+          "details": [
+            {
+              "explain": "The app's own instructions, sent with every message.",
+              "label": "App instructions",
+              "value": "28 tokens"
+            },
+            {
+              "explain": "Your message.",
+              "label": "Your message",
+              "value": "12 tokens"
+            },
+            {
+              "explain": "Counted with the model's own tokenizer (a token is a word or a piece of a word).",
+              "label": "Token counts",
+              "value": "exact"
+            }
+          ],
+          "kind": "prompt",
+          "ms": 4,
+          "summary": "The model was given 2 parts totaling 40 tokens, under 1% of its 16,384-token working memory.",
+          "title": "Wrote what the model reads"
+        },
+        {
+          "details": [
+            {
+              "label": "Model file",
+              "value": "Qwen3.5-2B-Q4_K_M.gguf"
+            },
+            {
+              "explain": "Fewer bits per number make the file smaller and faster, with a little less quality (quantization).",
+              "label": "Compression",
+              "value": "Q4_K_M"
+            },
+            {
+              "label": "Working memory (context)",
+              "value": "16,384 tokens"
+            },
+            {
+              "label": "Creativity (temperature)",
+              "value": "model default"
+            },
+            {
+              "label": "Focus (top-p)",
+              "value": "model default"
+            },
+            {
+              "label": "Word choices kept (top-k)",
+              "value": "model default"
+            },
+            {
+              "label": "Drop unlikely words (min-p)",
+              "value": "model default"
+            },
+            {
+              "label": "Avoid repeating (repeat penalty)",
+              "value": "model default"
+            },
+            {
+              "label": "Try new topics (presence penalty)",
+              "value": "model default"
+            },
+            {
+              "label": "Answer length limit (max tokens)",
+              "value": "model default"
+            },
+            {
+              "label": "Fixed seed (seed)",
+              "value": "random"
+            },
+            {
+              "explain": "When on, the model works through the problem in a hidden note before it answers.",
+              "label": "Think first (thinking)",
+              "value": "off"
+            }
+          ],
+          "kind": "engine",
+          "ms": 1827,
+          "summary": "Loaded Qwen 3.5 2B (Q4_K_M) in 1.8 seconds, with room for 16,384 tokens.",
+          "title": "Loaded the model"
+        },
+        {
+          "details": [
+            {
+              "label": "Tokens written",
+              "value": "8"
+            },
+            {
+              "explain": "How fast new words appeared.",
+              "label": "Writing speed",
+              "value": "69 tokens per second"
+            },
+            {
+              "explain": "How fast the model read what it was given.",
+              "label": "Reading speed",
+              "value": "324 tokens per second"
+            },
+            {
+              "explain": "How likely the model found each word it wrote, on average (from its own probabilities).",
+              "label": "Average confidence",
+              "value": "100%"
+            },
+            {
+              "explain": "Where the model hesitated most; the word-by-word view shows what else it considered.",
+              "label": "Least sure word",
+              "value": "\"The\" at 98%"
+            },
+            {
+              "explain": "Whether the model wrote a hidden note to itself before answering.",
+              "label": "Thinking",
+              "value": "no"
+            }
+          ],
+          "kind": "generate",
+          "ms": 282,
+          "summary": "Wrote 8 tokens at about 69 tokens per second. It was at least 90% sure of 100% of its tokens.",
+          "title": "Wrote the answer"
+        },
+        {
+          "details": [
+            {
+              "explain": "Rating this answer changes how Qwen 3.5 2B scores for chat questions next time.",
+              "label": "Your ratings",
+              "value": "thumbs up or down"
+            }
+          ],
+          "kind": "learn",
+          "ms": 0,
+          "summary": "No new speed was saved this time (the answer was too short to measure, or it came from agents).",
+          "title": "Learned for next time"
+        }
+      ],
+      "tokens": {
+        "tokens": [
+          {
+            "alternatives": [
+              {
+                "prob": 0.98366594,
+                "text": "The"
+              },
+              {
+                "prob": 0.009857083,
+                "text": "Paris"
+              },
+              {
+                "prob": 0.0027923447,
+                "text": "<think>"
+              },
+              {
+                "prob": 0.00032127937,
+                "text": "M"
+              },
+              {
+                "prob": 0.00016174349,
+                "text": ""
+              }
+            ],
+            "logprob": -0.01646893,
+            "prob": 0.98366594,
+            "text": "The"
+          },
+          {
+            "alternatives": [
+              {
+                "prob": 0.999747,
+                "text": " capital"
+              },
+              {
+                "prob": 0.00007672656,
+                "text": " national"
+              },
+              {
+                "prob": 0.000067915054,
+                "text": " city"
+              },
+              {
+                "prob": 0.000026721918,
+                "text": " Capital"
+              },
+              {
+                "prob": 0.00001612847,
+                "text": " country"
+              }
+            ],
+            "logprob": -0.00025305373,
+            "prob": 0.999747,
+            "text": " capital"
+          },
+          {
+            "alternatives": [
+              {
+                "prob": 0.99509156,
+                "text": " of"
+              },
+              {
+                "prob": 0.004855849,
+                "text": " city"
+              },
+              {
+                "prob": 0.000023561688,
+                "text": " and"
+              },
+              {
+                "prob": 0.000013232863,
+                "text": " ("
+              },
+              {
+                "prob": 7.4110944e-6,
+                "text": " capital"
+              }
+            ],
+            "logprob": -0.0049205283,
+            "prob": 0.99509156,
+            "text": " of"
+          },
+          {
+            "alternatives": [
+              {
+                "prob": 0.9997235,
+                "text": " France"
+              },
+              {
+                "prob": 0.00024497183,
+                "text": " the"
+              },
+              {
+                "prob": 7.916472e-6,
+                "text": " French"
+              },
+              {
+                "prob": 7.690739e-6,
+                "text": " Europe"
+              },
+              {
+                "prob": 4.274691e-6,
+                "text": "France"
+              }
+            ],
+            "logprob": -0.0002765442,
+            "prob": 0.9997235,
+            "text": " France"
+          },
+          {
+            "alternatives": [
+              {
+                "prob": 0.9994708,
+                "text": " is"
+              },
+              {
+                "prob": 0.0004368424,
+                "text": ","
+              },
+              {
+                "prob": 0.000025586363,
+                "text": " ("
+              },
+              {
+                "prob": 0.000013739898,
+                "text": ""
+              },
+              {
+                "prob": 6.551036e-6,
+                "text": "is"
+              }
+            ],
+            "logprob": -0.00052936975,
+            "prob": 0.9994708,
+            "text": " is"
+          },
+          {
+            "alternatives": [
+              {
+                "prob": 0.99905485,
+                "text": " Paris"
+              },
+              {
+                "prob": 0.00038133678,
+                "text": " **"
+              },
+              {
+                "prob": 0.00020842443,
+                "text": "巴黎"
+              },
+              {
+                "prob": 0.00008199357,
+                "text": "Paris"
+              },
+              {
+                "prob": 0.00003903591,
+                "text": " Versailles"
+              }
+            ],
+            "logprob": -0.00094559777,
+            "prob": 0.99905485,
+            "text": " Paris"
+          },
+          {
+            "alternatives": [
+              {
+                "prob": 0.9958224,
+                "text": "."
+              },
+              {
+                "prob": 0.0035937105,
+                "text": ","
+              },
+              {
+                "prob": 0.00028993023,
+                "text": ""
+              },
+              {
+                "prob": 0.00016939019,
+                "text": " ("
+              },
+              {
+                "prob": 0.000017249446,
+                "text": " located"
+              }
+            ],
+            "logprob": -0.0041863206,
+            "prob": 0.9958224,
+            "text": "."
+          }
+        ],
+        "top_n": 5
+      },
+      "total_secs": 2.143613
+    }
+  },
+  "status": {
+    "catalog_updated": "2026-10-07",
+    "default_model": {
+      "alternatives": [],
+      "classification": {
+        "confidence": 1,
+        "context_tokens_needed": 16384,
+        "needs_tools": false,
+        "needs_vision": false,
+        "signals": [
+          "typical chat, first-launch default"
+        ],
+        "source": "fallback",
+        "splittable": false,
+        "task": "chat"
+      },
+      "context_tokens": 16384,
+      "est_tokens_per_sec": 54.67162,
+      "fit": "comfortable",
+      "model_id": "qwen3.5-2b",
+      "needs_download": false,
+      "quant": "Q8_0",
+      "reasons": [
+        "This looks like a chat message (typical chat, first-launch default).",
+        "Qwen 3.5 2B is the strongest model for chat that fits this Mac (66/100).",
+        "Uses about 2.9 of 12.7 GB available to AI.",
+        "About 55 tokens/s on this machine (estimated from memory bandwidth).",
+        "Context set to 16,384 tokens.",
+        "Uses the 8-bit file (Q8_0, 2.0 GB) instead of the default 4-bit one: it fits comfortably and stays fast enough, and loses less quality to compression."
+      ],
+      "score": {
+        "conditions": 1,
+        "feedback": 1,
+        "fit": 1,
+        "headroom": 0.8313409,
+        "installed": 1,
+        "quality": 0.665,
+        "speed": 1,
+        "total": 0.665
+      },
+      "task": "chat",
+      "thinking": false,
+      "with_mmproj": false
+    },
+    "hardware": {
+      "ai_budget_bytes": 12713115648,
+      "arch": "aarch64",
+      "available_memory_bytes": 4830445568,
+      "battery_percent": 100,
+      "chip": "Apple M1 Pro",
+      "cpu_cores": 8,
+      "free_disk_bytes": 84910182400,
+      "gpus": [
+        {
+          "name": "Apple M1 Pro",
+          "unified": true,
+          "vendor": "apple",
+          "vram_bytes": 12713115648
+        }
+      ],
+      "memory_bandwidth_gbps": 200,
+      "os": "macos",
+      "perf_cores": 6,
+      "power": "ac",
+      "simulated": null,
+      "thermal": "nominal",
+      "total_memory_bytes": 17179869184
+    },
+    "installed": [
+      "qwen3.5-2b"
+    ],
+    "llama_server": "/Users/igorkallash/Desktop/all/local-ai-harness-2/target/debug/llama-server",
+    "loaded_model": "qwen3.5-2b",
+    "setup_needed": false
+  },
+  "xray": {
+    "all_steps": true,
+    "confidences": true,
+    "first_word": {
+      "prob": 0.98366594,
+      "text": "The"
+    },
+    "model_id": "qwen3.5-2b",
+    "prompt_parts": [
+      "App instructions",
+      "Your message"
+    ],
+    "step_events": 9,
+    "steps": [
+      "machine",
+      "task",
+      "choose",
+      "memory",
+      "team",
+      "prompt",
+      "engine",
+      "generate",
+      "learn"
+    ],
+    "tokens": 7,
+    "trace_event": true
+  }
+}
