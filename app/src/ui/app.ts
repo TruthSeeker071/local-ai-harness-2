@@ -4,6 +4,7 @@
 // E2E flow from get_e2e_config.
 
 import type { Backend, E2eConfig } from "../backend";
+import type { Trace } from "../backend/v2types";
 import { assistantsView } from "./assistants";
 import { brainView } from "./brain";
 import { ChatController, type Finished } from "./chat/controller";
@@ -12,6 +13,7 @@ import { compareView } from "./compare";
 import { controlsView } from "./controls";
 import { hub } from "./controls/store";
 import { h, setChildren } from "./dom";
+import { e2eXray } from "./e2e";
 import { historyView } from "./history";
 import { icon } from "./icons";
 import { PermissionDialog } from "./permission";
@@ -306,18 +308,31 @@ export class App {
         resolve(f);
       });
     });
+    // The X-ray as it arrives over the event bridge (not the stored copy), so the
+    // result proves the trace and its steps reached the UI.
+    let trace: Trace | null = null;
+    let steps = 0;
+    const stop = await this.backend
+      .onEvent((env) => {
+        const ev = env.event as { type: string; trace?: Trace };
+        if (ev.type === "step") steps++;
+        else if (ev.type === "trace" && ev.trace) trace = ev.trace;
+      })
+      .catch(() => () => undefined);
     this.chat.newChat();
     this.go("chat", false);
     view.composer.setText(text);
     await view.composer.submit();
-    await this.finishE2e(await result);
+    const finished = await result;
+    stop();
+    await this.finishE2e(finished, e2eXray(trace, steps));
   }
 
-  private async finishE2e(f: Finished): Promise<void> {
+  private async finishE2e(f: Finished, xray: object | null = null): Promise<void> {
     let payload: object;
     if (f.ok) {
       const status = await this.backend.getStatus().catch(() => this.store.status);
-      payload = { ok: true, reply: f.reply, decision: f.decision, status };
+      payload = { ok: true, reply: f.reply, decision: f.decision, status, xray };
     } else {
       payload = { ok: false, error: f.error };
     }

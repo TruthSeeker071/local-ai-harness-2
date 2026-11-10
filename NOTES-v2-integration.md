@@ -16,8 +16,11 @@
 - Step 2: brain_facade build+delete test un-ignored (passes). Live brain tests serialized (a scan beside an engine failed when run in parallel).
 - Step 2: BUG fixed: respond's dial_path joined "dials/x.gguf" onto <data>/dials (dials/dials/x.gguf), so saved dials were always skipped as "file missing". Now relative to the data folder. Fake test brain_dials_reach_the_engine_and_the_trace (args carry --control-vector-scaled FILE:1.5 and range 12 17; trace lists the dial; next message restarts without). Live test live_dial_changes_answers_through_respond on the 2B: -1.5 gloomy, 0 neutral, +1.5 energetic.
 
+- Step 3: app/src-tauri/src/commands_v2.rs: all 15 v2 commands registered; export/import via backend native dialogs (no new webview capability); import reads at most 1 MB and never applies; branch_message is a cancellable message stream; brain jobs stream brain_progress. Tests: import size limit, profiles, v2 events envelope. docs/APP_CONTRACT.md updated.
+- Step 4 prep: E2E result gains `xray` (ui/e2e.ts e2eXray: trace_event, all_steps, confidences, first_word), captured from the event bridge.
+
 ## Next
-- Step 3: Tauri v2 commands. Step 4: verify.
+- Step 4: cargo test --workspace (live), npm test/build, real app smoke run, acceptance 1-9, v1 build + data folder check.
 
 ## Findings
 - app/src-tauri/binaries/llama-server-* finds its dylibs only in a bundle or target/Frameworks (rpath @loader_path, ../Frameworks), not binaries/lib; tests use LAH_LLAMA_SERVER or PATH (Homebrew) for answers.

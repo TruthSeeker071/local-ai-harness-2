@@ -85,4 +85,16 @@ mod tests {
         let v = serde_json::to_value(&err).unwrap();
         assert_eq!(v, serde_json::json!({"type": "error", "message": "cancelled"}));
     }
+
+    #[test]
+    fn version_2_events_pass_through_the_same_envelope() {
+        let progress = AppEvent::from(HarnessEvent::BrainProgress { message: "Layer 3 of 24".into() });
+        let v = serde_json::to_value(Envelope { stream_id: "scan-1", event: &progress }).unwrap();
+        assert_eq!(v, serde_json::json!({"stream_id": "scan-1", "event": {"type": "brain_progress", "message": "Layer 3 of 24"}}));
+        let token: harness_core::engine::sampling::TokenInfo =
+            serde_json::from_value(serde_json::json!({"text": " Paris", "prob": 0.9, "logprob": -0.1})).unwrap();
+        let v = serde_json::to_value(AppEvent::from(HarnessEvent::Token { token })).unwrap();
+        assert_eq!(v["type"], "token");
+        assert_eq!(v["token"]["text"], " Paris");
+    }
 }

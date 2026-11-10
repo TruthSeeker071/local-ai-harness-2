@@ -27,6 +27,17 @@ The web UI (`app/src`) talks to the Rust backend (`app/src-tauri`) through Tauri
 
 `ImageInput.bytes` is a base64 string. The TypeScript mirrors are in `app/src/backend/types.ts`.
 
+Version 2 types (TypeScript mirrors in `app/src/backend/v2types.ts`):
+
+| File | Types |
+| --- | --- |
+| `controls.rs` | Controls, Change, Knob, Dial, DialSetting, Assistant, MemoryNote (reserved assistant id `PLAIN_ASSISTANT = "plain"`) |
+| `trace.rs` | Trace, TraceStep, Scoreboard, MemoryXray, PromptXray, TokenXray, EngineXray, AppliedDial |
+| `engine/sampling.rs` | SamplingParams, TokenInfo, TokenAlt, TokenPiece |
+| `harness/v2_controls.rs` | BranchRequest, WhatIf; `RespondRequest.assistant_id` and `overrides` (harness.rs) |
+| `harness/v2_brain.rs` | BrainTarget, DialDraft |
+| `xray.rs` | BrainScan |
+
 ## Commands
 
 | Command | Arguments | Returns |
@@ -53,6 +64,30 @@ The web UI (`app/src`) talks to the Rust backend (`app/src-tauri`) through Tauri
 | `get_e2e_config` | | `{autosend: string \| null, exit_after: boolean}` |
 | `write_e2e_result` | `result: object` | `null` |
 | `quit_app` | | `null` |
+
+### Version 2 commands
+
+Implemented in `app/src-tauri/src/commands_v2.rs`.
+
+| Command | Arguments | Returns |
+| --- | --- | --- |
+| `get_controls` | | `Controls` (with its change log) |
+| `save_controls` | `controls: Controls` | `Change[]` (the plain-language changes logged); fails with every problem when invalid ("these settings cannot be used: ...") |
+| `undo_change` | `change_id: number` | `Change` (the undo, itself logged) |
+| `reset_controls` | `section: "priorities" \| "rules" \| "models" \| "generation" \| "tools" \| "team" \| "assistants" \| "memory" \| "dials" \| "all"` | `Change[]` |
+| `export_controls_file` | | `string \| null`: opens a native save dialog, then the backend writes the export there; the path, or null when cancelled |
+| `import_controls_file` | | `Controls \| null`: opens a native open dialog, reads at most 1 MB, validates and returns the controls to preview; null when cancelled. Never applies them (the UI applies with `save_controls` after the user saw the changes) |
+| `list_knobs` | | `Knob[]` |
+| `what_if` | `request: UserRequest, controls: Controls, profile: string \| null` | `WhatIf` (classification, scoreboard, pick; runs nothing) |
+| `list_profiles` | | `string[]` (simulated machines for `what_if`) |
+| `tokenize_text` | `model_id: string \| null, text: string` | `TokenPiece[]` |
+| `next_words` | `model_id: string \| null, text: string, top_n: number` (1 to 20) | `TokenAlt[]` |
+| `branch_message` | `stream_id: string, request: BranchRequest` | `null` (events follow like `send_message`: `decided`, `step`, `delta`, `token`, `trace`, then `done` or `error`; `cancel_stream` stops it) |
+| `brain_scan` | `stream_id: string, target: BrainTarget` | `BrainScan` (`brain_progress` events on `stream_id` while it runs) |
+| `build_dial` | `stream_id: string, draft: DialDraft` | `Dial`, saved in the controls (`brain_progress` events on `stream_id`) |
+| `delete_dial` | `dial_id: string` | `null` (logged as a change; assistants using it drop it) |
+
+`RespondRequest` (and `BranchRequest.request`) gains `assistant_id: string | null` (null: the default assistant; `"plain"`: no assistant even when another is the default; no user assistant may use that id) and `overrides: {model?, priorities?, sampling?, dials?} | null` for one message. A model chosen in `overrides.model` is strict (an error when it cannot run); brain dials made for another model are skipped with a note in the trace.
 
 ### Settings
 
@@ -121,6 +156,7 @@ Every stream's events arrive as the Tauri event `harness://event`:
 
 - `AgentEvent::AnswerDelta` is delivered as `{"type": "delta", text}`; other agent events arrive as `{"type": "agent", event: AgentEvent}`.
 - Terminal events: `done`, `error`, `setup_done`, `download_done`.
+- Version 2 events use the same envelope: `{"type": "step", step: TraceStep}` (live X-ray steps), `{"type": "token", token: TokenInfo}` (each word with its probability and alternatives, when word-by-word X-ray is on), `{"type": "trace", trace: Trace}` (the whole X-ray, just before `done`; also in `Reply.trace`) and `{"type": "brain_progress", message}` (brain scans and dial builds).
 
 ### Permissions
 
@@ -137,12 +173,12 @@ Both sides implement it. Release builds ignore every `LAH_*` variable of this se
 1. On launch the UI calls `get_e2e_config`. The backend reads `LAH_E2E_AUTOSEND` (the text to send) and `LAH_E2E_EXIT=1`.
 2. When `autosend` is set, the UI starts setup automatically if `Status.setup_needed`.
 3. After setup it creates a new conversation and sends the autosend text through the normal composer code path.
-4. On `done` it calls `write_e2e_result({ok: true, reply, decision, status})`, or `write_e2e_result({ok: false, error})` on failure. The backend writes `<data_dir>/e2e-result.json`.
+4. On `done` it calls `write_e2e_result({ok: true, reply, decision, status, xray})`, or `write_e2e_result({ok: false, error})` on failure. The backend writes `<data_dir>/e2e-result.json`. `xray` proves the X-ray pipeline end to end: `{trace_event: boolean, steps: string[], all_steps: boolean, tokens: number, confidences: boolean, first_word: {text, prob} | null}` (`all_steps` is true when a `trace` event arrived with all nine steps; `confidences` when its words carry probabilities).
 5. When `exit_after` is set, the UI calls `quit_app` 3 s later.
 
 ### Testing aids
 
-- `LAH_DATA_DIR`: data folder (default `~/Library/Application Support/com.localaiharness.app`; `%LOCALAPPDATA%\com.localaiharness.app` on Windows, `~/.local/share/com.localaiharness.app` on Linux).
+- `LAH_DATA_DIR`: data folder (default `~/Library/Application Support/com.localaiharness.v2`; `%LOCALAPPDATA%\com.localaiharness.v2` on Windows, `~/.local/share/com.localaiharness.v2` on Linux). Without it, model files are read from version 1's models folder when it exists (`paths::models_dir()`); with it, from `<data>/models`.
 - `LAH_DEFAULT_MODEL=<catalog id>`: replaces the picker's first-launch default in `Status` and `setup_default`, so a smoke test can use a small model already on disk instead of downloading the machine's real default. Not a user setting.
 - `LAH_LLAMA_SERVER`: llama-server binary to use instead of the bundled sidecar.
 - `LAH_APPLE_ROUTER`: Apple router helper to use for `get_router_status` instead of the one next to the executable.
@@ -166,4 +202,4 @@ LAH_DATA_DIR="$HOME/Library/Application Support/com.localaiharness.app-e2e" LAH_
 - The Harness opens in the background at launch; commands wait for it.
 - llama-server is found with `engine::find_llama_server()`: `LAH_LLAMA_SERVER`, then the bundled sidecar next to the executable (`Contents/MacOS/llama-server` in the app bundle, `llama-server.exe` in the Windows install folder, `/usr/bin/llama-server` from the .deb, `target/debug/llama-server` in dev), then `PATH`.
 - On exit (`RunEvent::ExitRequested` or `RunEvent::Exit`) the backend cancels every stream and shuts the Harness down, so no llama-server outlives the app. If the app is killed, each engine's watchdog stops it (a `/bin/sh` pipe watcher on macOS and Linux, a kill-on-close job object on Windows). On macOS and Linux, llama-server and its watchdog run in their own process groups, so a terminal Ctrl-C meant for the CLI (which cancels the turn) does not stop the engine.
-- Capabilities: `core:default` (includes event listening), `dialog:allow-open` (the workspace folder picker; attachments use the backend's `pick_files`), and `opener:allow-open-url` scoped to `http://*` and `https://*` only (tauri-plugin-opener; Markdown links and license links open in the default browser, anything else is refused and the link is copied instead). The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.
+- Capabilities: `core:default` (includes event listening), `dialog:allow-open` (the workspace folder picker; attachments use the backend's `pick_files`, and settings export and import open their native save and open dialogs from the backend, so the webview needs no save permission), and `opener:allow-open-url` scoped to `http://*` and `https://*` only (tauri-plugin-opener; Markdown links and license links open in the default browser, anything else is refused and the link is copied instead). The CSP stays strict; `devCsp` only adds the Vite dev server's websocket.

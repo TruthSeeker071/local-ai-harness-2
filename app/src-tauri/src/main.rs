@@ -4,6 +4,7 @@
 //! for the web UI. The command and event contract is in docs/APP_CONTRACT.md.
 
 mod commands;
+mod commands_v2;
 mod events;
 mod files;
 mod gate;
@@ -102,6 +103,21 @@ fn main() {
             commands::get_e2e_config,
             commands::write_e2e_result,
             commands::quit_app,
+            commands_v2::get_controls,
+            commands_v2::save_controls,
+            commands_v2::undo_change,
+            commands_v2::reset_controls,
+            commands_v2::export_controls_file,
+            commands_v2::import_controls_file,
+            commands_v2::list_knobs,
+            commands_v2::what_if,
+            commands_v2::list_profiles,
+            commands_v2::tokenize_text,
+            commands_v2::next_words,
+            commands_v2::branch_message,
+            commands_v2::brain_scan,
+            commands_v2::build_dial,
+            commands_v2::delete_dial,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");
