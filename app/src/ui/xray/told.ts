@@ -42,7 +42,7 @@ export function toldTab(ctx: TabCtx): TabView {
       "div",
       { class: "xr-lead" },
       h("p", null, `Before writing, the model read `, h("strong", { text: `${included.length} part${included.length === 1 ? "" : "s"}` }), `, about ${fmtInt(p.used_tokens)} word pieces in all.`),
-      h("p", { class: "xr-lead-sub", text: "It remembers nothing between messages: this text is everything it knew when it wrote the answer." }),
+      h("p", { class: "xr-lead-sub", text: "It remembers nothing between messages: this text is everything it was given for this answer. Everything else, like facts about Paris, comes from what it learned in training." }),
     ),
     section("Working memory", "context", gauge(p, included, partsTokens)),
     h("section", { class: "xr-section" }, heading("The parts, in reading order", "prompt"), h("ol", { class: "xr-parts" }, included.map((x) => partCard(x)))),

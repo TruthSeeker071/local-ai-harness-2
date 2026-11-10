@@ -343,7 +343,7 @@ pub fn knobs() -> Vec<Knob> {
         ),
         knob(
             "priorities.headroom",
-            "Leave memory free",
+            "Room for other apps",
             "How much the app prefers models that leave memory free for your other apps.",
             "0 (the default): no preference, so the app may use most of the memory set aside for AI. Higher: smaller models win more often and your other apps stay quick.",
             "headroom priority (exponent on the free-memory factor)",
@@ -439,7 +439,7 @@ pub fn knobs() -> Vec<Knob> {
             ..knob(
                 "generation.thinking",
                 "Think first",
-                "Some models can write out their reasoning before they answer. You can read that reasoning in the X-ray.",
+                "Some models can write notes before they answer. You can read these notes in the X-ray; they are text the model wrote, not a record of how it worked.",
                 "Automatic: on for math and reasoning questions, on models that can do it. On: slower but more careful answers. Off: answers start right away.",
                 "thinking mode (enable_thinking)",
                 Choice,
@@ -1284,7 +1284,7 @@ pub fn policy_label(p: ToolPolicy) -> &'static str {
 /// Plain label for an answer format.
 pub fn format_label(f: AnswerFormat) -> &'static str {
     match f {
-        AnswerFormat::Free => "Free",
+        AnswerFormat::Free => "Any layout",
         AnswerFormat::Short => "Short answers",
         AnswerFormat::Bullets => "Bullet points",
         AnswerFormat::StepByStep => "Step by step",

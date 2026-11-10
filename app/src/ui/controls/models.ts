@@ -92,7 +92,7 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
         h("dt", { text: "Size" }),
         h("dd", { text: `${m.params_b} billion parameters (the numbers it learned), ${fmtBytes(m.size_bytes)} on disk` }),
         h("dt", { text: "Speed" }),
-        h("dd", { text: m.est_tokens_per_sec === null ? "Does not fit" : `${Math.round(m.est_tokens_per_sec)} tokens a second${m.speed_measured ? ", measured on this Mac" : ", estimated"}` }),
+        h("dd", { text: m.est_tokens_per_sec === null ? "Does not fit" : `${Math.round(m.est_tokens_per_sec)} word pieces a second${m.speed_measured ? ", measured on this Mac" : ", estimated"}` }),
         h("dt", { text: "License" }),
         h("dd", { text: m.license.name }),
         h("dt", { text: "Id" }),

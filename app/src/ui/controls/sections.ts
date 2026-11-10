@@ -203,7 +203,7 @@ export function appSettingsSection(): HTMLElement {
     "section",
     { class: "ctl-section", id: "app-settings", "aria-labelledby": "app-settings-title" },
     h("div", { class: "sec-head" }, h("h2", { class: "sec-title", id: "app-settings-title", text: "App settings" })),
-    h("p", { class: "sec-lead", text: "The settings from version 1 live here: the folders helpers may read, how messages are sorted, tool servers, the models on this Mac and the speed test. They save on their own." }),
+    h("p", { class: "sec-lead", text: "More settings live here: the folders helpers may read, how messages are sorted, tool servers, the models on this Mac and the speed test. They save on their own." }),
     h("button", { class: "btn", type: "button", onclick: () => shell.openSettings() }, vicon("gear", 15), "Open app settings"),
   );
 }

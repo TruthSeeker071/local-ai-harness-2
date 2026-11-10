@@ -404,7 +404,7 @@ export function buildScoreboard(pick: Pick, hw: HardwareSnapshot, controls: Cont
         weight: pr.quality,
         explain: `How well ${name} did on public tests for ${taskWords(task)}, from 0 to 1.`,
       },
-      { key: "fit", label: "Fits in memory", value: round3(c.score.fit), weight: pr.headroom, explain: fitExplain(m, hw) },
+      { key: "fit", label: "Fits in memory", value: round3(c.score.fit), weight: 1, explain: fitExplain(m, hw) },
       {
         key: "speed",
         label: "Fast enough",
@@ -701,9 +701,9 @@ export function chooseStep(pick: Pick, board: Scoreboard, modelName: (id: string
     title: "Chose a model",
     summary:
       (usable.length === 1
-        ? `${modelName(pick.model_id)}: the only model here that can do ${taskWords(pick.task)} right now`
+        ? `${modelName(pick.model_id)}: the only downloaded model that fits and can do ${taskWords(pick.task)}`
         : `${modelName(pick.model_id)}: the best score for ${taskWords(pick.task)} among ${usable.length} models that can run here`) +
-      (out ? ` (${out} others ruled out).` : "."),
+      (out ? ` (${out} others are not downloaded or too big).` : "."),
     details: [
       { label: "Score", value: winner ? winner.total.toFixed(2) : pick.score.total.toFixed(2), explain: "The factors multiplied together. Higher is better." },
       { label: "Runner-up", value: runner ? `${runner.name}, ${runner.total.toFixed(2)}` : "none that can run here" },

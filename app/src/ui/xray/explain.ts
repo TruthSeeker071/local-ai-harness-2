@@ -31,7 +31,7 @@ export const EXPLAIN: Record<Topic, { title: string; text: string }> = {
   },
   score: {
     title: "How the score works",
-    text: "Each model gets a mark from 0 to 1 for a few things: how good it is at this kind of task, whether it fits in memory, whether it is fast enough, your ratings, whether it is already downloaded, and battery and heat. The marks are multiplied together, so one bad mark pulls the whole score down. The highest score wins, unless a model is ruled out.",
+    text: "Each model gets a mark from about 0 to 1 (being downloaded already adds a small bonus above 1) for a few things: how good it is at this kind of task, whether it fits in memory, whether it is fast enough, your ratings, whether it is already downloaded, and battery and heat. The marks are multiplied together, so one bad mark pulls the whole score down. The highest score wins, unless a model is ruled out.",
   },
   weights: {
     title: "Weights",
@@ -71,7 +71,7 @@ export const EXPLAIN: Record<Topic, { title: string; text: string }> = {
   },
   confidence: {
     title: "How sure it was",
-    text: "The model writes one word piece at a time. For each piece it gives every possible next piece a chance (a probability), then one is drawn. A high chance means the model strongly expected that piece; a low one means several pieces were close and it could easily have written something else. This measures the model's word choice, not whether the fact is true: a model can be very sure and still wrong.",
+    text: "The model writes one word piece at a time. For each piece it gives every possible next piece a chance (a probability); the answer-style dials reshape those chances, then one is drawn. The X-ray shows the model's own chances, before the dials. A high chance means the model strongly expected that piece; a low one means several pieces were close and it could easily have written something else. This measures the model's word choice, not whether the fact is true: a model can be very sure and still wrong.",
   },
   alternatives: {
     title: "Words it almost chose",
@@ -95,7 +95,7 @@ export const EXPLAIN: Record<Topic, { title: string; text: string }> = {
   },
   settings: {
     title: "Answer settings",
-    text: "The dials the engine used while writing: how creative or predictable to be (temperature), how many likely words to consider (top-p, top-k), how long the answer may be, and whether it thought first. You can change them in Controls under Answer style.",
+    text: "The dials the engine used while writing: how creative or predictable to be (temperature), how many likely words to consider (top-p, top-k), how long the answer may be, and whether it thought first. You can change them in Controls, How it writes.",
   },
 };
 

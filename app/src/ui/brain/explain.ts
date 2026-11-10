@@ -69,7 +69,7 @@ export const CONCEPTS = {
   },
   creativity: {
     title: "Creativity (temperature)",
-    text: "Low values make the model pick its most likely words (steady, predictable). High values let it pick less likely words more often (varied, sometimes odd). 'Model default' uses what the model's makers recommend.",
+    text: "Low values make the model pick its most likely words (steady, predictable). High values let it pick less likely words more often (varied, sometimes odd). 'Model default' leaves it to the engine's standard settings.",
   },
   confidence: {
     title: "Confidence",

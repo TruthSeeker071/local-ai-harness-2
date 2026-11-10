@@ -59,7 +59,7 @@ export const KNOBS: Knob[] = [
   slider(
     "priorities.headroom",
     "Room for other apps",
-    "memory headroom",
+    "room for other apps",
     "How much memory the app tries to leave free for your other apps.",
     "Higher: prefers smaller models so the rest of the Mac stays quick. 0 (the usual): uses any model that fits.",
     0, 2, 0.1, 0, "Harness",
@@ -276,8 +276,8 @@ export function taskPhrase(t: TaskKind): string {
 }
 
 export const FORMATS: { value: AnswerFormat; label: string; help: string }[] = [
-  { value: "free", label: "Any shape", help: "The assistant decides how to lay out each answer." },
-  { value: "short", label: "Short", help: "A few sentences at most." },
+  { value: "free", label: "Any layout", help: "The assistant decides how to lay out each answer." },
+  { value: "short", label: "Short answers", help: "A few sentences at most." },
   { value: "bullets", label: "Bullet points", help: "Key points as a list." },
   { value: "step_by_step", label: "Step by step", help: "Numbered steps, one action each." },
   { value: "table", label: "Table", help: "A table when the answer compares things." },

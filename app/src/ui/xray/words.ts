@@ -85,7 +85,7 @@ class WordsTab implements TabView {
         h(
           "p",
           { class: "xr-plain" },
-          "If a word shows 60%, then given everything before it, the model would write that same word about 6 times out of 10 at that spot, and something else the other 4 times. The creativity dial (temperature) reshapes these odds: lower makes the top choice even more likely, higher spreads the chances out. ",
+          "These are the model's own chances, before your answer-style dials. If a word shows 60%, the model gave it 6 chances in 10 at that spot. The dials then reshape these odds before a word is drawn (lower creativity makes the top choice even more likely, higher spreads the chances out), so the word actually drawn can be more or less likely than shown. ",
           h("strong", { text: "A high percentage means the model expected the word, not that the statement is true." }),
         ),
       ),

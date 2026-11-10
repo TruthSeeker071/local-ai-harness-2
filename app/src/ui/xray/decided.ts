@@ -104,7 +104,7 @@ function factorRows(r: ScoreRow): HTMLElement {
         h("span", { class: "xr-factor-label", text: f.label }),
         meter(f.value, `${f.label}: ${val} out of 1`),
         h("span", { class: "xr-factor-val", text: val }),
-        h("span", { class: "xr-factor-w", title: "Weight: how much this mark counts", text: f.weight === 0 ? "ignored" : `weight ${w}` }),
+        h("span", { class: "xr-factor-w", title: "Weight: how much this mark counts (weight 2 means it counts twice)", text: f.weight === 0 ? "not counted (set to 0)" : `weight ${w}` }),
       );
     }),
   );
@@ -205,7 +205,7 @@ function engineInfo(e: EngineXray): HTMLElement {
         { label: "Focus (top-p)", value: dialValue(s.top_p), explain: "Only the likeliest words that together make up this share are considered." },
         { label: "Variety (top-k)", value: dialValue(s.top_k), explain: "At most this many candidate words are considered." },
         { label: "Repetition (repeat penalty)", value: dialValue(s.repeat_penalty) },
-        { label: "Answer length (max tokens)", value: dialValue(s.max_tokens, "no limit") },
+        { label: "Answer length (word pieces)", value: dialValue(s.max_tokens, "no limit") },
         { label: "Fixed seed", value: dialValue(s.seed, "off (a little randomness each time)") },
         { label: "Think first", value: e.thinking ? "on" : "off" },
         { label: "Brain dials", value: e.dials.length ? e.dials.map((d) => `${d.name} at ${d.strength > 0 ? "+" : ""}${d.strength}`).join(", ") : "none" },

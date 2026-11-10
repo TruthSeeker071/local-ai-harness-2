@@ -111,7 +111,7 @@ export function brainTab(ctx: TabCtx): TabView {
       ctx.version.status === "streaming" ? note("This version is still being written; the scan uses what is there so far.") : null,
     ),
     out,
-    section("How to read it", "lens", h("p", { class: "xr-plain", text: "Early layers usually guess odd or generic words; the word the model finally wrote tends to appear in the later layers. A layer with high activity changed the internal numbers a lot. None of this says why the model wrote what it did, only where in the stack the choice took shape." })),
+    section("How to read it", "lens", h("p", { class: "xr-plain", text: "Early layers usually guess odd or generic words; the word the model finally wrote tends to appear in the later layers. A layer with high activity changed the internal numbers a lot. None of this says why the model wrote what it did, only in which layers the choice took shape." })),
   );
 
   // Coming from "Brain scan at this word": the person already chose, so start.

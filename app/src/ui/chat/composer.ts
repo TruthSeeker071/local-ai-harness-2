@@ -103,7 +103,7 @@ export class Composer {
     if (value && value !== PLAIN_ASSISTANT && !c.assistants.some((a) => a.id === value)) value = null;
     setChildren(
       this.chooser,
-      h("option", { value: "", text: def ? `Default: ${def.icon} ${def.name}` : "Default: no assistant", selected: value === null }),
+      h("option", { value: "", text: def ? `Default: ${def.icon} ${def.name}` : "Default: Plain (no assistant)", selected: value === null }),
       def ? h("option", { value: PLAIN_ASSISTANT, text: "No assistant (plain answers)", selected: value === PLAIN_ASSISTANT }) : null,
       c.assistants.map((a) => h("option", { value: a.id, text: `${a.icon} ${a.name}`, selected: a.id === value })),
     );

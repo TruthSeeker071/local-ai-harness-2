@@ -699,7 +699,7 @@ fn score_row(c: &Scored, cls: &Classification, hw: &HardwareSnapshot, chosen: bo
         "Leaves about {:.0}% of this Mac's {:.0} GB free for other apps.{}",
         s.headroom * 100.0,
         gb(hw.total_memory_bytes),
-        if p.headroom == 0.0 { " It does not count unless you raise \"Leave memory free\"." } else { "" }
+        if p.headroom == 0.0 { " It does not count unless you raise \"Room for other apps\" in Controls." } else { "" }
     );
     ScoreRow {
         model_id: c.entry.id.clone(),
@@ -735,7 +735,7 @@ fn score_row(c: &Scored, cls: &Classification, hw: &HardwareSnapshot, chosen: bo
                 },
             ),
             factor("conditions", "Battery and heat", s.conditions, p.battery, conditions_explain),
-            factor("headroom", "Leaves memory free", s.headroom, p.headroom, headroom_explain),
+            factor("headroom", "Room for other apps", s.headroom, p.headroom, headroom_explain),
         ],
         total: if c.status == Status::Viable { s.total } else { 0.0 },
         chosen,

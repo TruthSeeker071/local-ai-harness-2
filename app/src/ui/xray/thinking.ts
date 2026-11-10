@@ -33,7 +33,7 @@ export function thinkingTab(ctx: TabCtx): TabView {
 
   let why: string;
   if (version.branch) why = "Rewrites go straight on from the word you chose, so they never think first.";
-  else if (mode === "off") why = "You turned thinking off in Controls (Answer style, Think first), so the model answered directly.";
+  else if (mode === "off") why = "You turned thinking off in Controls (How it writes, Think first), so the model answered directly.";
   else if (on) why = "Thinking was on, but the model wrote no notes before its answer. Small models sometimes skip them when a question is easy.";
   else if (mode === "on") why = "Thinking was set to always on, but this model cannot think first, so it answered directly.";
   else if (t || task) {

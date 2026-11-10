@@ -28,7 +28,7 @@ function preview(text: string): string {
 }
 
 function facts(a: Assistant, c: Controls): string {
-  const parts = [`${formatName(a.format)} answers`];
+  const parts = [formatName(a.format)];
   if (a.examples.length) parts.push(`${a.examples.length} ${a.examples.length === 1 ? "example" : "examples"}`);
   parts.push(a.use_memory ? "uses memory notes" : "no memory notes");
   const dials = a.dials.filter((d) => c.dials.some((x) => x.id === d.dial_id)).length;
@@ -151,7 +151,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
 
     const card = (a: Assistant | null): HTMLElement => {
       const isDefault = (draft.default_assistant ?? null) === (a?.id ?? null);
-      const name = a ? a.name.trim() || "Unnamed assistant" : "Plain assistant";
+      const name = a ? a.name.trim() || "Unnamed assistant" : "Plain (no assistant)";
       const makeDefault = h(
         "button",
         {

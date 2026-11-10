@@ -6,6 +6,7 @@
 import "../../styles/brain.css";
 import type { Backend, ModelRow } from "../../backend";
 import type { Assistant, Dial, DialSetting, Overrides } from "../../backend/v2types";
+import { PLAIN_ASSISTANT } from "../../backend/v2types";
 import { chatModels, getControls, modelName } from "../brain/data";
 import { closeExplainer, details, helpButton, labelWithHelp } from "../brain/explain";
 import { type Answer, CANCELLED, type Running, askOnce, averageConfidence, errText, randomSeed, singleRequest } from "../brain/run";
@@ -84,7 +85,8 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
   setChildren(el, root);
   setChildren(root, h("p", { class: "bx-loading" }, h("span", { class: "spinner" }), " Loading..."));
 
-  const assistantName = (id: string) => (id ? (assistants.find((a) => a.id === id)?.name ?? "an assistant that no longer exists") : "the default assistant");
+  const assistantName = (id: string) =>
+    id === PLAIN_ASSISTANT ? "Plain (no assistant)" : id ? (assistants.find((a) => a.id === id)?.name ?? "an assistant that no longer exists") : "your default assistant";
   const dialName = (id: string) => dials.find((d) => d.id === id)?.name ?? "a deleted dial";
 
   const describe = (s: Setup): string => {
@@ -107,7 +109,7 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
     if (s.model && !chatModels(models).some((m) => m.id === s.model)) s.model = "";
     model.value = s.model;
 
-    const assistant = h("select", { class: "bx-select", id: `${P}-asst` }, h("option", { value: "", text: "Default assistant" }), assistants.map((a) => h("option", { value: a.id, text: a.name }))) as HTMLSelectElement;
+    const assistant = h("select", { class: "bx-select", id: `${P}-asst` }, h("option", { value: "", text: "Your default assistant" }), h("option", { value: PLAIN_ASSISTANT, text: "Plain (no assistant)" }), assistants.map((a) => h("option", { value: a.id, text: a.name }))) as HTMLSelectElement;
     if (s.assistant && !assistants.some((a) => a.id === s.assistant)) s.assistant = "";
     assistant.value = s.assistant;
 

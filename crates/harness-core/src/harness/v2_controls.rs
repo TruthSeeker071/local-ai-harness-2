@@ -840,7 +840,7 @@ pub(super) fn engine_step(e: &EngineXray, notes: &[String], ms: u32) -> TraceSte
         detail(format!("{} (min-p)", label("generation.min_p")), opt(s.min_p), ""),
         detail(format!("{} (repeat penalty)", label("generation.repeat_penalty")), opt(s.repeat_penalty), ""),
         detail(format!("{} (presence penalty)", label("generation.presence_penalty")), opt(s.presence_penalty), ""),
-        detail(format!("{} (max tokens)", label("generation.max_tokens")), opt(s.max_tokens), ""),
+        detail(format!("{} (word pieces)", label("generation.max_tokens")), opt(s.max_tokens), ""),
         detail(format!("{} (seed)", label("generation.seed")), s.seed.map_or_else(|| "random".to_string(), |v| v.to_string()), ""),
         detail(
             format!("{} (thinking)", label("generation.thinking")),

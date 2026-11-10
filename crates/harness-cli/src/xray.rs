@@ -116,7 +116,7 @@ pub fn print_trace(t: &Trace) {
         let weights: Vec<String> = first
             .factors
             .iter()
-            // Defaults: 1 for every factor, except "Leaves memory free" (0, off).
+            // Defaults: 1 for every factor, except "Room for other apps" (0, off).
             .filter(|f| (f.weight - if f.key == "headroom" { 0.0 } else { 1.0 }).abs() > 1e-6)
             .map(|f| format!("{} counts x{:.1}", f.label, f.weight))
             .collect();

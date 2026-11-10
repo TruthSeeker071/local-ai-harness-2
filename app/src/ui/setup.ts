@@ -165,7 +165,7 @@ export class SetupView {
       this.progressEl,
       this.phase === "failed" ? h("p", { class: "msg-error", role: "alert" }, icon("alert", 16), h("span", { text: friendlyError(this.error) })) : null,
       action,
-      h("p", { class: "setup-note muted small", text: "The model downloads once from Hugging Face. After that, chats stay on this Mac and work offline. The app picks the model for every message, so there is nothing to choose." }),
+      h("p", { class: "setup-note muted small", text: "The model downloads once from Hugging Face. After that, chats stay on this Mac and work offline. The app picks a model for each message; you can see why and change it any time in Controls." }),
     );
     this.renderProgress();
   }
