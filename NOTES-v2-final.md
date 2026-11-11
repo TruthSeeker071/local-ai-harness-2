@@ -10,9 +10,12 @@ Task: README for version 2, docs/USER_GUIDE.md, local app bundle (ad-hoc) with a
 - Normal bundle (no e2e) rebuilt, codesign --verify --deep --strict passes, sidecars start; copied with ditto to dist/Local AI Harness 2.app (51 MB, still verifies). target/release (1.4 GB) deleted.
 - APP_CONTRACT testing aids now describe version 2's model folders and bundle name; RELEASING lists lah-brain; release-mac.sh checks that the bundled lah-brain starts.
 
+- docs/USER_GUIDE.md written; every screen claim checked against the UI code (labels, Redo, dial build time 1.8 s on the 2B, setup rule).
+- Em dash grep (U+2014, excluding target, node_modules, dist, .git): 0, with a positive control.
+
 ## Next
-1. USER_GUIDE.md.
-2. Em dash grep, branch cleanup, final test runs, README counts, commit.
+1. Final cargo test (running) and npm test, README counts.
+2. Branch cleanup, v1 data folder check, commit, git log.
 
 ## Findings
 - Starting point: main at c1839b8, about 12 GB free, target/ is 5.8 GB (debug only).
