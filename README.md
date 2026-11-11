@@ -4,7 +4,7 @@ Local AI Harness 2 is a Mac app that runs AI models on your own computer and let
 
 New to it? Read the plain-language guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
-Version 1 ([../local-ai-harness](/Users/igorkallash/Desktop/all/local-ai-harness)) built the engine: hardware scanning, the automatic model picker, a bundled llama.cpp `llama-server`, helper agent teams with file and web tools that ask before risky actions, and the one-click first launch. Version 2 keeps all of that, has its own app identity (`com.localaiharness.v2`, "Local AI Harness 2") and its own data folder, and never modifies version 1.
+Version 1 ([local-ai-harness](../local-ai-harness), at `/Users/igorkallash/Desktop/all/local-ai-harness`) built the engine: hardware scanning, the automatic model picker, a bundled llama.cpp `llama-server`, helper agent teams with file and web tools that ask before risky actions, and the one-click first launch. Version 2 keeps all of that, has its own app identity (`com.localaiharness.v2`, "Local AI Harness 2") and its own data folder, and never modifies version 1.
 
 ## What you can see: the X-ray
 
@@ -42,11 +42,11 @@ From `docs/V2_DESIGN.md`. Measured on the development Mac (16 GB M1 Pro) with Qw
 | 2 | Changing priorities previews different picks before saving, and the next message follows them | Met, with a fake engine | Test `saved_priorities_change_the_next_message_like_the_preview_said` (real picker and answer path, two installed models) | Not shown live: it needs two installed models that the priorities choose between |
 | 3 | A user-made assistant (instructions, memory, 2 examples) visibly changes answers, and its parts appear labeled | Met, live | Test `live_respond_xray_with_an_assistant`: without it "The capital of France is **Paris**."; with a pirate assistant "Ahoy! Paris, matey." and "Ahoy, Sam! Your name is Sam."; all parts labeled with token counts | None known |
 | 4 | Word by word: real alternatives with probabilities; choosing one rewrites the answer from there | Met, live | Tests `live_chat_reports_word_by_word_confidence`, `live_branch_and_tokenize` (a rewrite from "My favorite fruit is the" gave "...the apple because it is sweet, crunchy, and healthy."), UI tests for the choices and rewrite | The click-to-rewrite flow was not clicked in the real app window, only in the UI tests and on the mock backend |
-| 5 | Brain scan on the 2B: " Paris" emerges in later layers, with an honest explainer | Met, live | Test `live_scan_finds_paris_in_later_layers`; `docs/brain-evidence/README.md`: Paris becomes the top guess at layer 20 of 24, and the last layer matches llama-server within 0.002. The scan of an answer reads the exact text the model read for it | Experimental; only the 2B and 9B were tried |
+| 5 | Brain scan on the 2B: " Paris" emerges in later layers, with an honest explainer | Met, live | Test `live_scan_finds_paris_in_later_layers`; `docs/brain-evidence/README.md`: Paris first appears among the top guesses at layer 20 of 24 (the top guess there, 0.83, once the answer has reached "is"), and the last layer matches llama-server within 0.002. The scan of an answer reads the exact text the model read for it | Experimental; only the 2B and 9B were tried |
 | 6 | A brain dial changes tone at + and the opposite at -, side by side, without changing instructions | Met, live | Test `live_dial_changes_answers_through_respond`: -1.5 "heavy with the weight of unfinished work...", +1.5 "fresh, energetic start!"; strength sweep in `docs/brain-evidence/README.md` (1 to 2 works, 3 is heavy, 4 breaks the text) | The Compare screenshot is from the mock backend |
 | 7 | "Ask before web fetch after reading files" is on by default and enforced | Met | Default on (`controls.rs`), enforced in `ToolRegistry::call_checked`, now across the whole chat (files read or attached in earlier messages count). Tests in `controls_tools.rs` and `harness_v2_fake.rs` | It covers web tools only: a non-web tool you set to "Allow" runs without asking, and the switch's text says so |
 | 8 | Every change appears in history in plain words and can be undone; reset and export/import work | Met | `controls_changes.rs` tests (plain-words log, undo, reset by section, Reset everything as one change, export and import round trip), the 1 MB import cap, UI tests | Export and import use the Mac's own file dialogs, which were not clicked in the real app window |
-| 9 | Version 1 still builds and runs unchanged; version 2 never writes to version 1's data folder | Met | Version 1's repo is unchanged (HEAD `e6b4103`), builds and runs `harness scan`. Version 2 downloads into and removes from its own folder only (tests `version_1_folder_is_read_but_never_removed`, `remove_model_never_deletes_version_1s_copy`). Version 1's data folder had the same files, sizes and dates before and after the final test runs | None known |
+| 9 | Version 1 still builds and runs unchanged; version 2 never writes to version 1's data folder | Met | Version 1's repo is unchanged (HEAD `e6b4103`); it built and ran `harness scan` in the integration check. Version 2 downloads into and removes from its own folder only (tests `version_1_folder_is_read_but_never_removed`, `remove_model_never_deletes_version_1s_copy`). Version 1's data folder had the same files, sizes and dates before and after the final test runs | None known |
 
 Other honest gaps:
 
@@ -98,7 +98,7 @@ APPLE_SIGNING_IDENTITY="-" npm run tauri build -- --bundles app \
   --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'   # local bundle, ad-hoc signed
 ```
 
-The bundle lands in `target/release/bundle/macos/Local AI Harness 2.app`, with `llama-server`, `lah-brain` and `lah-apple-router` in `Contents/MacOS` and the llama.cpp dylibs in `Contents/Frameworks`. Ad-hoc signatures carry no Team ID, so a local bundle turns the hardened runtime off (see `docs/RELEASING.md`). `scripts/release-mac.sh` makes the same local build, or a signed and notarized one with Apple credentials.
+The bundle lands in `target/release/bundle/macos/Local AI Harness 2.app`, with `llama-server`, `lah-brain` and `lah-apple-router` in `Contents/MacOS` and the llama.cpp dylibs in `Contents/Frameworks`. Ad-hoc signatures carry no Team ID, so a local bundle turns the hardened runtime off (see `docs/RELEASING.md`). The build checked on 2026-11-11 is kept in `dist/Local AI Harness 2.app` (git-ignored, 51 MB); it opens only on the Mac that built it. `scripts/release-mac.sh` makes the same local build, or a signed and notarized one with Apple credentials.
 
 ## How it shares version 1's models
 
@@ -139,7 +139,7 @@ LAH_LLAMA_SERVER="$PWD/target/debug/llama-server" cargo test --workspace   # all
 
 Live tests (engine, X-ray, brain scan, brain dials, harness, orchestrator, CLI) need `qwen3.5-2b` (version 1's models folder, or `LAH_DEV_MODEL=<path to the .gguf>`) and the bundled llama-server; without the model they print a note and return early. Use the bundled llama-server (build 11476): Homebrew's older build makes one CLI live test time out. Three tests are ignored on purpose (a public web fetch, a real Hugging Face download, a speed measurement): `cargo test --workspace -- --ignored` runs them.
 
-Last full run: FINAL_RUN_LINE
+Last full run: 2026-11-11, on the 16 GB M1 Pro with the bundled llama-server and qwen3.5-2b present, so every live test ran: **`cargo test --workspace`: 469 passed, 0 failed, 3 ignored** (harness-core 432, harness2 CLI 7, app backend 30). **`npm test`: 30 passed, 0 failed.** `npm run build` passes. The ad-hoc app bundle passed `codesign --verify --deep --strict`, and a smoke run of the bundle (built with `--features e2e`, temp data folder, the 2B) answered "The capital of France is Paris." with all nine X-ray steps and word chances (first word "The" at 98%): `docs/screenshots-v2/app/bundle-e2e-answer.png` and `bundle-e2e-result.json`.
 
 ## Documentation
 

@@ -13,9 +13,12 @@ Task: README for version 2, docs/USER_GUIDE.md, local app bundle (ad-hoc) with a
 - docs/USER_GUIDE.md written; every screen claim checked against the UI code (labels, Redo, dial build time 1.8 s on the 2B, setup rule).
 - Em dash grep (U+2014, excluding target, node_modules, dist, .git): 0, with a positive control.
 
+- Final runs: `cargo test --workspace --no-fail-fast` with LAH_LLAMA_SERVER=target/debug/llama-server: 469 passed, 0 failed, 3 ignored (core 432, CLI 7, app 30), no live test skipped. `npm test`: 30/30. Counts are in the README.
+- Deleted the six fully merged branches v2/brain, v2/core, v2/engine, v2/ui-brain, v2/ui-controls, v2/ui-xray (git branch -d); only main is left.
+- Version 1: repo still at e6b4103 with a clean status; its data folder has the same 15 entries, sizes and mtimes as before this step. No llama-server, lah-brain, vite or app process left running.
+
 ## Next
-1. Final cargo test (running) and npm test, README counts.
-2. Branch cleanup, v1 data folder check, commit, git log.
+- Nothing for this step. Open items are the README's "Other honest gaps".
 
 ## Findings
 - Starting point: main at c1839b8, about 12 GB free, target/ is 5.8 GB (debug only).
