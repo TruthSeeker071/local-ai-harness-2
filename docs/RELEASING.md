@@ -1,14 +1,15 @@
-# Releasing Local AI Harness (macOS)
+# Releasing Local AI Harness 2 (macOS)
 
 The app ships its own engine: the official llama.cpp `llama-server` for macOS arm64, pinned to one build and verified by sha256. Nothing from Homebrew is bundled.
 
 ## What goes into the bundle
 
-| Source (git-ignored, made by `scripts/fetch-llama-server.sh`) | In `Local AI Harness.app` | Config |
+| Source (git-ignored, made by `scripts/fetch-llama-server.sh`) | In `Local AI Harness 2.app` | Config |
 | --- | --- | --- |
 | `app/src-tauri/binaries/llama-server-aarch64-apple-darwin` | `Contents/MacOS/llama-server` | `bundle.externalBin` |
 | `app/src-tauri/binaries/lib/*.dylib` (10 files) | `Contents/Frameworks/` | `bundle.macOS.frameworks` |
 | `app/src-tauri/binaries/lah-apple-router-aarch64-apple-darwin` (built by `scripts/build-apple-router.sh`, which the fetch script runs) | `Contents/MacOS/lah-apple-router` | `bundle.externalBin` |
+| `app/src-tauri/binaries/lah-brain-aarch64-apple-darwin` (the brain scan and brain dial tool, built by `scripts/build-brain.sh` against the staged dylibs, which the fetch script runs) | `Contents/MacOS/lah-brain` | `bundle.externalBin` |
 
 - `llama-server` links its dylibs as `@rpath/...`. The fetch script keeps its `@loader_path` rpath and adds `@executable_path/../Frameworks`, so it finds them in the bundle. `engine::find_llama_server` looks next to the app executable first, so the app uses this copy.
 - In `tauri dev` and `cargo build`, tauri-build copies the sidecar to `target/debug/llama-server` and the dylibs to `target/Frameworks`, where the same rpath finds them.
@@ -56,7 +57,15 @@ The script:
 4. runs `npm ci` and `npm run tauri build -- --bundles app,dmg` (Tauri signs the app inside out, then notarizes and staples the `.app`);
 5. notarizes and staples the `.dmg` too, then verifies with `codesign --verify --deep --strict`, a launch of the bundled `llama-server`, a same-Team-ID check on every binary, `spctl -a -vv` and `xcrun stapler validate`.
 
-Output: `target/release/bundle/macos/Local AI Harness.app` and `target/release/bundle/dmg/Local AI Harness_<version>_aarch64.dmg`.
+Output: `target/release/bundle/macos/Local AI Harness 2.app` and `target/release/bundle/dmg/Local AI Harness 2_<version>_aarch64.dmg`.
+
+A local bundle without the dmg, as made for version 2's final check (2026-11-11), from `app/`:
+
+```sh
+APPLE_SIGNING_IDENTITY="-" npm run tauri build -- --bundles app --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'
+```
+
+Add `--features e2e` only for a smoke run with the testing aids of `docs/APP_CONTRACT.md`; never ship that build.
 
 Without credentials the script builds with ad-hoc signatures and the hardened runtime off, and warns that other Macs will block the app.
 

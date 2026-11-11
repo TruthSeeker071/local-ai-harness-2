@@ -1,160 +1,156 @@
-# Local AI Harness
+# Local AI Harness 2
 
-Local AI Harness is a desktop app (macOS first, Windows and Linux builds prepared) that runs AI models on the user's own computer and decides, for every message, which local model to use and whether to bring in a team of helper agents. It reads the machine (memory available to AI, power source, heat), sorts each request into one of six task kinds (chat, code, vision, long document, reasoning, research), scores every catalog model that fits for quality, memory fit, speed and the user's own thumbs up and down, and runs the winner in a bundled llama.cpp `llama-server`. On first launch it downloads this machine's default model after one "Get started" click, so the user never chooses a model. Research tasks that split into independent parts run as a lead agent plus helpers with file and web tools, and risky actions ask first. Everything stays on the device. A terminal tool, `harness`, drives the same core.
+Local AI Harness 2 is a Mac app that runs AI models on your own computer and lets you look inside them and change how they work, with no technical background needed. Like version 1, it picks the right local model for every message by itself. Version 2 adds an **X-ray** for every answer (which model answered and why, the exact text it was given, how sure it was of each word, and a brain scan of its layers) and **Controls** to change all of it: your priorities, rules, assistants, memory notes, writing dials and "brain dials" that steer the model from the inside. Every change is previewed, listed in plain words and can be undone. Everything runs on this Mac. A terminal tool, `harness2`, drives the same core.
 
-## Status by plan phase
+New to it? Read the plain-language guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
-The plan has five phases, each with a "done when" test. Numbers below come from runs on the development Mac (16 GB M1 Pro, macOS 26.5) unless a row says otherwise. Other Macs and PCs are simulated hardware profiles (`hardware::simulate`), not real machines.
+Version 1 ([../local-ai-harness](/Users/igorkallash/Desktop/all/local-ai-harness)) built the engine: hardware scanning, the automatic model picker, a bundled llama.cpp `llama-server`, helper agent teams with file and web tools that ask before risky actions, and the one-click first launch. Version 2 keeps all of that, has its own app identity (`com.localaiharness.v2`, "Local AI Harness 2") and its own data folder, and never modifies version 1.
 
-| Phase | Done when | Status |
-| --- | --- | --- |
-| 1. Proof (test tool) | It picks sensibly for 8, 16 and 32 GB Macs | Met, on simulated profiles |
-| 2. Mac app, first version | A new user goes from install to first answer without ever choosing a model | Met on this Mac; not signed or notarized |
-| 3. Agents | A three-part research task runs in parallel on a 64 GB Mac and one part at a time on a 16 GB Mac | Met with a simulated 64 GB Mac |
-| 4. Smarter and faster | Picks beat rules-only on your own test set of real requests | Partly: a router beats the rules, but too slowly to ship as the default; MLX not built |
-| 5. Windows and Linux | The same build passes the phase 2 test on a Windows PC with an NVIDIA card | Not met: built and type-checked, never run on real hardware |
+## What you can see: the X-ray
 
-### Phase 1: proof
+Press **X-ray** under any answer. It has five layers, each starting with one plain sentence:
 
-- `crates/harness-core/tests/phase1_acceptance.rs` (11 tests) checks rules 1 to 9 from `docs/ARCHITECTURE.md` with the real embedded catalog on simulated profiles, plugged in, nominal heat, nothing installed. All pass.
-- Picks: `mac-8gb` qwen3.5-4b for every task; `mac-16gb` qwen3.5-9b for chat (gpt-oss-20b, a tight fit, for code); `mac-32gb` qwen3.6-35b-a3b for chat and qwen3.6-27b for code. `harness matrix` prints the full table for every profile and task.
-- Only the 16 GB Mac is real. The 8, 24, 32, 48, 64 and 128 GB Macs and the PCs are fixed profiles (chip, memory, AI budget, bandwidth), as the plan suggested with llmfit.
+1. **How it decided:** which model answered, why it won, every model it compared and why the others lost, how memory was budgeted, and whether helpers were used. Nine steps, from reading your message to the answer.
+2. **What it was told:** the exact text the model received, split into labeled parts (app instructions, the assistant, memory notes, examples, earlier messages, files, your message), each with its size in word pieces, and how full the model's working memory was.
+3. **Its thinking:** the notes the model wrote before answering, when thinking was on. These are text it wrote, not a recording of how it works.
+4. **Word by word:** how sure the model was of every word, and the words it almost wrote. Pick another word and the answer is rewritten from there, next to the original.
+5. **Brain scan (experimental):** for one word, how much each layer changed the model's internal numbers, and what word it would have written had it stopped at that layer. It measures numbers, not thoughts or feelings.
 
-### Phase 2: Mac app
+## What you can change: the Controls
 
-- Fresh-user run of the built app bundle with an empty data folder (no `LAH_DEFAULT_MODEL`): the first-run screen showed this Mac's default, the one "Get started" consent downloaded qwen3.5-9b (Q4_K_M, 5.7 GB), and the autosent first message was answered by Qwen 3.5 9B at 21 tok/s, on battery at 25%. Screenshots: `docs/screenshots/app-first-run-9b-setup-10.png`, `-setup-60.png`, `-answer.png`.
-- Latest smoke run of the app (2B already on disk, autosend, exit, snapshot): ok, qwen3.5-2b, 66 tok/s, no process left running.
-- Rules-only pick per message, 12 curated models (plus Arch-Router, which is router-only and never offered for download automatically), downloads that resume (HTTP Range) and check free disk first (`store_download.rs`).
-- **Not done: Developer ID signing and notarization.** They need the user's Apple Developer account (99 USD per year), a Developer ID Application certificate and notarization credentials. `scripts/release-mac.sh` does both once those exist (`docs/RELEASING.md`). Builds made here are ad-hoc signed and open only on this Mac; other Macs block them.
+| Area | What you change |
+| --- | --- |
+| What matters to you | How much the picker cares about quality, speed, battery life and room for other apps, with a live preview of which model would answer sample messages |
+| Your rules | "When my message mentions X, treat it as Y", with a tester |
+| Models | Pin a model per kind of task, block models |
+| How it writes | Creativity, focus, variety, repetition, answer length, think first, fixed seed; a choice wheel shows how they reshape the real next-word chances |
+| Assistants | Named personalities with instructions, tone, memory notes, teach-by-example pairs, answer format and an optional model |
+| Memory notes | Facts the AI should always know about you, each on or off |
+| Brain dials | Build a direction from examples ("more like these, less like those") and push the model's insides toward it, at a strength you choose |
+| Safety and tools | Per tool: ask, allow or never; "ask before going online after reading your files" is on by default |
+| Teams | When to use helper agents and how many |
 
-### Phase 3: agents
+Two labs sit next to them: **Compare** (the same message with two setups, side by side, each with its X-ray) and the brain dial test bench. **History** lists every change in plain words with Undo, resets any section or everything, and exports and imports settings files (shown and checked before anything is applied).
 
-- Live test `live_team_on_a_simulated_64gb_mac_runs_helpers_at_once` (real llama-server, simulated `mac-64gb`): the plan gave 6 helper slots, the lead planned 3 subtasks for 3 files, all 3 helpers started at 3.8 s, at most 3 ran at once, and the merged answer arrived at 16.1 s.
-- `mac-16gb` research plans 1 helper at a time (`agents_plan.rs`, and `x1` in `harness matrix`). The live orchestrator test on this Mac ran the same 3-part task with 3 slots (23.4 s, max concurrency 3) and with 1 slot (24.9 s, max concurrency 1).
-- Tools: read, list, search and write files inside folders the user shares, fetch web pages, and MCP servers. A planted prompt injection in a workspace file did not cause a write (the permission gate was asked 0 times).
-- Acceptance run with the CLI (`harness team`, three files on three topics, qwen3.5-2b and qwen3.5-9b installed): on the real 16 GB Mac the 9B led and its helpers took turns (max concurrency 1, helpers 50.9 s, total 82.2 s); with `--sim mac-64gb` the 9B led and three qwen3.5-2b helpers ran at once (max concurrency 3, helpers 13.4 s, total 71.1 s). A request to save the summary to a file reached the permission prompt; answering "n" left the folder unchanged.
-- Caveats: no real 64 GB Mac was used. The `mac-64gb` runs took that profile's decisions but ran on this 16 GB M1 Pro, so their timings are not real 64 GB timings. The live tests above used only qwen3.5-2b. On a real 64 GB Mac the picker plans qwen3.6-27b as lead with 6 qwen3.5-4b helpers.
+## Status against the acceptance items
 
-### Phase 4: smarter and faster
+From `docs/V2_DESIGN.md`. Measured on the development Mac (16 GB M1 Pro) with Qwen 3.5 2B unless noted.
 
-- **Eval** (`docs/EVAL.md`): 160 labeled requests, two labelers, a dev and a test split fixed before tuning, a decision rule written before the first test run. On the 106 agreed test lines, rules only: 65.1% task accuracy, picks 87.7% (mac-16gb) and 85.8% (mac-32gb) the same as with the gold labels. The qwen3.5-9b router on every request: 92.5% task accuracy, picks 99.1% and 97.2%, but 3,103 ms added per message. The 9B below rule confidence 0.575: picks 90.6% and 88.7%, 1,056 ms added, just over the 1,000 ms budget. The 2B router did not improve picks within the budget. **So a router does beat rules-only, but no setting did it within the latency budget, and the shipped default stays rules only (`RouterChoice::Off`).** Latency was measured on a busy machine (load average 5 to 28).
-- **Routers built**: the loaded model (measured above), Apple's on-device model through a Swift helper, and Arch-Router 1.5B. Both of the last two are untested live:
-  - Apple's router needs Apple Intelligence turned on (macOS 26). It is off on this Mac, so only the unavailable path ran; the helper's answer path has never produced an answer.
-  - Arch-Router's license (Katanemo Community License) needs a separate commercial license for commercial use, so it is never downloaded automatically. It was not downloaded here; `harness pull arch-router-1.5b` gets it, and the app has no download button for it yet.
-- **Learning from thumbs up and down**: built and tested. One thumbs down flips a close pick to the runner-up; a model that does not fit is never picked however it is rated; retries count as half a thumbs down; tallies survive restarts.
-- **First-launch speed test**: built. It runs once in the background after setup, and every solo answer with at least 16 tokens records its measured speed, which then replaces the estimate.
-- **MLX engine: not built.** It needs a Python MLX runtime and MLX-format copies of the models, about 5 GB more disk, which this Mac does not have free. llama.cpp is the only engine.
+| # | Done when | Status | Evidence | Gaps |
+| --- | --- | --- | --- | --- |
+| 1 | From the X-ray alone: which model, why, what else was considered, the exact text, how sure of the first word | Met | `harness2 xray` on the 2B (`docs/screenshots-v2/xray/cli-xray-france-2b.txt`): 9 steps, a 12-model scoreboard with reasons, labeled prompt parts with token counts, first word "The" at 98%. Real app run of the built bundle: trace with all 9 steps and word confidences (`docs/screenshots-v2/app/`) | None known |
+| 2 | Changing priorities previews different picks before saving, and the next message follows them | Met, with a fake engine | Test `saved_priorities_change_the_next_message_like_the_preview_said` (real picker and answer path, two installed models) | Not shown live: it needs two installed models that the priorities choose between |
+| 3 | A user-made assistant (instructions, memory, 2 examples) visibly changes answers, and its parts appear labeled | Met, live | Test `live_respond_xray_with_an_assistant`: without it "The capital of France is **Paris**."; with a pirate assistant "Ahoy! Paris, matey." and "Ahoy, Sam! Your name is Sam."; all parts labeled with token counts | None known |
+| 4 | Word by word: real alternatives with probabilities; choosing one rewrites the answer from there | Met, live | Tests `live_chat_reports_word_by_word_confidence`, `live_branch_and_tokenize` (a rewrite from "My favorite fruit is the" gave "...the apple because it is sweet, crunchy, and healthy."), UI tests for the choices and rewrite | The click-to-rewrite flow was not clicked in the real app window, only in the UI tests and on the mock backend |
+| 5 | Brain scan on the 2B: " Paris" emerges in later layers, with an honest explainer | Met, live | Test `live_scan_finds_paris_in_later_layers`; `docs/brain-evidence/README.md`: Paris becomes the top guess at layer 20 of 24, and the last layer matches llama-server within 0.002. The scan of an answer reads the exact text the model read for it | Experimental; only the 2B and 9B were tried |
+| 6 | A brain dial changes tone at + and the opposite at -, side by side, without changing instructions | Met, live | Test `live_dial_changes_answers_through_respond`: -1.5 "heavy with the weight of unfinished work...", +1.5 "fresh, energetic start!"; strength sweep in `docs/brain-evidence/README.md` (1 to 2 works, 3 is heavy, 4 breaks the text) | The Compare screenshot is from the mock backend |
+| 7 | "Ask before web fetch after reading files" is on by default and enforced | Met | Default on (`controls.rs`), enforced in `ToolRegistry::call_checked`, now across the whole chat (files read or attached in earlier messages count). Tests in `controls_tools.rs` and `harness_v2_fake.rs` | It covers web tools only: a non-web tool you set to "Allow" runs without asking, and the switch's text says so |
+| 8 | Every change appears in history in plain words and can be undone; reset and export/import work | Met | `controls_changes.rs` tests (plain-words log, undo, reset by section, Reset everything as one change, export and import round trip), the 1 MB import cap, UI tests | Export and import use the Mac's own file dialogs, which were not clicked in the real app window |
+| 9 | Version 1 still builds and runs unchanged; version 2 never writes to version 1's data folder | Met | Version 1's repo is unchanged (HEAD `e6b4103`), builds and runs `harness scan`. Version 2 downloads into and removes from its own folder only (tests `version_1_folder_is_read_but_never_removed`, `remove_model_never_deletes_version_1s_copy`). Version 1's data folder had the same files, sizes and dates before and after the final test runs | None known |
 
-### Phase 5: Windows and Linux
+Other honest gaps:
 
-- Built: GPU detection for NVIDIA (`nvidia-smi`), AMD (`rocm-smi`, sysfs) and AMD and Intel on Windows (display-adapter registry keys); power status; pinned llama.cpp b11476 fetch scripts for Windows (CUDA 12.4 or Vulkan) and Linux (Vulkan or CPU) with hashes checked against the release; Tauri configs for NSIS, .deb and AppImage; a CI workflow for all three systems.
-- Checked from the Mac: `harness-core` and `harness-cli` type-check with no warnings for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`; the GPU parsers are unit-tested on fixtures; `harness --sim pc-rtx2080ti` picks qwen3.5-9b with an 11.0 GiB budget.
-- **Untested on real hardware**: nothing has run on Windows or Linux, the Windows and Linux test suites have never run, the CI has never run (the repo has no remote), `scripts/fetch-llama-server.ps1` has never been executed, and the app crate cannot be checked for Windows from the Mac (it needs `llvm-rc`). The RTX 2080 Ti acceptance run is written up in `docs/WINDOWS.md` and still to do.
+- **Not signed or notarized.** The bundle is ad-hoc signed and opens only on the Mac that built it. A public release needs an Apple Developer account (`docs/RELEASING.md`).
+- **Only one message was sent in the real app window** during the smoke runs. Compare, the brain scan, rewrites, reset, undo, export and import were checked with Rust tests, UI tests and the mock backend in a browser.
+- The priorities preview names a model that is not downloaded ("would be picked if you download it, 2.7 GB") but has no download button; downloads stay in App settings.
+- Brain scans and dial builds always take the engines alone, so a message sent during one waits with a plain progress line.
+- Memory notes are never dropped from the prompt; the limits (50 notes of 400 characters) keep them small.
+- Windows and Linux builds are prepared (from version 1) but have never run on real hardware; version 2 was built and tested on macOS only.
 
 ## Quick start (macOS on Apple Silicon)
 
 Prerequisites:
 
-- macOS 13.3 or later (26 or later for the Apple router), Xcode Command Line Tools (`xcode-select --install`).
-- Rust through rustup (edition 2024, stable toolchain). With Homebrew: `brew install rustup`, then `rustup default stable`. Homebrew's rustup is keg-only, so put it on the PATH: `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"`.
+- macOS 13.3 or later, Xcode Command Line Tools (`xcode-select --install`; they also provide the `clang++` that builds the brain tool).
+- Rust through rustup (stable). With Homebrew: `brew install rustup`, `rustup default stable`, and `export PATH="/opt/homebrew/opt/rustup/bin:$PATH"` (Homebrew's rustup is keg-only).
 - Node.js and npm (Node 22.18 or later for `npm test`).
-- The engine: run `scripts/fetch-llama-server.sh` once from the repo root. It downloads the pinned official llama.cpp build b11476, checks its sha256, stages `llama-server` and its dylibs as the app's sidecar in `app/src-tauri/binaries/`, and builds the Apple router helper. Every build of the app crate needs it, including `cargo test --workspace`.
 
-Build and use the CLI (the app crate embeds the built UI from `app/dist`, so build the UI once before the first `cargo build --workspace` or `cargo test --workspace`):
+Once, from the repo root:
 
 ```sh
-scripts/fetch-llama-server.sh
+scripts/fetch-llama-server.sh   # pinned llama.cpp b11476 (sha256 checked), its dylibs,
+                                # the brain tool lah-brain and the Apple router helper
 (cd app && npm install && npm run build)
-cargo build --workspace                  # also copies the sidecar to target/debug/llama-server
-target/debug/harness scan                # this machine's hardware
-target/debug/harness status              # installed models and this machine's default
-target/debug/harness pull --default      # download the default model
-target/debug/harness run "Explain what a mutex is in two sentences."
-target/debug/harness chat
+cargo build --workspace         # also copies the sidecars to target/debug/
 ```
 
-The CLI finds llama-server through `LAH_LLAMA_SERVER`, then next to its own executable (`target/debug/llama-server`), then `PATH` (`brew install llama.cpp` also works).
+Every build of the app crate needs the staged sidecars, including `cargo test --workspace`. The script does nothing when they are already current (`--force` redoes it).
 
-Run the app:
+Terminal tool:
+
+```sh
+target/debug/harness2 scan                       # this Mac's hardware
+target/debug/harness2 status                     # installed models and this Mac's default
+target/debug/harness2 xray "What is the capital of France?"   # answer plus its X-ray
+target/debug/harness2 run "Explain what a mutex is in two sentences."
+target/debug/harness2 chat
+```
+
+`harness2 --help` lists every command (`pick`, `matrix`, `models`, `pull`, `bench`, `team`, `eval` and more, as in version 1). `--sim mac-16gb` simulates other hardware and `--data-dir <path>` uses another data folder.
+
+App:
 
 ```sh
 cd app
-npm install
-npm run tauri dev                        # debug build with the Vite dev server
-npm run tauri build -- --bundles app     # local bundle, ad-hoc signed (this Mac only)
+npm run tauri dev               # debug build with the Vite dev server
+npm run dev                     # the UI alone in a browser, on a built-in mock backend
+APPLE_SIGNING_IDENTITY="-" npm run tauri build -- --bundles app \
+  --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'   # local bundle, ad-hoc signed
 ```
 
-A signed and notarized release is `scripts/release-mac.sh` with Apple credentials (`docs/RELEASING.md`). `npm run dev` alone serves the UI in a browser against a built-in mock backend.
+The bundle lands in `target/release/bundle/macos/Local AI Harness 2.app`, with `llama-server`, `lah-brain` and `lah-apple-router` in `Contents/MacOS` and the llama.cpp dylibs in `Contents/Frameworks`. Ad-hoc signatures carry no Team ID, so a local bundle turns the hardened runtime off (see `docs/RELEASING.md`). `scripts/release-mac.sh` makes the same local build, or a signed and notarized one with Apple credentials.
 
-### Where models and data live
+## How it shares version 1's models
 
-One data folder, shared by the CLI and the app:
+Model files are several GB each and identical between the versions, so version 2 reads them from version 1's folder (`~/Library/Application Support/com.localaiharness.app/models`) when it exists, but never writes there:
 
-- macOS: `~/Library/Application Support/com.localaiharness.app`
-- Windows: `%LOCALAPPDATA%\com.localaiharness.app`
-- Linux: `~/.local/share/com.localaiharness.app`
+- Version 2's data lives in `~/Library/Application Support/com.localaiharness.v2`: `controls.json` (every control and its change history), `dials/` (brain dials; deleted ones wait 30 days in `dials/.trash` so Undo works), `models/` (models version 2 downloads), `conversations/`, `logs/`, `feedback.json`, `settings.json`.
+- Downloads go to version 2's own `models/`. Remove deletes only version 2's own copy; a model that only version 1 has is marked as version 1's and cannot be removed from version 2.
+- With `LAH_DATA_DIR` or `--data-dir` (tests and smoke runs), version 1's folder is not used at all.
+- Like version 1, it also finds models already in LM Studio (`~/.lmstudio/models`) and the Hugging Face cache, and never deletes those.
 
-Inside it: `models/<model-id>/<file>.gguf` (downloads, with `.part` files while resuming), `catalog.json` (cached hosted catalog; a copy is built into the binary as the offline fallback), `feedback.json` (thumbs, retries and measured speeds, never sent anywhere), `settings.json` and `conversations/` (app only), and `logs/` (llama-server logs). The store also finds GGUF files already in LM Studio (`~/.lmstudio/models`) and the Hugging Face cache (`~/.cache/huggingface/hub`) and never deletes those. `harness --data-dir <path>` or `LAH_DATA_DIR` (CLI, and debug or `--features e2e` app builds) use another folder.
+## Repo layout
 
-## CLI commands
-
-Global options: `--sim <profile>` (simulate `mac-8gb` ... `mac-128gb`, `pc-rtx2080ti`, `pc-rtx4090`, `pc-cpu-16gb`), `--data-dir <path>`, `--json`.
-
-| Command | What it does |
-| --- | --- |
-| `harness scan` | This machine's hardware (or the simulated profile) |
-| `harness status` | Installed models, the default model for this machine and whether setup is needed |
-| `harness models [--all]` | Catalog models with size, fit, max context, speed and license on this machine |
-| `harness pick <text> [--file F] [--image F] [--battery] [--thermal fair\|serious\|critical] [--installed-only]` | What the picker would choose, with its reasons, without running anything |
-| `harness matrix` | Picks for every simulated profile and the six task kinds |
-| `harness run <text> [--file F] [--image F] [--root DIR] [--solo] [--yes]` | Answer one message (answer on stdout, progress on stderr) |
-| `harness chat [--root DIR] [--yes]` | Chat in the terminal; every message is picked on its own |
-| `harness pull [model-id] [--default] [--mmproj]` | Download a catalog model, or this machine's default |
-| `harness bench [model-id]` | Measure a model's speed on this machine |
-| `harness feedback <model> <task> <up\|down\|retry>` | Record a thumbs up, thumbs down or retry for a model on a task kind |
-| `harness catalog-refresh` | Fetch the latest model catalog |
-| `harness team <task> [--root DIR] [--yes]` | Run a task with a lead and helper agents, printing every agent event |
-| `harness eval [--router none\|loaded\|apple\|arch] [--split dev\|test\|all] [--threshold T] [--errors]` | Score the picker's sorting on the labeled request set (`docs/EVAL.md`) |
-
-`harness <command> --help` lists every option.
+```
+crates/harness-core/    library: hardware, catalog, memory math, picker, agents, engine, store,
+                        and the version 2 parts: trace.rs (X-ray), controls.rs (all controls,
+                        change log, undo, reset, export, import), prompt.rs (labeled prompt
+                        parts), xray.rs (the brain tool wrapper), harness/v2_*.rs (facade)
+crates/harness-cli/     the harness2 terminal tool (xray.rs prints the X-ray)
+native/lah-brain/       C++ brain tool on libllama: brain scan (logit lens) and brain dial builds
+app/src-tauri/          Tauri 2 backend: commands (commands_v2.rs for version 2), events, permissions
+app/src/ui/             web UI (TypeScript, no framework): chat, xray/, controls/, assistants/,
+                        brain/, compare/, history/, settings
+app/tests/              UI tests (node --test with a fake DOM)
+helpers/apple-router/   Swift helper for Apple's on-device router
+catalog/                curated.json and the built catalog.json (also embedded)
+scripts/                sidecar fetch and builds (llama-server, lah-brain, Apple router), macOS release
+docs/                   design, user guide, architecture, app contract, evidence, screenshots
+```
 
 ## Testing
 
 ```sh
 export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
-cargo test --workspace                                         # all Rust tests
-cargo test -p harness-core --test phase1_acceptance -- --nocapture   # phase 1 rules and the pick table
-(cd app && npm test)                                           # UI tests (Node test runner, fake DOM)
-(cd app && npm run build)                                      # type-check and build the UI
+LAH_LLAMA_SERVER="$PWD/target/debug/llama-server" cargo test --workspace   # all Rust tests, live ones included
+(cd app && npm test)                                                       # UI tests
+(cd app && npm run build)                                                  # type-check and build the UI
 ```
 
-Live tests (engine, harness, orchestrator and CLI smoke tests) need llama-server and the dev model `qwen3.5-2b` in the data folder (or `LAH_DEV_MODEL`); without them they print a note and return early. Two network tests are ignored by default (a real Hugging Face download and resume, and a public web fetch): run them with `cargo test --workspace -- --ignored`.
+Live tests (engine, X-ray, brain scan, brain dials, harness, orchestrator, CLI) need `qwen3.5-2b` (version 1's models folder, or `LAH_DEV_MODEL=<path to the .gguf>`) and the bundled llama-server; without the model they print a note and return early. Use the bundled llama-server (build 11476): Homebrew's older build makes one CLI live test time out. Three tests are ignored on purpose (a public web fetch, a real Hugging Face download, a speed measurement): `cargo test --workspace -- --ignored` runs them.
 
-Last full run, 2026-10-12, on the 16 GB M1 Pro with llama-server and qwen3.5-2b present, so the live tests ran: **`cargo test --workspace`: 358 passed, 0 failed, 2 ignored** (harness-core 327, harness-cli 5, app 26). **`npm test`: 4 passed.**
-
-## Repo layout
-
-```
-crates/harness-core/    library: hardware scanner, catalog, memory math, picker, agents, engine,
-                        store, feedback, eval, and the Harness facade the CLI and app drive
-crates/harness-cli/     the `harness` terminal tool
-app/src-tauri/          Tauri 2 backend (Rust): commands, events, permission gate, files, router status
-app/src/                web UI (TypeScript, no framework): setup, chat, sidebar, settings, Markdown
-app/tests/              UI tests (node --test with a fake DOM)
-catalog/                curated.json (hand-entered metadata) and catalog.json (built, also embedded)
-helpers/apple-router/   Swift helper for Apple's on-device router (lah-apple-router)
-scripts/                sidecar fetch (macOS, Windows, Linux), Apple router build, catalog builder, macOS release
-docs/                   architecture, app contract, eval, releasing, Windows and Linux, screenshots
-.github/workflows/      CI for macOS, Windows and Linux (written, not yet run)
-```
+Last full run: FINAL_RUN_LINE
 
 ## Documentation
 
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): parts and modules, request flow, memory rules, picker scoring, team planning, safety model, measured facts.
-- [docs/APP_CONTRACT.md](docs/APP_CONTRACT.md): the commands and events between the UI and the Tauri backend, E2E flow and testing aids.
-- [docs/EVAL.md](docs/EVAL.md): the phase 4 picker eval, every number and the default-router decision.
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md): plain-language guide to every screen, the X-ray, brain scans and dials, undo and privacy.
+- [docs/V2_DESIGN.md](docs/V2_DESIGN.md): version 2's design, principles and acceptance items.
+- [docs/brain-evidence/README.md](docs/brain-evidence/README.md): real brain scan and brain dial runs on the 2B, with the strength sweep.
+- [docs/APP_CONTRACT.md](docs/APP_CONTRACT.md): commands and events between the UI and the backend, the E2E flow and testing aids.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): parts and modules, request flow, memory rules, picker scoring, safety model.
 - [docs/RELEASING.md](docs/RELEASING.md): bundling the engine, signing, notarization and updates on macOS.
-- [docs/WINDOWS.md](docs/WINDOWS.md): Windows and Linux support, the RTX 2080 Ti acceptance steps and known gaps.
+- [docs/EVAL.md](docs/EVAL.md) and [docs/WINDOWS.md](docs/WINDOWS.md): version 1's picker eval and Windows and Linux notes.
+- `docs/notes/` and the `NOTES-v2-*.md` files: work notes from building and reviewing version 2.
 
 ## License
 
