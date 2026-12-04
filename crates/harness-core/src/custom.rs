@@ -650,7 +650,9 @@ fn kv_bytes_per_token(info: &GgufInfo) -> u64 {
     let heads = info.head_count.unwrap_or_else(|| (emb / 128).max(1)).max(1);
     let kv_heads = info.head_count_kv.unwrap_or(heads).max(1);
     let head_dim = u64::from(emb / heads).max(1);
-    2 * u64::from(kv_heads) * head_dim * 2 * u64::from(blocks)
+    // Saturating: the numbers come from the file, and a hostile one must not wrap
+    // around to a tiny cost (a too-big model would then look like it fits).
+    [u64::from(kv_heads), head_dim, 2, u64::from(blocks)].into_iter().fold(2u64, u64::saturating_mul)
 }
 
 /// The catalog entry for an added model, so the picker, the model list and the
@@ -964,6 +966,38 @@ mod tests {
         assert!(clean_name("  ").is_err());
         assert!(clean_name(&"x".repeat(81)).is_err());
         assert_eq!(clean_name("  Hi there ").unwrap(), "Hi there");
+    }
+
+    #[test]
+    fn absurd_shape_numbers_do_not_overflow_the_memory_math() {
+        let info = GgufInfo {
+            architecture: "llama".into(),
+            name: None,
+            params: Some(1_000_000_000),
+            context_length: Some(u32::MAX),
+            block_count: Some(u32::MAX),
+            embedding_length: Some(u32::MAX),
+            head_count: Some(1),
+            head_count_kv: Some(u32::MAX),
+            quant_label: "Q4_K_M".into(),
+            has_chat_template: true,
+            license: None,
+            size_bytes: 1 << 30,
+        };
+        assert_eq!(kv_bytes_per_token(&info), u64::MAX);
+        let m = CustomModel {
+            id: "my-x-abcdef".into(),
+            name: "X".into(),
+            source: CustomSource::File { path: "/x.gguf".into() },
+            info,
+            quality: Quality::default(),
+            quality_estimated: true,
+            added: String::new(),
+            tested: None,
+        };
+        let entry = to_entry(&m);
+        let need = crate::memory::kv_bytes(&entry.kv, 4096, 1);
+        assert_eq!(need, u64::MAX, "saturates, so the model never counts as fitting");
     }
 
     #[test]
