@@ -11,3 +11,6 @@
 
 ## Findings
 - Screen locked (CGSSessionScreenIsLocked=Yes) when the real run started; script exited 2 without running.
+- First full cargo test: run_answers_with_the_dev_model failed once: the 2B on "What is 2+2?" with thinking on wrote 16,334 tokens of thinking (whole 16k context, 420 s at 16.9 tok/s, screen locked) and no answer. Re-run alone: passed in 6.6 s. Flaky model behaviour; no thinking-length cap exists. Reported, not fixed.
+- "Its thinking" renamed "Its notes" in the CLI X-ray, its test and the Controls explain text, to match the app tab.
+- Docs: README (models section, Windows status, v1 link ../../local-ai-harness verified), USER_GUIDE (getting models, click-through section).

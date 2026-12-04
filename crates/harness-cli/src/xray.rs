@@ -161,7 +161,7 @@ pub fn print_trace(t: &Trace) {
     }
 
     println!();
-    println!("3. Its thinking");
+    println!("3. Its notes");
     match &t.thinking {
         Some(th) => println!("   {}", short(th, 400)),
         None => println!("   Thinking was off for this answer."),

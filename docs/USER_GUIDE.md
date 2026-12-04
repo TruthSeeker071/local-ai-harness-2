@@ -75,13 +75,25 @@ What to try first: the same question with "Plain (no assistant)" on one side and
 
 Every change you have saved, newest first, in plain words ("Changed creativity from Automatic to 0.9"), each with **Undo**. See "How to undo anything".
 
+## Getting more models
+
+The app starts with the one model it recommends for this Mac. You can add more in three ways.
+
+**Download one from the list.** Open **App settings** (bottom left) or **Controls > Models**. Every model in the list shows its download size, its license and whether it fits this Mac ("too big for this Mac" when it does not). A model that is not on this Mac yet has a **Download** button. Press it to download; you can pause and carry on later, and the app checks your free disk space first. The X-ray and the Controls preview also offer **Get it** when a model you do not have would suit a message better.
+
+**Add a model file you already have.** Press **Add your own model**, then **Choose a file...** and pick a model file (it ends in `.gguf`). Before adding anything, the app reads the file and tells you what it is, how much memory it needs while answering, and whether it fits this Mac. Give it a name and press **Add**. The file stays where it is: the app only remembers where it is, and removing the model from your list never deletes the file.
+
+**Add one from a Hugging Face link.** In the same window, paste a link to a `.gguf` file on huggingface.co and press **Look it up**. The app shows the size and the license first. It downloads only after you tick the box that says you trust the source. Links to other websites are refused.
+
+After adding a model, press **Test it**: the app loads it, asks it for one short sentence and measures how fast it writes on this Mac. Under **Manage this model** you can rename it, change its quality scores (the app uses them to decide when to pick it) and remove it. Added models can be picked automatically or pinned in Controls like any other.
+
 ## How to read an X-ray
 
 Press **X-ray** under any answer. It opens on the right with five tabs. Each tab starts with one plain sentence; numbers and raw text sit behind **Show details**. The arrow keys move between tabs and Escape closes the X-ray.
 
 1. **How it decided.** The nine steps the app took, from checking this Mac to writing the answer, and the model it chose with the reason ("Qwen 3.5 2B is the strongest model for chat that fits this Mac"). **Models it compared** lists every model it considered, its mark for each thing you care about (quality, speed, battery, room for other apps) and why each one lost (for example "not downloaded" or "too big for this Mac"). The memory part shows how the model, its working memory and the engine fit in this Mac's memory.
 2. **What it was told.** The exact text the model read before writing, split into labeled parts: the app's instructions, your assistant, memory notes, examples, earlier messages, attached files and your message. Each part shows its size in **word pieces** (the model reads and writes in small pieces of words; "Unbelievably" is three pieces). It also shows how full the model's **working memory** was: the most text it can hold at once. The model remembers nothing between messages: this text is everything it was given for this answer. What it knows about the world, like where Paris is, comes from what it learned in training.
-3. **Its thinking.** When "think first" was on, the notes the model wrote to itself before answering. They are text it wrote, not a recording of how it works inside.
+3. **Its notes.** When "think first" was on, the notes the model wrote to itself before answering. They are text it wrote, not a recording of how it works inside.
 4. **Word by word.** Every word piece of the answer is shaded by how sure the model was when it wrote it: **very sure** (90% or more), **fairly sure** (60 to 90%), **unsure** (30 to 60%) and **guessing** (under 30%). Click a word to see the other words it almost wrote there, with their chances. Pick one (or type your own) and press **Rewrite from here**: the answer is written again from that point, next to the original, and the word you chose is marked as yours. A high percentage means the model expected the word, not that the statement is true. These are the model's own chances before your writing dials, so with high creativity the word actually written can be one it gave a lower chance.
 5. **Brain scan (experimental).** See the next section.
 
@@ -138,6 +150,23 @@ To use a dial: in a chat, press **Brain dials** above the message box and switch
 - **Deleted brain dials:** the dial's file is kept for 30 days, so Undo in History brings back a dial that still works.
 - **Export and import:** History can save all your settings to a file and load them from a file (for another Mac or a backup). Before an imported file changes anything, the app shows every change it would make, puts the ones that lower safety first with a warning (tools allowed to run without asking, the "ask before going online" switch turned off, a new default assistant), and shows imported instructions and memory notes in full. Import only files from people you trust.
 - **What cannot be undone:** deleting a chat (the app asks first), and removing a downloaded model (you can download it again).
+
+## How this app was checked
+
+Besides about 550 automatic tests, the real app was clicked through by a script, `scripts/live-app-check.sh`, using the small Qwen 3.5 2B model. The app window opens and the script clicks and types in it the way a person would. It checks:
+
+- sending a message and getting an answer;
+- the five X-ray tabs: nine steps and the chosen model, prompt parts whose sizes add up, its notes, a confidence for every word;
+- picking a word, choosing another and rewriting from there, with both versions kept;
+- the brain scan (24 layers, a guess at each);
+- building a brain dial from the Cheerful versus Gloomy starter and its test bench (three different answers);
+- Compare with two setups;
+- changing a priority, seeing the preview, saving, then finding the change in History and undoing it;
+- an assistant that uses a memory note;
+- adding the 2B file as your own model, testing it, removing it, and checking the file is still there;
+- a Download button on a model that is not downloaded (not pressed).
+
+CLICK_RESULT_PLACEHOLDER
 
 ## Privacy: everything stays on this Mac
 

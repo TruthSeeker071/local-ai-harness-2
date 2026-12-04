@@ -4,7 +4,7 @@ Local AI Harness 2 is a Mac app that runs AI models on your own computer and let
 
 New to it? Read the plain-language guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
-Version 1 ([local-ai-harness](../local-ai-harness), at `/Users/igorkallash/Desktop/all/local-ai-harness`) built the engine: hardware scanning, the automatic model picker, a bundled llama.cpp `llama-server`, helper agent teams with file and web tools that ask before risky actions, and the one-click first launch. Version 2 keeps all of that, has its own app identity (`com.localaiharness.v2`, "Local AI Harness 2") and its own data folder, and never modifies version 1.
+Version 1 ([local-ai-harness](../../local-ai-harness), at `/Users/igorkallash/Desktop/local-ai-harness`) built the engine: hardware scanning, the automatic model picker, a bundled llama.cpp `llama-server`, helper agent teams with file and web tools that ask before risky actions, and the one-click first launch. Version 2 keeps all of that, has its own app identity (`com.localaiharness.v2`, "Local AI Harness 2") and its own data folder, and never modifies version 1.
 
 ## What you can see: the X-ray
 
@@ -32,6 +32,17 @@ Press **X-ray** under any answer. It has five layers, each starting with one pla
 
 Two labs sit next to them: **Compare** (the same message with two setups, side by side, each with its X-ray) and the brain dial test bench. **History** lists every change in plain words with Undo, resets any section or everything, and exports and imports settings files (shown and checked before anything is applied).
 
+## Models: download, or bring your own
+
+- **Download from the list.** App settings, Controls > Models and the "Get it" buttons in the X-ray and the Controls preview all list the curated models with size, license and whether they fit this Mac. A model that is not downloaded has a **Download** button; downloads can be paused and resumed, and the disk space is checked first.
+- **Add a model file you already have** (a `.gguf` file): "Add your own model", then "Choose a file...". The app reads the file's header and shows what it is, how much memory it needs and whether it fits, before adding it. The file stays where it is; removing it from the list never deletes it.
+- **Add from a Hugging Face link** (a `.gguf` file link): the app looks up the size and license first, and downloads only after you tick that you trust the source. Only huggingface.co links are accepted.
+- Every added model can be tested (it loads and writes one sentence, and the speed is measured), renamed, given quality scores, and then picked by the automatic picker or pinned in Controls like a built-in one. The CLI has the same commands: `harness2 add-model`, `test-model`, `remove-model`.
+
+## Windows and Linux
+
+The code builds for Windows and Linux, and GitHub Actions (`.github/workflows/ci.yml`) builds and tests the Windows version (Rust tests, UI tests, and a smoke test that loads a small model) and the Linux version. **The Windows build has not run on real Windows hardware here**: on this Mac it was only type-checked (`cargo check` for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`). The Linux app build is information only in CI. See `docs/WINDOWS.md`.
+
 ## Status against the acceptance items
 
 From `docs/V2_DESIGN.md`. Measured on the development Mac (16 GB M1 Pro) with Qwen 3.5 2B unless noted.
@@ -51,11 +62,10 @@ From `docs/V2_DESIGN.md`. Measured on the development Mac (16 GB M1 Pro) with Qw
 Other honest gaps:
 
 - **Not signed or notarized.** The bundle is ad-hoc signed and opens only on the Mac that built it. A public release needs an Apple Developer account (`docs/RELEASING.md`).
-- **Only one message was sent in the real app window** during the smoke runs. Compare, the brain scan, rewrites, reset, undo, export and import were checked with Rust tests, UI tests and the mock backend in a browser.
-- The priorities preview names a model that is not downloaded ("would be picked if you download it, 2.7 GB") but has no download button; downloads stay in App settings.
+- **Real app click-through:** `scripts/live-app-check.sh` drives the real app window with the 2B (chat, all five X-ray tabs, a word rewrite, the brain scan, a dial build and test bench, Compare, a Controls change undone in History, an assistant with a memory note, adding, testing and removing your own model, a Download button). RESULT_PLACEHOLDER Export and import with the Mac's own file windows are still not clicked.
 - Brain scans and dial builds always take the engines alone, so a message sent during one waits with a plain progress line.
 - Memory notes are never dropped from the prompt; the limits (50 notes of 400 characters) keep them small.
-- Windows and Linux builds are prepared (from version 1) but have never run on real hardware; version 2 was built and tested on macOS only.
+- Windows and Linux: built and tested only by GitHub Actions and type-checked on this Mac; never run on real hardware here (see "Windows and Linux").
 
 ## Quick start (macOS on Apple Silicon)
 
@@ -135,6 +145,8 @@ export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
 LAH_LLAMA_SERVER="$PWD/target/debug/llama-server" cargo test --workspace   # all Rust tests, live ones included
 (cd app && npm test)                                                       # UI tests
 (cd app && npm run build)                                                  # type-check and build the UI
+scripts/ci-smoke.sh "<path to a .gguf>"                                    # CLI smoke test on a real model
+scripts/live-app-check.sh                                                  # click through the real app (screen unlocked)
 ```
 
 Live tests (engine, X-ray, brain scan, brain dials, harness, orchestrator, CLI) need `qwen3.5-2b` (version 1's models folder, or `LAH_DEV_MODEL=<path to the .gguf>`) and the bundled llama-server; without the model they print a note and return early. Use the bundled llama-server (build 11476): Homebrew's older build makes one CLI live test time out. Three tests are ignored on purpose (a public web fetch, a real Hugging Face download, a speed measurement): `cargo test --workspace -- --ignored` runs them.

@@ -921,7 +921,7 @@ pub(super) fn generate_step(
     }
     details.push(detail(
         "Thinking",
-        if thought { "yes, see \"Its thinking\"" } else { "no" },
+        if thought { "yes, see \"Its notes\"" } else { "no" },
         "Whether the model wrote a hidden note to itself before answering.",
     ));
     step(StepKind::Generate, "Wrote the answer", summary, details, ms)

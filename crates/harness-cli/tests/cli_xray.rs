@@ -81,7 +81,7 @@ fn xray_prints_the_steps_and_the_five_parts_in_plain_words() {
         "App instructions",
         "Your message",
         "from the model's own tokenizer",
-        "3. Its thinking",
+        "3. Its notes",
         "4. Word by word",
         "\" world\"   90%",
         "\" maybe\" 9%",
