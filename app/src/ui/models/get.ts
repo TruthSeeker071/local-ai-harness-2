@@ -67,13 +67,13 @@ function progressEl(st: DlState, size: number): HTMLElement {
 }
 
 /** The full download block for one model that is not downloaded. Keeps itself up to date. */
-export function downloadBlock(m: ModelRow): HTMLElement {
+export function downloadBlock(m: ModelRow, withFacts = false): HTMLElement {
   const el = h("div", { class: "dl-block" });
   const draw = () => {
     const st = modelsManager.state(m.id);
     const children: (HTMLElement | null)[] = [];
     const facts = [fmtBytes(m.size_bytes), `${fitLabel(m.fit)} on this Mac`, m.est_tokens_per_sec ? `about ${Math.round(m.est_tokens_per_sec)} word pieces a second` : ""].filter(Boolean);
-    children.push(h("p", { class: "dl-line", text: facts.join(" · ") }));
+    if (withFacts) children.push(h("p", { class: "dl-line", text: facts.join(" · ") }));
     children.push(licenseLine(m));
     if (m.fit === "no_fit") {
       children.push(h("p", { class: "dl-line warn-text" }, icon("alert", 13), h("span", { text: tooBigText(m) })));
@@ -146,7 +146,7 @@ export function getItButton(m: ModelRow): HTMLElement {
       icon("download", 14),
       open ? "Hide" : m.fit === "no_fit" ? "Why not?" : "Get it",
     );
-    setChildren(wrap, btn, open ? downloadBlock(m) : null);
+    setChildren(wrap, btn, open ? downloadBlock(m, true) : null);
   };
   draw();
   const off = modelsManager.on(() => {

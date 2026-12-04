@@ -312,7 +312,7 @@ export async function previewModelLink(ctx: MockV2Context, link: string): Promis
   const ref = parseLink(link);
   await ctx.wait(null, 700);
   if (/gated|meta-llama/i.test(ref.repo)) {
-    throw new Error("This model is gated: Hugging Face asks you to sign in and accept the maker's terms first, which this app cannot do. Download the file in your browser, then choose it with \"Choose a file on this Mac\".");
+    throw new Error("This model is gated: Hugging Face asks you to sign in and accept the maker's terms first, which this app cannot do. Download the file in your browser, then add it from the \"A file on this Mac\" tab.");
   }
   if (/missing|notfound/i.test(ref.repo) || /missing/i.test(ref.file)) {
     throw new Error("Hugging Face has no file at that link. Check the spelling, or that the file was not renamed.");
