@@ -453,6 +453,42 @@ mod tests {
 
     /// The webview gets only what the UI uses: events, the folder picker for
     /// workspace folders, and http(s) links. No message or save dialogs.
+    /// The fields the UI's ModelRow (app/src/backend/types.ts) reads.
+    #[test]
+    fn model_row_has_the_fields_the_ui_reads() {
+        let row = ModelRow {
+            id: "my-x".into(),
+            name: "X".into(),
+            vendor: "You".into(),
+            params_b: 2.0,
+            size_bytes: 1,
+            license: License { id: "unknown".into(), name: "Unknown".into(), url: String::new(), commercial_use: false, notes: None },
+            installed: false,
+            installed_elsewhere: None,
+            fit: FitVerdict::Comfortable,
+            est_tokens_per_sec: None,
+            speed_measured: false,
+            curated: true,
+            capabilities: vec![],
+            roles: vec![],
+            is_default: false,
+            custom: true,
+            can_download: false,
+            unavailable_reason: Some("The file was moved or deleted".into()),
+        };
+        let v = serde_json::to_value(row).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        let mut want = vec![
+            "id", "name", "vendor", "params_b", "size_bytes", "license", "installed", "installed_elsewhere", "fit",
+            "est_tokens_per_sec", "speed_measured", "curated", "capabilities", "roles", "is_default", "custom",
+            "can_download", "unavailable_reason",
+        ];
+        want.sort_unstable();
+        assert_eq!(keys, want);
+        assert_eq!(v["installed_elsewhere"], Value::Null);
+    }
+
     #[test]
     fn the_webview_has_least_privilege() {
         let caps: Value = serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();

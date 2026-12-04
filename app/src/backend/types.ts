@@ -348,6 +348,8 @@ export interface ModelRow {
   custom: boolean;
   /** A catalog model that is not installed (so it can be downloaded). */
   can_download: boolean;
+  /** Why an added model cannot be used right now (for example "The file was moved or deleted"), or null. */
+  unavailable_reason: string | null;
 }
 
 /** get_router_status: whether the optional task routers can run. */

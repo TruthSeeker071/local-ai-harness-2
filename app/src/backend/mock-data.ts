@@ -161,6 +161,7 @@ export function modelRows(installed: Set<string>, measured: Record<string, numbe
     is_default: m.id === DEFAULT_MODEL_ID,
     custom: m.custom === true,
     can_download: m.custom !== true && !installed.has(m.id),
+    unavailable_reason: null,
   }));
 }
 

@@ -435,6 +435,9 @@ export class SettingsDrawer {
         { class: "model-main" },
         h("div", { class: "model-name" }, h("span", { text: m.name }), tags),
         h("div", { class: "model-facts muted small", text: `${m.vendor}, ${formatParams(m.params_b)} · ${facts}` }),
+        m.unavailable_reason
+          ? h("div", { class: "model-license small warn-text" }, icon("alert", 13), h("span", { text: m.unavailable_reason }))
+          : null,
         !m.installed && m.can_download
           ? null
           : h(

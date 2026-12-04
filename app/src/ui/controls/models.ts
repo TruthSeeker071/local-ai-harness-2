@@ -130,6 +130,7 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
         h("dd", { class: "mono", text: m.id }),
       ),
     ),
+    m.unavailable_reason ? h("p", { class: "small warn-text", text: m.unavailable_reason }) : null,
     !m.installed && m.can_download ? downloadBlock(m) : null,
     m.custom && modelsManager.custom(m.id) ? manageModel(ctx.backend, modelsManager.custom(m.id)!, m.installed) : null,
     switchControl("Never use this model", blocked, (v) => {
