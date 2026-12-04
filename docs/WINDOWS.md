@@ -1,100 +1,109 @@
-# Windows and Linux (phase 5)
+# Local AI Harness 2 on Windows and Linux
 
-Status: builds for both are in place but have **not run on real Windows or Linux hardware yet**. The Rust crates type-check for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` from the Mac; CI (`.github/workflows/ci.yml`) builds and tests on all three systems once the repo has a remote. Done when: the same build passes the phase 2 test below on the RTX 2080 Ti PC.
+Short version: the Windows installer and the Linux build are made and checked by an automatic build service (GitHub Actions) every time the code changes, but **no person has run them on a real Windows PC or a real Linux PC yet**. The Mac version is the one that has been used by hand. This page says what you get, how to install it, and exactly what has and has not been checked.
 
-## What is platform specific
+## Install on Windows
 
-| | Windows | Linux |
+You need Windows 10 or 11 (64-bit) and about 1 GB of free disk space for the app, plus room for the AI models you add (a small one is 1 to 3 GB, a large one 6 GB or more).
+
+1. Get the installer, a file called `Local-AI-Harness-2-windows-x64-setup.exe` (from the project's Releases page, or from the "local-ai-harness-2-windows" download of a build run).
+2. Double-click it. It installs for your own account only: it does not ask for an administrator password, and it puts the app in `%LOCALAPPDATA%\Local AI Harness 2` (that is `C:\Users\<you>\AppData\Local\Local AI Harness 2`).
+3. **Windows SmartScreen will probably warn you.** The installer is not signed with a paid publisher certificate, so Windows shows a blue box, "Windows protected your PC", and says the publisher is unknown. That is expected for an unsigned app and it does not mean the file is damaged. To go on: click **More info**, then click **Run anyway**. If you would rather not, do not install it; nothing else changes on your PC.
+4. If your PC lacks Microsoft's WebView2 (Windows 11 and up-to-date Windows 10 have it), the installer fetches it for you. This needs an internet connection once.
+5. Start "Local AI Harness 2" from the Start menu. The first start walks you through picking a first model.
+
+To remove it: Windows Settings, Apps, Installed apps, "Local AI Harness 2", Uninstall. Your models and chats stay in the data folder below until you delete that folder yourself.
+
+## Which graphics cards work
+
+The installer carries the **Vulkan** build of the AI engine (llama.cpp). Vulkan is a standard that current drivers of all three big makers provide:
+
+- **NVIDIA** (GeForce GTX 10 series and newer) with a recent driver.
+- **AMD** (Radeon RX 5000 series and newer) with a recent Adrenalin driver.
+- **Intel** (Arc, and the graphics built into recent Core processors) with a recent driver.
+
+With no usable graphics driver, or an old card, the app still works: it runs the model on the processor (CPU), which is slower. The app shows which one it is using.
+
+NVIDIA owners who find Vulkan slower than they expect can build a **CUDA** version from source (below). It is bigger (about 1.2 GB installed), works only on NVIDIA cards with driver 551.61 or newer, and has had the same amount of testing: none on real hardware.
+
+Brain Scan and Brain Dials (the X-ray tools that look inside the model) use the same engine. They have only been tried on a Mac so far; on Windows they run through the same Vulkan or CPU engine but have not been tried on a real graphics card.
+
+## Where your data lives
+
+Everything stays on your PC.
+
+| What | Windows | Linux |
 | --- | --- | --- |
-| GPUs | NVIDIA from `nvidia-smi`; AMD and Intel from the registry (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\00xx`, `HardwareInformation.qwMemorySize`, read with `reg query`) | NVIDIA from `nvidia-smi`; AMD from `rocm-smi` or `/sys/class/drm` |
-| AI budget | VRAM of the largest card (at least 2 GiB), else half of RAM | same |
-| Power | `GetSystemPowerStatus` (no battery = mains) | `/sys/class/power_supply` |
-| Thermal | always nominal | always nominal |
-| Engine | llama.cpp CUDA 12.4 or Vulkan build | llama.cpp Vulkan or CPU build |
-| Sidecar staging | `scripts/fetch-llama-server.ps1` | `scripts/fetch-llama-server-linux.sh` |
-| Bundle config | `app/src-tauri/tauri.windows.conf.json` (NSIS) | `app/src-tauri/tauri.linux.conf.json` (.deb, AppImage) |
-| Kill on app crash | job object with kill-on-close | `/bin/sh` pipe watchdog (as on macOS) |
-| Data folder | `%LOCALAPPDATA%\com.localaiharness.app` | `~/.local/share/com.localaiharness.app` |
+| Settings, chats, assistants, dials, logs | `%LOCALAPPDATA%\com.localaiharness.v2` | `~/.local/share/com.localaiharness.v2` |
+| Models you download or add | the `models` folder inside the folder above | same |
+| The app and its engine | `%LOCALAPPDATA%\Local AI Harness 2` | `/usr/bin` (the .deb) |
 
-Layout: llama.cpp loads its backends (`ggml-cpu-*`, `ggml-cuda`, `ggml-vulkan`) only from the folder of the llama-server executable, so every llama.cpp file sits next to it. Windows: `llama-server.exe` is the externalBin sidecar and the DLLs are resources mapped to the install folder (Tauri puts resources next to the exe on Windows). Linux: llama-server and every library are externalBin entries, so they land in `/usr/bin` (the binaries use `RUNPATH $ORIGIN`). Both platform configs replace the base `externalBin` list, which leaves out the macOS-only Apple router helper (`lah-apple-router`); there the Apple router choice reports itself unavailable and the rules decide.
+Version 1 of the app keeps its data in `com.localaiharness.app` next to it. Version 2 only **reads** the models version 1 downloaded; it never changes or deletes them. The `LAH_DATA_DIR` setting moves the whole data folder (used by the tests).
 
-## Phase 5 acceptance on the RTX 2080 Ti PC
+## Install on Linux
 
-### Prerequisites
+A `.deb` package (Debian, Ubuntu and relatives) is built by the same service. It needs `libgomp1` and `libvulkan1` (the package asks for them) and a graphical desktop with WebKitGTK 4.1. It is the least tested of the three: treat it as a preview. Intel graphics are not detected on Linux (the machine then counts as CPU only).
 
-- Windows 10 or 11, x64. NVIDIA driver 551.61 or newer; `nvidia-smi` in a terminal shows the RTX 2080 Ti with 11264 MiB.
-- Git, Node 22 LTS, Rust via rustup (MSVC toolchain), Visual Studio Build Tools with "Desktop development with C++". WebView2 (built into Windows 11).
-- NASM, or `$env:AWS_LC_SYS_PREBUILT_NASM = "1"` in the build terminal (the TLS crate then uses its prebuilt objects).
-- Free disk: about 6 GB for the model, 3 GB for the CUDA files and the installer, 5 GB for the Rust build.
+## Build from source
 
-### Build (PowerShell, repo root)
+Needs: Git, Node 22, Rust (rustup, MSVC toolchain on Windows), Visual Studio 2022 or Build Tools with "Desktop development with C++" (this also supplies the compiler for the brain tool). From a PowerShell in the repository folder:
 
 ```powershell
-$env:AWS_LC_SYS_PREBUILT_NASM = "1"
-powershell -ExecutionPolicy Bypass -File scripts\fetch-llama-server.ps1
+$env:AWS_LC_SYS_PREBUILT_NASM = "1"                       # skips needing NASM for the TLS library
+powershell -ExecutionPolicy Bypass -File scripts\fetch-llama-server.ps1            # Vulkan (default)
+#   -Variant cpu      no graphics acceleration, 19 MB download
+#   -Variant cuda     NVIDIA only, about 1.2 GB installed
 cargo test -p harness-core -p harness-cli
-cargo run -p harness-cli -- scan
-cargo run -p harness-cli -- status
 cd app; npm ci; npm run tauri build -- --bundles nsis; cd ..
 ```
 
-- The fetch script downloads llama.cpp b11476 (CUDA 12.4 build plus NVIDIA's runtime DLLs, about 650 MB), checks the sha256 of both zips, stages them and runs the staged copy: it must end with `done` and list `CUDA0: NVIDIA GeForce RTX 2080 Ti` under "devices llama.cpp sees". `-Variant vulkan` stages the Vulkan build instead.
-- `scan` must show `gpu NVIDIA GeForce RTX 2080 Ti (11.0 GiB, dedicated)`, `AI budget 11.0 GiB` and `power plugged in`. `status` must show `default qwen3.5-9b` (the `pc-rtx2080ti` simulation prints the same: `harness --sim pc-rtx2080ti scan`).
-- The installer is `target\release\bundle\nsis\Local AI Harness_0.1.0_x64-setup.exe`. Install it (per user; default folder `%LOCALAPPDATA%\Local AI Harness`). CI can also build it: run the workflow by hand with `llama_variant = cuda` and download the `windows-nsis-cuda` artifact.
+`fetch-llama-server.ps1` downloads the pinned llama.cpp release b11476, checks its sha256, stages `llama-server.exe` and the DLLs where the installer picks them up, and then runs `scripts\build-brain.ps1`. That script builds `lah-brain.exe` (native/lah-brain) with the Visual Studio C++ compiler. The llama.cpp zips ship DLLs but no import libraries, so it first makes them: for each DLL it lists the exported names with `dumpbin /exports`, writes a `.def` file and runs `lib /def:... /machine:x64`. The installer lands in `target\release\bundle\nsis`.
 
-### Fresh-user run of the installed app
+Linux: `scripts/fetch-llama-server-linux.sh` (needs `g++`, builds the brain tool the same way), then in `app/`: `npm ci && npm run tauri build -- --bundles deb`. On a Mac, `scripts/fetch-llama-server.sh` does both steps.
 
-```powershell
-$data = "$env:LOCALAPPDATA\com.localaiharness.app-e2e"
-if (Test-Path $data) { Remove-Item -Recurse -Force $data }
-$env:LAH_DATA_DIR = $data
-$env:LAH_E2E_AUTOSEND = "Hi! In two sentences, what can you help me with?"
-$env:LAH_E2E_EXIT = "1"
-$env:RUST_LOG = "info"
-$app = "$env:LOCALAPPDATA\Local AI Harness\local-ai-harness-app.exe"
-Start-Process -FilePath $app -Wait -RedirectStandardError "$env:TEMP\lah-e2e-stderr.log"
-Get-Content "$data\e2e-result.json"
-```
+Try it without the app: `scripts\ci-smoke.ps1 C:\path\to\small-model.gguf` (Linux and Mac: `scripts/ci-smoke.sh`) adds the model, tests it, asks it a question, runs an X-ray, and builds a brain scan and dial, printing PASS or FAIL for each.
 
-No `LAH_DEFAULT_MODEL`: setup downloads this PC's real default (qwen3.5-9b, its 5.7 GB `Q4_K_M` file), then the UI sends the message and the app quits 3 s after the answer. `LAH_E2E_SNAPSHOT` is macOS only; take a screenshot by hand if wanted.
+## How the Windows parts differ
 
-### What to check
+- **No console windows.** The engine (`llama-server.exe`), the brain tool (`lah-brain.exe`), hardware lookups and tool servers start with Windows' "no console window" flag, so no black boxes flash up.
+- **They die with the app.** Each child process is put in a Windows "job object" set to kill its members when the app's last handle to the job closes, which Windows does even if the app crashes or is ended in Task Manager. (On Mac and Linux a small watchdog does this.)
+- **Files next to the app.** The engine loads its CPU, Vulkan and CUDA parts only from its own folder, so the installer puts every DLL beside `llama-server.exe` and `lah-brain.exe`.
+- **Hardware detection.** NVIDIA cards come from `nvidia-smi`, AMD and Intel cards from the Windows registry; the model budget is the video memory of the biggest card (at least 2 GiB), otherwise half the RAM. Power comes from `GetSystemPowerStatus`; a PC with no battery counts as plugged in. Heat is always treated as normal.
+- **Apple router.** The Apple on-device picker helper is Mac only. On other systems the rule-based router decides.
 
-1. `e2e-result.json`: `"ok": true` and a sensible `reply.text`.
-   - `decision.pick.model_id` is `qwen3.5-9b` with `context_tokens` 16384. Plugged in and cool, the pick names `Q8_0` (as the simulation does); the engine still runs the installed `Q4_K_M` file, because any installed file of the picked model is used before downloading another.
-   - `decision.hardware`: `os` `windows`, `gpus[0].name` `NVIDIA GeForce RTX 2080 Ti`, `gpus[0].vram_bytes` 11811160064, `ai_budget_bytes` the same, `memory_bandwidth_gbps` 616, `power` `ac`.
-   - `status.llama_server` is the `llama-server.exe` in the install folder.
-   - `reply.decode_tps` in the tens of tokens per second. Single digits mean the model ran on the CPU.
-2. `%TEMP%\lah-e2e-stderr.log`: `harness ready` with the same llama_server path, `llama-server ready`, and no `no watchdog for llama-server` warning.
-3. `$data\logs\llama-main.log` (llama.cpp's own output): `found 1 CUDA devices` with `NVIDIA GeForce RTX 2080 Ti, compute capability 7.5`, `offloaded N/N layers to GPU` (both numbers equal), a `CUDA0 model buffer size` line, and no `out of memory` or `failed to allocate`. Windows itself keeps part of the VRAM for the desktop; if the 9B load fails or spills into shared memory (very slow), that is the budget, not the build: report the log.
-4. No console window opened while the app ran, and afterwards `Get-Process llama-server -ErrorAction SilentlyContinue` prints nothing.
-5. Crash cleanup: start the app normally, send a message, end `local-ai-harness-app.exe` in Task Manager while it answers. `llama-server.exe` must disappear with it (the job object).
+## What the automatic build verifies
 
-## Linux notes
+Every push runs three jobs (`.github/workflows/ci.yml`):
 
-- Build: `scripts/fetch-llama-server-linux.sh` (Vulkan build; `--cpu` for the CPU-only build, which then needs the CPU list it prints in `tauri.linux.conf.json`), then in `app/`: `npm ci && npm run tauri build -- --bundles deb` (or `appimage`). System packages are in the `linux` job of the CI workflow.
-- The .deb depends on `libgomp1` and `libvulkan1`; `libssl3` is assumed present. The Vulkan backend is skipped, not fatal, without a Vulkan driver; llama.cpp then runs on the CPU.
-- llama-server and its libraries go to `/usr/bin`, so the .deb conflicts with a distribution package that also ships `/usr/bin/llama-server`.
-- Intel GPUs are not detected on Linux (the machine counts as CPU only). A CUDA build for Linux exists upstream but is not staged.
+- **Mac:** builds the engine files and the brain tool, runs every Rust test (core, command line, app) and the web UI tests, builds the web UI.
+- **Windows:** builds the brain tool with the real Visual Studio compiler against the real llama.cpp DLLs, runs the Rust tests for core and command line on Windows, builds the web UI, runs `scripts/ci-smoke.ps1` on a downloaded 0.5 B-parameter model (add it, test it, answer a question, X-ray, brain scan, dial build), builds the installer, **installs it silently** and checks that the engine, the brain tool and the DLLs are in the installed folder and start.
+- **Linux:** system packages, Rust tests for core and command line. The engine staging, the .deb build and a smoke test run as well, but a failure there does not fail the build.
 
-## Checking from a Mac
+Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which builds the Mac app (zipped, signed only with an ad-hoc signature) and the Windows installer and attaches both to a **draft** release for you to publish by hand.
+
+## What has never run on real hardware
+
+Be honest with yourself about these before you rely on it:
+
+- Nobody has installed or used the Windows installer or the Linux package on a real PC with a real person at the screen.
+- The build service has no graphics card. So the Vulkan engine, the CUDA engine, Brain Scan and Brain Dials on a graphics card, the speed numbers, and the video memory detection for AMD and Intel cards have never been exercised.
+- Whether the "no console window" flag and the kill-on-close job behave as intended (no flash, nothing left running after a crash) was reasoned from Microsoft's documentation and checked to compile for Windows; no one has watched it happen.
+- Dials passed to the engine as a file path with a drive letter (`C:\...`) rely on llama.cpp reading the last colon as the separator. This has not been confirmed for the pinned build.
+- The Windows build is unsigned: SmartScreen warns, as described above. Linux and macOS builds are not notarized either.
+- The WebView2 bootstrapper step of the installer, and the installer's behaviour on a PC without WebView2, have not been run.
+- From a Mac the Rust code was type-checked for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`, and the app crate for Windows with stand-in sidecar files; the Linux app crate (needs GTK) and everything that links or runs could not be checked there.
+- Registry display entries can outlive a removed card, and integrated AMD and Intel graphics report only their small dedicated memory, which undercounts what Vulkan can use.
+- MCP tool servers started through a `.cmd` script must name it in full on Windows (`npx.cmd`, not `npx`).
+
+## Checking the Rust code from a Mac
 
 ```sh
 rustup target add x86_64-pc-windows-msvc x86_64-unknown-linux-gnu
 for T in x86_64-pc-windows-msvc x86_64-unknown-linux-gnu; do
-  cargo check -p harness-core -p harness-cli --tests --target $T \
+  cargo check -p harness-core -p harness-cli --all-targets --target $T \
     --config "target.$T.aws_lc_0_45_0.rustc-cfg=[\"universal\"]" \
     --config "target.$T.aws_lc_0_45_0.include=\"/nonexistent\""
 done
 ```
 
-The two `--config` lines skip aws-lc-sys's C build (it needs the target's C headers); `cargo check` never links, so nothing else needs them. `cargo check -p local-ai-harness-app --target x86_64-pc-windows-msvc` stops in build scripts, not in our code: tauri-build first needs the staged sidecar (`binaries/llama-server-x86_64-pc-windows-msvc.exe`), then tauri-winres needs `llvm-rc` (not on this Mac). On Linux it needs the GTK and WebKitGTK development files. Check the app crate in CI or on the target machine.
-
-## Known gaps
-
-- Nothing here has run on real Windows or Linux hardware; the Windows and Linux test suites have not run either (CI is written but there is no remote yet).
-- `scripts/fetch-llama-server.ps1` has never been executed (no PowerShell on the Mac). Its pinned hashes match the GitHub release API for b11476 and the zip listings (files at the zip root, every DLL it requires present) were read from the release. `scripts/fetch-llama-server-linux.sh` has not run either; the library list in `tauri.linux.conf.json` was checked against the b11476 tarballs (NEEDED entries and `RUNPATH $ORIGIN` read with objdump).
-- Registry display keys outlive removed cards: a card that was swapped out without uninstalling its driver can still be listed with its old VRAM. NVIDIA cards come from `nvidia-smi` first, so this only affects AMD and Intel entries.
-- Integrated AMD and Intel GPUs report only their small dedicated carve-out; at 2 GiB or more it becomes the AI budget, which undercounts what llama.cpp's Vulkan backend can use.
-- The CUDA installer carries about 1.2 GB of NVIDIA and llama.cpp DLLs.
-- MCP servers started through a `.cmd` script must name it in full on Windows (`npx.cmd`, not `npx`).
+The two `--config` lines skip the TLS library's C build (it needs the target's C headers); `cargo check` never links, so nothing else needs them. Both targets finish with no warnings. For the Windows app crate, add empty files `app/src-tauri/binaries/llama-server-x86_64-pc-windows-msvc.exe`, `lah-brain-x86_64-pc-windows-msvc.exe` and `binaries/windows/stub.dll`, and put a stand-in `llvm-rc` (any script that creates the file named after `/FO`) on the PATH; delete them afterwards. The Linux app crate needs the GTK and WebKitGTK development files and is checked only by the build service.

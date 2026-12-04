@@ -1,24 +1,22 @@
-# Build and test on macOS, Windows and Linux. No secrets: nothing is signed or published.
-# The Windows installer is uploaded as a workflow artifact; run the workflow by hand with
-# llama_variant=cuda to get the build docs/WINDOWS.md tests on an NVIDIA PC.
+# Build and test Local AI Harness 2 on macOS, Windows and Linux. No secrets: nothing is signed or published.
+#
+# What this proves, and what it cannot: see docs/WINDOWS.md ("What CI verifies"). The Windows job
+# is the first time the Windows code, scripts and installer run anywhere.
 name: CI
 
 on:
   push:
   pull_request:
-  workflow_dispatch:
-    inputs:
-      llama_variant:
-        description: llama.cpp build bundled in the Windows installer
-        type: choice
-        options: [vulkan, cuda]
-        default: vulkan
 
 permissions:
   contents: read
 
 env:
   CARGO_TERM_COLOR: always
+  # A small public chat model for the smoke test (Qwen2.5 0.5B Instruct, Q4_K_M, Apache-2.0, 491 MB),
+  # pinned by repository commit and sha256.
+  SMOKE_MODEL_URL: https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf
+  SMOKE_MODEL_SHA256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
 
 jobs:
   macos:
@@ -27,52 +25,100 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Fetch the llama-server sidecar
+      - name: Fetch the llama-server sidecar and build the helpers
         run: scripts/fetch-llama-server.sh
-      - name: Test harness-core and harness-cli
-        run: cargo test -p harness-core -p harness-cli
       - name: Build and test the web UI
         working-directory: app
         run: |
           npm ci
-          npm run build
           npm test
+          npm run build
+      # The web UI is built first: the app crate embeds app/dist. The live brain test skips itself
+      # without a model file.
+      - name: Test harness-core, harness-cli and the app
+        run: cargo test -p harness-core -p harness-cli -p local-ai-harness-2
 
   windows:
     runs-on: windows-latest
     env:
       # aws-lc-sys (TLS for model downloads) uses its prebuilt NASM objects when NASM is not installed.
       AWS_LC_SYS_PREBUILT_NASM: "1"
-      LLAMA_VARIANT: ${{ inputs.llama_variant || 'vulkan' }}
     steps:
       - uses: actions/checkout@v4
       - name: Rust
         run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
-      - name: Fetch the llama-server sidecar
+      # The CPU build: this runner has no graphics card. fetch-llama-server.ps1 also builds lah-brain
+      # (build-brain.ps1) against the staged DLLs.
+      - name: Fetch llama.cpp (CPU build) and build the brain tool
         shell: pwsh
-        run: ./scripts/fetch-llama-server.ps1 -Variant $env:LLAMA_VARIANT
+        run: ./scripts/fetch-llama-server.ps1 -Variant cpu
       - name: Test harness-core and harness-cli
         run: cargo test -p harness-core -p harness-cli
-      - name: Build the NSIS installer
+      - name: Build and test the web UI
         working-directory: app
         run: |
           npm ci
-          npm run tauri build -- --bundles nsis
+          npm test
+          npm run build
+      - name: Download the smoke test model
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'smoke-model'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $file = Join-Path $dir 'qwen2.5-0.5b-instruct-q4_k_m.gguf'
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri $env:SMOKE_MODEL_URL -OutFile $file -UseBasicParsing
+          $got = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          if ($got -ne $env:SMOKE_MODEL_SHA256) { throw "sha256 mismatch: expected $env:SMOKE_MODEL_SHA256, got $got" }
+          "SMOKE_MODEL=$file" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      # Before the installer step: the installer step swaps the staged CPU build for the Vulkan one.
+      - name: Smoke test (CLI and brain tool on a real model)
+        shell: pwsh
+        run: |
+          cargo build -p harness-cli
+          ./scripts/ci-smoke.ps1 $env:SMOKE_MODEL
+      - name: Fetch llama.cpp (Vulkan build) for the installer
+        shell: pwsh
+        run: ./scripts/fetch-llama-server.ps1 -Variant vulkan -Force
+      - name: Build the installer (NSIS)
+        working-directory: app
+        run: npm run tauri build -- --bundles nsis
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-nsis-${{ env.LLAMA_VARIANT }}
+          name: local-ai-harness-2-windows
           path: target/release/bundle/nsis/*.exe
           if-no-files-found: error
+      # Installs the unsigned installer for the current user, silently, and starts what it installed.
+      - name: Install the installer and check its files
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'no *-setup.exe in target/release/bundle/nsis' }
+          $dir = Join-Path $env:RUNNER_TEMP 'lah-installed'
+          # /S silent; /D must come last and unquoted.
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          Get-ChildItem $dir | Select-Object Name, Length | Format-Table | Out-String | Write-Host
+          foreach ($name in 'llama-server.exe', 'lah-brain.exe', 'llama.dll', 'ggml.dll', 'ggml-base.dll', 'ggml-vulkan.dll') {
+            if (-not (Test-Path (Join-Path $dir $name))) { throw "the installed folder has no $name" }
+          }
+          if (-not (Get-ChildItem $dir -Filter 'local-ai-harness-2.exe')) { throw 'the installed folder has no local-ai-harness-2.exe' }
+          & (Join-Path $dir 'lah-brain.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'installed lah-brain.exe does not start' }
+          & (Join-Path $dir 'llama-server.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'installed llama-server.exe does not start' }
 
   linux:
     runs-on: ubuntu-latest
@@ -82,9 +128,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev build-essential curl file binutils libgomp1 libvulkan1
+            librsvg2-dev libxdo-dev libssl-dev build-essential g++ curl file binutils libgomp1 libvulkan1
       - name: Rust
         run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -92,10 +139,21 @@ jobs:
           cache-dependency-path: app/package-lock.json
       - name: Test harness-core and harness-cli
         run: cargo test -p harness-core -p harness-cli
-      - name: Fetch the llama-server sidecar
+      # The app build and the Linux smoke test are information, not a gate: Linux is the least tested
+      # platform (docs/WINDOWS.md).
+      - name: Fetch llama.cpp and build the brain tool
+        continue-on-error: true
         run: scripts/fetch-llama-server-linux.sh
       - name: Build the .deb
+        continue-on-error: true
         working-directory: app
         run: |
           npm ci
           npm run tauri build -- --bundles deb
+      - name: Smoke test (CLI and brain tool on a real model)
+        continue-on-error: true
+        run: |
+          curl -fL --retry 3 --silent --show-error -o "$RUNNER_TEMP/model.gguf" "$SMOKE_MODEL_URL"
+          echo "$SMOKE_MODEL_SHA256  $RUNNER_TEMP/model.gguf" | sha256sum -c -
+          cargo build -p harness-cli
+          scripts/ci-smoke.sh "$RUNNER_TEMP/model.gguf"
