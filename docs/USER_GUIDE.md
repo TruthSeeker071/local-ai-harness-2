@@ -166,7 +166,7 @@ Besides about 550 automatic tests, the real app was clicked through by a script,
 - adding the 2B file as your own model, testing it, removing it, and checking the file is still there;
 - a Download button on a model that is not downloaded (not pressed).
 
-CLICK_RESULT_PLACEHOLDER
+The run on 4 December 2026 passed all 14 checks (the last one confirms the model file was still on disk after removing it from the list). The answers, the pictures of each screen and the details are in `docs/screenshots-v2/real-app/`: for example the 2B answered "Your cat is called Pepper." for the assistant with the memory note, and the brain scan showed 24 layers. The run found one real problem, now fixed: a model file chosen through a linked folder could not be added. You can repeat the check yourself with the screen unlocked: `scripts/live-app-check.sh` (it builds the app first and takes a few minutes).
 
 ## Privacy: everything stays on this Mac
 

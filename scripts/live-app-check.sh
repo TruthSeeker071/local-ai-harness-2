@@ -22,6 +22,7 @@
 # Use (from anywhere): scripts/live-app-check.sh
 # Result: docs/screenshots-v2/real-app/live-app-check.json and the pictures.
 set -u
+setopt null_glob
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 V1_MODELS="$HOME/Library/Application Support/com.localaiharness.app/models"
 SMALL="qwen3.5-2b"

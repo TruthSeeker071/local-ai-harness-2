@@ -1,0 +1,91 @@
+{
+  "checks": [
+    {
+      "detail": "answer: \"A rainbow is a spectrum of colors formed when sunlight is refracted, reflected, and dispersed within water droplets in the atmosphere. It appears as a continuou...\" (Qwen 3.5 2B \u00b7 chat \u00b7 67 word pieces/s)",
+      "name": "Send a message and get an answer",
+      "ok": true,
+      "seconds": 5
+    },
+    {
+      "detail": "9 steps (Checked this Mac, Sorted your message, Chose a model, Planned memory use, Solo or team, Wrote what the model reads, Loaded the model, Wrote the answer, Learned for next time); scoreboard of 12 models, chosen: Qwen 3.5 2B (score 0.68)",
+      "name": "X-ray, How it decided: nine steps and the chosen model",
+      "ok": true,
+      "seconds": 2.3
+    },
+    {
+      "detail": "2 parts (App instructions 28, Your message 10) = 38, plus 0 for chat layout markers = 38 used; 38 + 16346 room = 16384",
+      "name": "X-ray, What it was told: prompt parts add up",
+      "ok": true,
+      "seconds": 2.3
+    },
+    {
+      "detail": "Thinking was off for this answer.Thinking is on \"automatic\": the app turns it on for reasoning tasks such as math, logic and planning, where it helps most. This...",
+      "name": "X-ray, Its notes: shows what happened to thinking",
+      "ok": true,
+      "seconds": 2.3
+    },
+    {
+      "detail": "41 words, each with a confidence; Each word piece is shaded by how sure the model was when it wrote it. Pick a word to see what else it almost wrote there, and rewrite the answer from that point.It was very sure of 46% of the word pie...",
+      "name": "X-ray, Word by word: words with confidences",
+      "ok": true,
+      "seconds": 2.3
+    },
+    {
+      "detail": "\"is\" changed to \"appears\"; versions kept: Original, Rewrite 1 (in chat); original: \"A rainbow is a spectrum of colors formed when sunlight is refracted, reflected, and disper...\"; rewrite: \"A rainbow appears in the sky when sunlight is refracted, reflected, and dispersed by water...\"",
+      "name": "Pick a word, choose another, rewrite from there (both versions kept)",
+      "ok": true,
+      "seconds": 3.8
+    },
+    {
+      "detail": "24 layers, a guess at each; Just before its next word, \u201cA\u201d became the top guess at layer 23 of 24 and stayed there.",
+      "name": "Brain scan from the X-ray: 24 layers with a guess for each",
+      "ok": true,
+      "seconds": 3.4
+    },
+    {
+      "detail": "built for Qwen 3.5 2BQuickest to build and test. B...; less: \"It begins with a dull gray sky and a soundless, rhythmic drumming that soon grows into a p...\" | off: \"A heavy rain drummed relentlessly against the window as you woke up, the sound of the stor...\" | more: \"The sky transforms into a vibrant canvas of soft blues and pinks as the first rays of sunl...\"",
+      "name": "Build a brain dial from Cheerful vs Gloomy and run its test bench",
+      "ok": true,
+      "seconds": 13.7
+    },
+    {
+      "detail": "A: \"Welcome to our neighborhood! I hope you find the area comfortable and ready for ...\" | B: \"Welcome to our neighborhood, and I hope you find our community both vibrant and ...\" | differed: Creativity: A used the model's default, B used 1.1. ?; Confidence on average: A 52%, B 59%. Higher means the model found its own words more likely; it does not mean more correct. ?",
+      "name": "Compare two setups",
+      "ok": true,
+      "seconds": 5
+    },
+    {
+      "detail": "Speed 1 -> 2, preview showed it, saved as \"Set Speed from 1 to 2\", undone, Speed is 1 again",
+      "name": "Change a priority, see the preview, save, find it in History and undo it",
+      "ok": true,
+      "seconds": 6.4
+    },
+    {
+      "detail": "\"Cat helper\" saved with the note; it answered: \"Your cat is called Pepper.\"",
+      "name": "Create an assistant with a memory note and try it",
+      "ok": true,
+      "seconds": 3.9
+    },
+    {
+      "detail": "preview: Kind1.9 billion parameters, chat modelSize1.3 GBPrecisionCompressed to 4-bit (about a quarter of the full size, a small quality loss)Fits this Mac?Fits comfortably Fits comfortably: needs about 2.1 of the 12.7 GB this Mac can use for AI.Spe...; It works. It writes about 70 word pieces/s on this Mac (measured 12/4/2026).; removed (the app said: \"Remove Test copy of the 2B from the list? Your file stays where it is; nothing on disk is deleted.RemoveCancel\")",
+      "name": "Add the 2B file as your own model, test it, remove it",
+      "ok": true,
+      "seconds": 8.2
+    },
+    {
+      "detail": "7 not-downloaded models offer a download (not clicked): Download Qwen 3.5 4B, 2.7 GB Download (2.7 GB); Download Gemma 4 E2B, 3.1 GB Download (3.1 GB); Download Llama 3.1 8B Instruct, 4.9 GB Download (4.9 GB); Download Qwen 3.5 9B, 5.7 GB Download (5.7 GB); Download Qwen 3 14B, 9.0 GB Download (...",
+      "name": "A model that is not downloaded shows a Download button",
+      "ok": true,
+      "seconds": 2.4
+    },
+    {
+      "name": "The removed model's file is still on disk",
+      "ok": true,
+      "detail": "still there (Qwen3.5-2B-Q4_K_M.gguf, 1280835840 bytes)",
+      "seconds": 0
+    }
+  ],
+  "finished": true,
+  "ok": true,
+  "started": "2026-12-04T19:13:20.382Z"
+}

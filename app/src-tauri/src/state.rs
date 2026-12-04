@@ -298,17 +298,17 @@ impl AppState {
 
     /// Remember a model file the user picked in the native dialog.
     pub fn grant_model_file(&self, path: PathBuf) {
-        lock(&self.granted_model_files).insert(path);
+        lock(&self.granted_model_files).insert(model_grant_key(&path));
     }
 
     /// Whether the user picked this model file (not used up until the add worked).
     pub fn model_file_granted(&self, path: &Path) -> bool {
-        lock(&self.granted_model_files).contains(path)
+        lock(&self.granted_model_files).contains(&model_grant_key(path))
     }
 
     /// The model was added: the grant is used up.
     pub fn use_model_file_grant(&self, path: &Path) {
-        lock(&self.granted_model_files).remove(path);
+        lock(&self.granted_model_files).remove(&model_grant_key(path));
     }
 
     /// Stop everything before the app exits: cancel streams, then stop the
@@ -325,9 +325,37 @@ impl AppState {
     }
 }
 
+/// The key a model file grant is kept under: the file's real path. The file
+/// window returns the path as picked (it may go through a link, like /tmp on
+/// macOS, or be a Windows path that canonicalize writes differently), while
+/// the preview and `add_model_file` use the real path. Without this, a file
+/// picked through a link could never be added.
+fn model_grant_key(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A model file picked through a linked folder is granted under the same
+    /// key as the real path the preview hands back to the UI.
+    #[cfg(unix)]
+    #[test]
+    fn a_model_file_picked_through_a_link_matches_its_real_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        std::fs::write(real.join("m.gguf"), b"x").unwrap();
+        std::os::unix::fs::symlink(&real, dir.path().join("link")).unwrap();
+        let picked = dir.path().join("link/m.gguf");
+        let shown = std::fs::canonicalize(&picked).unwrap();
+        assert_ne!(picked, shown);
+        assert_eq!(model_grant_key(&picked), model_grant_key(&shown));
+        // A path that does not exist keeps its own key (and so is never granted by another).
+        let missing = dir.path().join("none.gguf");
+        assert_eq!(model_grant_key(&missing), missing);
+    }
 
     #[test]
     fn settings_serialize_as_the_ui_expects() {

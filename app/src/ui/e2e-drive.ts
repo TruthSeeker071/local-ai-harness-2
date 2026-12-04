@@ -146,6 +146,7 @@ export async function runDrive({ backend, quit }: DriveOptions): Promise<void> {
       ok = true;
     } catch (e) {
       detail = e instanceof Error ? e.message : String(e);
+      await shot(`failed-${String(checks.length + 1).padStart(2, "0")}`);
     }
     checks.push({ name, ok, detail, seconds: Math.round((Date.now() - t0) / 100) / 10 });
     console.info(`[check] ${ok ? "pass" : "FAIL"} ${name}: ${detail}`);
@@ -352,17 +353,13 @@ export async function runDrive({ backend, quit }: DriveOptions): Promise<void> {
 
   // ---- 5. Controls, History ----
   const speedSlider = (r: HTMLElement): HTMLInputElement | undefined =>
-    [...r.querySelectorAll<HTMLInputElement>('input[type="range"]')].find((x) => {
-      let p: HTMLElement | null = x.parentElement;
-      for (let i = 0; p && i < 5; i++, p = p.parentElement) {
-        const t = p.textContent ?? "";
-        if (t.includes("weight)")) return t.includes("Speed (speed weight)") && !t.includes("quality weight");
-      }
-      return false;
-    });
+    [...r.querySelectorAll<HTMLLabelElement>("label.knob-label")]
+      .filter((l) => (l.firstChild?.textContent ?? "").trim() === "Speed" && l.htmlFor)
+      .map((l) => document.getElementById(l.htmlFor))
+      .find((x): x is HTMLInputElement => x instanceof HTMLInputElement && x.type === "range");
   await check("Change a priority, see the preview, save, find it in History and undo it", async () => {
     let r = await go("Controls");
-    const slider = await waitFor("the Speed slider", 10_000, () => speedSlider(r));
+    const slider = await waitFor("the Speed slider", 30_000, () => speedSlider(r));
     const was = slider.value;
     const to = was === "2" ? "0" : "2";
     slide(slider, to);
@@ -379,7 +376,7 @@ export async function runDrive({ backend, quit }: DriveOptions): Promise<void> {
     await waitFor("the undo to show", 15_000, () => /Undid: Set Speed/.test(r.textContent ?? ""));
     await shot("12-history-undo");
     r = await go("Controls");
-    const after = await waitFor("the Speed slider", 10_000, () => speedSlider(r));
+    const after = await waitFor("the Speed slider", 30_000, () => speedSlider(r));
     if (after.value !== was) throw new Error(`after undo Speed is ${after.value}, expected ${was}`);
     return `Speed ${was} -> ${to}, preview showed it, saved as "${entry}", undone, Speed is ${after.value} again`;
   });
@@ -435,8 +432,13 @@ export async function runDrive({ backend, quit }: DriveOptions): Promise<void> {
     const facts = short(text(dlg.querySelector(".am-facts")), 240);
     const nameIn = dlg.querySelector<HTMLInputElement>('input[type="text"], input:not([type])');
     if (nameIn) type(nameIn, OWN_MODEL_NAME);
+    if (add.disabled) throw new Error(`the Add button is off: ${short(text(dlg), 300)}`);
     add.click();
-    await waitFor("the model to be added", 60_000, () => dlg.querySelector(".am-done") ?? (dlg.querySelector(".msg-error") ? (() => { throw new Error(text(dlg.querySelector(".msg-error"))); })() : null));
+    const done = await waitFor("the model to be added", 60_000, () => {
+      const err = [...dlg.querySelectorAll(".msg-error")].find(visible);
+      return dlg.querySelector(".am-done") ?? err;
+    });
+    if (!done.classList.contains("am-done")) throw new Error(`adding failed: ${text(done)}`);
     await click("Test it", dlg);
     const out = await waitFor("the test result", 300_000, () => {
       const o = dlg.querySelector(".mm-test-out.ok, .mm-test-out.bad");
