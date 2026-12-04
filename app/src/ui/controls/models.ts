@@ -12,7 +12,7 @@ import { modelsManager } from "../models/manager";
 import { vicon } from "../views/icons";
 import { shell } from "../views/shell";
 import { liveSection, type Ctx, type LiveSection } from "./ctx";
-import { TASKS, taskName, taskPhrase } from "./model";
+import { optionLabel, TASKS, taskName, taskPhrase } from "./model";
 import { hub } from "./store";
 import { switchControl, uid } from "./widgets";
 
@@ -56,7 +56,7 @@ export function pinWarning(id: string): string | null {
 export function modelOption(m: ModelRow, current: string | null): HTMLElement {
   return h("option", {
     value: m.id,
-    text: `${m.name}${m.custom ? " (your model)" : ""}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`,
+    text: optionLabel(m),
     selected: m.id === current,
     disabled: m.fit === "no_fit" && m.id !== current,
   });

@@ -4,7 +4,7 @@
 import type { Backend } from "../../backend";
 import type { Dial } from "../../backend/v2types";
 import { h, setChildren } from "../dom";
-import { fmtWhen } from "../format";
+import { fmtWhenInSentence } from "../format";
 import { icon } from "../icons";
 import { announce } from "../toast";
 import { confirmDialog } from "./confirm";
@@ -176,7 +176,7 @@ export function mountDials(el: HTMLElement, backend: Backend): () => void {
         { class: "bx-dial-head" },
         h("h2", { class: "bx-h2 bx-dial-title", tabindex: "-1", text: dial.name }),
         dial.description ? h("p", { class: "bx-dial-desc", text: dial.description }) : null,
-        h("p", { class: "muted small", text: `Built for ${name}. Suggested strength ${signed(dial.recommended_strength)}. Made ${fmtWhen(dial.created)}.` }),
+        h("p", { class: "muted small", text: `Built for ${name}. Suggested strength ${signed(dial.recommended_strength)}. Made ${fmtWhenInSentence(dial.created)}.` }),
       ),
       built ? h("p", { class: "bx-notice ok", role: "status" }, icon("check", 16), h("span", { text: "Your dial is ready. Try it below: the same message answered at three strengths." })) : null,
       h("section", { class: "bx-section", "aria-labelledby": "bx-try-t" }, h("h3", { id: "bx-try-t", class: "bx-h" }, "1. Try it"), bench),

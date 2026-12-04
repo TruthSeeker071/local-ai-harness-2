@@ -61,11 +61,15 @@ function thisMac(): string {
   return hw ? `This Mac (${hw.chip}, ${fmtRam(hw.total_memory_bytes)})` : "This Mac";
 }
 
-/** "Qwen 3.5 9B", "Qwen 3.5 9B (not downloaded yet)", "No model fits". */
-export function pickName(w: WhatIf): string {
+/**
+ * "Qwen 3.5 9B", "Qwen 3.5 9B (not downloaded yet)", "No model fits". Without
+ * `hint`, the better model that is not downloaded is left out (a "Get it" line
+ * below says it instead).
+ */
+export function pickName(w: WhatIf, hint = true): string {
   if (!w.pick) return "No model can answer";
   const name = hub.modelName(w.pick.model_id);
-  const better = w.if_downloaded ? ` (${w.if_downloaded.name} would be picked if you download it, ${fmtBytes(w.if_downloaded.bytes)})` : "";
+  const better = hint && w.if_downloaded ? ` (${w.if_downloaded.name} would be picked if you download it, ${fmtBytes(w.if_downloaded.bytes)})` : "";
   return `${name}${w.pick.needs_download ? " (not downloaded yet)" : ""}${w.team?.mode === "team" ? ", with helpers" : ""}${better}`;
 }
 
@@ -180,7 +184,7 @@ class WhatIfPreview {
     const alt = w?.if_downloaded;
     const row = alt ? hub.models.find((m) => m.id === alt.model_id) : undefined;
     if (!alt || !row || row.installed) return null;
-    return h("div", { class: "wi-getit" }, h("span", { class: "small", text: `${alt.name} would answer this better, but it is not downloaded.` }), getItButton(row));
+    return h("div", { class: "wi-getit" }, h("span", { class: "small", text: `${alt.name} suits these settings best, but it is not downloaded (${fmtBytes(alt.bytes)}).` }), getItButton(row));
   }
 
   private samples(): Sample[] {
@@ -263,7 +267,7 @@ class WhatIfPreview {
                         "div",
                         { class: "wi-col" },
                         h("span", { class: "wi-label", text: "With your changes" }),
-                        h("span", { class: "wi-model" }, pickName(r.next!), diff ? h("span", { class: "badge changed", text: "Different" }) : h("span", { class: "badge", text: "Same" })),
+                        h("span", { class: "wi-model" }, pickName(r.next!, false), diff ? h("span", { class: "badge changed", text: "Different" }) : h("span", { class: "badge", text: "Same" })),
                       ),
                     ]
                   : h("div", { class: "wi-col" }, h("span", { class: "wi-label", text: "Would use" }), h("span", { class: "wi-model", text: pickName(r.now!) })),

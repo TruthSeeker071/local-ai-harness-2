@@ -10,7 +10,7 @@
 
 import type { Assistant, BrainScan, BrainTarget, Change, Controls, Dial, DialDraft, DialSetting, LensGuess, LensLayer, LensPosition } from "../v2types";
 import type { MockV2Context } from "./context";
-import { addDial, removeDial } from "./controls";
+import { addDial, dialNames, removeDial } from "./controls";
 
 // ---- Model shapes -----------------------------------------------------------
 
@@ -481,7 +481,9 @@ function seedDemoDials(): void {
     return;
   }
   try {
-    for (const d of localDials()) if (DEMO_DIALS.some((x) => x.id === d.id)) addDial(structuredClone(d));
+    // The controls mock already starts with its own "Cheerful": do not add a second one.
+    const have = dialNames();
+    for (const d of localDials()) if (DEMO_DIALS.some((x) => x.id === d.id) && !have.includes(d.name)) addDial(structuredClone(d));
     localStorage.setItem(SEEDED_KEY, "1");
   } catch {
     // Controls mock not built yet: try again next time the app loads.

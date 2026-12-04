@@ -124,6 +124,18 @@ export function fmtWhen(updated: number | string): string {
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** `fmtWhen` for the middle of a sentence: "today at 1:00 PM", "yesterday", "on Mon", "on Oct 28". */
+export function fmtWhenInSentence(when: number | string): string {
+  const d = new Date(typeof when === "number" ? when : Date.parse(when) || Number(when));
+  if (isNaN(d.getTime())) return "";
+  const now = new Date();
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const t = d.getTime();
+  if (t >= startOfDay) return `today at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  if (t >= startOfDay - 86_400_000) return "yesterday";
+  return `on ${fmtWhen(when)}`;
+}
+
 /** A readable name for a model id when the catalog row is not at hand: "qwen3.5-9b" to "Qwen3.5 9B". */
 export function prettyModelId(id: string): string {
   return id

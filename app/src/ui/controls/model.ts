@@ -19,7 +19,7 @@ import type {
   ToolPolicy,
   TokenAlt,
 } from "../../backend/v2types";
-import type { TaskKind } from "../../backend/types";
+import type { ModelRow, TaskKind } from "../../backend/types";
 import { PLAIN_ASSISTANT } from "../../backend/v2types";
 
 export const SCHEMA_VERSION = 1;
@@ -59,7 +59,7 @@ export const KNOBS: Knob[] = [
   slider(
     "priorities.headroom",
     "Room for other apps",
-    "room for other apps",
+    "headroom weight",
     "How much memory the app tries to leave free for your other apps.",
     "Higher: prefers smaller models so the rest of the Mac stays quick. 0 (the usual): uses any model that fits.",
     0, 2, 0.1, 0, "Harness",
@@ -954,4 +954,10 @@ export function makeId(name: string, taken: string[]): string {
     const id = `${base}-${Math.random().toString(36).slice(2, 6)}`;
     if (!taken.includes(id)) return id;
   }
+}
+
+/** "Qwen 3 14B (not downloaded, too big for this Mac)": one bracket for every note. */
+export function optionLabel(m: Pick<ModelRow, "name" | "custom" | "installed" | "fit">): string {
+  const notes = [m.custom ? "your model" : "", m.installed ? "" : "not downloaded", m.fit === "no_fit" ? "too big for this Mac" : ""].filter(Boolean);
+  return notes.length ? `${m.name} (${notes.join(", ")})` : m.name;
 }
