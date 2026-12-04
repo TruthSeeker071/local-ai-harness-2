@@ -230,6 +230,21 @@ fn catalog_from_json_collects_all_problems() {
     assert!(Catalog::from_json(r#"{"schema_version":1,"updated":"2026-10-07","models":[]}"#).is_err());
 }
 
+/// A downloaded catalog cannot point a model at a file on this computer (only
+/// models the user added may), nor take an id reserved for them.
+#[test]
+fn catalog_from_the_network_cannot_claim_local_files_or_user_ids() {
+    let mut c = Catalog::embedded();
+    c.models[0].files[0].local_path = Some("/Users/someone/secret.gguf".to_string());
+    let err = Catalog::from_json(&serde_json::to_string(&c).unwrap()).unwrap_err().to_string();
+    assert!(err.contains("local_path"), "{err}");
+
+    let mut c = Catalog::embedded();
+    c.models[0].id = "my-own-model-abc123".to_string();
+    let err = Catalog::from_json(&serde_json::to_string(&c).unwrap()).unwrap_err().to_string();
+    assert!(err.contains("reserved"), "{err}");
+}
+
 #[test]
 fn catalog_load_prefers_newer_valid_cache() {
     let dir = tempfile::tempdir().unwrap();

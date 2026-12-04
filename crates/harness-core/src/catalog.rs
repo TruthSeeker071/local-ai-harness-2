@@ -263,10 +263,18 @@ impl Catalog {
             } else if !is_plain_segment(&m.id) {
                 out.push(format!("id {:?} is not a plain name (letters, digits, '.', '_', '-')", m.id));
             }
+            // Ids starting with "my-" belong to the models the user added.
+            if crate::custom::is_custom_id(&m.id) {
+                out.push(format!("id {:?} is reserved for models you add yourself", m.id));
+            }
             if m.files.is_empty() {
                 out.push(format!("{}: no weight files", m.id));
             }
             for f in m.files.iter().chain(m.mmproj.as_ref()) {
+                // Only a model the user added runs a file from their own folder.
+                if f.local_path.is_some() {
+                    out.push(format!("{}: {} has a local_path, which only models you add may have", m.id, f.hf_file));
+                }
                 if f.size_bytes == 0 {
                     out.push(format!("{}: {} has size 0", m.id, f.hf_file));
                 } else if f.size_bytes > MAX_FILE_BYTES {
