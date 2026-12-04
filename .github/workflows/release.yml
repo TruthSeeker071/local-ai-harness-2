@@ -1,0 +1,106 @@
+# On a tag v*: build the macOS app (ad-hoc signed, zipped) and the Windows installer (unsigned) and
+# attach both to a DRAFT GitHub release. Nothing is published until you publish the draft by hand.
+# No secrets are used besides the workflow's own token. Neither file is notarized or code signed with
+# a certificate: macOS Gatekeeper and Windows SmartScreen warn on first open (docs/WINDOWS.md, docs/RELEASING.md).
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Fetch the llama-server sidecar and build the helpers
+        run: scripts/fetch-llama-server.sh --force
+      - name: Build the app (ad-hoc signed)
+        working-directory: app
+        env:
+          # "-" is the ad-hoc identity. Ad-hoc signatures carry no Team ID, so the hardened runtime's
+          # library validation would refuse the bundled dylibs: this build drops it (as the local mode
+          # of scripts/release-mac.sh does).
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          npm ci
+          npm run tauri build -- --bundles app --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'
+      - name: Zip the app
+        run: |
+          APP="$(ls -d target/release/bundle/macos/*.app | head -n 1)"
+          codesign --verify --deep --strict "$APP"
+          mkdir -p dist-release
+          ditto -c -k --keepParent "$APP" "dist-release/Local-AI-Harness-2-macos-arm64.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist-release/*.zip
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    env:
+      AWS_LC_SYS_PREBUILT_NASM: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup update stable && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Fetch llama.cpp (Vulkan build) and build the brain tool
+        shell: pwsh
+        run: ./scripts/fetch-llama-server.ps1 -Variant vulkan -Force
+      - name: Build the installer (NSIS, unsigned)
+        working-directory: app
+        run: |
+          npm ci
+          npm run tauri build -- --bundles nsis
+      - name: Name the installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist-release | Out-Null
+          $setup = Get-ChildItem target/release/bundle/nsis -Filter '*-setup.exe' | Select-Object -First 1
+          if (-not $setup) { throw 'no *-setup.exe was built' }
+          Copy-Item $setup.FullName 'dist-release/Local-AI-Harness-2-windows-x64-setup.exe'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist-release/*.exe
+          if-no-files-found: error
+
+  draft-release:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -l assets
+          gh release create "$GITHUB_REF_NAME" assets/* --draft --title "Local AI Harness 2 $GITHUB_REF_NAME" \
+            --notes "Unsigned builds. macOS: unzip, then right-click the app and choose Open the first time. Windows: run the installer; if SmartScreen warns, choose More info, then Run anyway. See docs/WINDOWS.md."

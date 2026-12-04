@@ -5,7 +5,9 @@
 
 - Merged v2/ui-models (npm build, npm test 34, cargo build green).
 
+- Merged v2/xplat (cargo build, npm build green). Notes files in docs/notes/.
+
 ## Next
-- Merge v2/xplat.
+- Reconcile Rust JSON vs TS types; Assistant.icon validation.
 
 ## Findings

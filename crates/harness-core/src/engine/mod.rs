@@ -185,7 +185,7 @@ impl LlamaServer {
         #[cfg(unix)]
         let watchdog = child.id().and_then(spawn_watchdog);
         #[cfg(windows)]
-        let watchdog = child.raw_handle().and_then(job::kill_on_close);
+        let watchdog = child.raw_handle().and_then(|h| job::kill_on_close(h, "llama-server"));
         #[cfg(not(any(unix, windows)))]
         let watchdog: Option<Watchdog> = None;
 
@@ -488,7 +488,7 @@ fn spawn_watchdog(pid: u32) -> Option<tokio::process::Child> {
 /// closes (drop, or the kernel closing every handle of a dead process, crash
 /// and Task Manager included), Windows kills llama-server.
 #[cfg(windows)]
-mod job {
+pub(crate) mod job {
     use std::os::windows::io::RawHandle;
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
@@ -497,7 +497,7 @@ mod job {
     };
 
     /// Owns the job handle; closing it kills every process in the job.
-    pub(super) struct KillOnClose(HANDLE);
+    pub(crate) struct KillOnClose(HANDLE);
 
     // SAFETY: a job handle is a plain kernel handle, usable from any thread.
     unsafe impl Send for KillOnClose {}
@@ -514,11 +514,11 @@ mod job {
 
     /// Puts `process` in a new kill-on-close job. None, with a warning, when
     /// Windows refuses (the server then may outlive a crash of this process).
-    pub(super) fn kill_on_close(process: RawHandle) -> Option<KillOnClose> {
+    pub(crate) fn kill_on_close(process: RawHandle, what: &str) -> Option<KillOnClose> {
         match assign(process) {
             Ok(job) => Some(job),
             Err(e) => {
-                tracing::warn!("no watchdog for llama-server, it may outlive a crash: {e}");
+                tracing::warn!("no watchdog for {what}, it may outlive a crash: {e}");
                 None
             }
         }

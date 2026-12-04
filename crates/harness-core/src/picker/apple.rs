@@ -189,7 +189,7 @@ async fn run_helper(helper: &Path, args: &[&str], stdin: Option<&[u8]>, timeout:
         .map_err(|_| anyhow!("the Apple router helper did not answer within {:.1} s", timeout.as_secs_f32()))?
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use crate::picker::rules::answer_room;

@@ -1,41 +1,50 @@
 <#
 .SYNOPSIS
-Stage the official llama.cpp llama-server for Windows x64 (CUDA 12 or Vulkan build) and its DLLs
-for the Tauri bundle.
+Stage the official llama.cpp llama-server for Windows x64 (Vulkan, CPU or CUDA build) and its DLLs
+for the Tauri bundle, then build the brain tool (scripts\build-brain.ps1) against them.
 
 .DESCRIPTION
 Output (git-ignored):
   app/src-tauri/binaries/llama-server-x86_64-pc-windows-msvc.exe   externalBin, installed as llama-server.exe
   app/src-tauri/binaries/windows/*.dll                            bundle.resources in tauri.windows.conf.json
   app/src-tauri/binaries/.llama-build-windows                     stamp: pinned build, variant, sha256, staged DLLs
+  app/src-tauri/binaries/lah-brain-x86_64-pc-windows-msvc.exe     made by build-brain.ps1 (see there)
 
-On Windows, Tauri installs the sidecar and the resources next to the app's exe (and `tauri dev`
-copies them next to target\debug\local-ai-harness-app.exe), so llama-server.exe finds its DLLs in
-its own folder, and ggml finds its backends (ggml-cpu-*.dll, ggml-cuda.dll or ggml-vulkan.dll)
-there too: it loads them from the executable's folder at run time.
+On Windows, Tauri installs the sidecars and the resources next to the app's exe (and `tauri dev`
+copies them next to target\debug\local-ai-harness-2.exe), so llama-server.exe and lah-brain.exe find
+their DLLs in their own folder, and ggml finds its backends (ggml-cpu-*.dll, ggml-vulkan.dll or
+ggml-cuda.dll) there too: it loads them from the executable's folder at run time.
 
-The CUDA variant also stages NVIDIA's CUDA 12.4 runtime (cudart64_12.dll, cublas64_12.dll,
-cublasLt64_12.dll, about 575 MB, redistributable under the CUDA EULA). It needs an NVIDIA driver
-for CUDA 12.4 (551.61 or newer). The Vulkan variant is about 60 MB and runs on NVIDIA, AMD and
-Intel GPUs with a Vulkan driver.
+Variants (all official llama.cpp release assets, pinned by build number and sha256):
+  vulkan  (default) about 33 MB download. Runs on NVIDIA, AMD and Intel graphics with a current
+          driver, and on the CPU when there is no usable graphics driver.
+  cpu     about 19 MB download. No graphics acceleration. Used by CI on runners without a GPU.
+  cuda    opt-in. About 264 MB plus NVIDIA's CUDA 12.4 runtime (about 390 MB, redistributable under
+          the CUDA EULA), about 1.2 GB installed. NVIDIA graphics only, driver 551.61 or newer. Only
+          worth it when Vulkan is slower on the card.
 
-UNTESTED on a real Windows PC so far. See docs/WINDOWS.md.
+UNTESTED on a real Windows PC so far; CI (.github/workflows/ci.yml) runs it. See docs/WINDOWS.md.
 
 .PARAMETER Variant
-cuda (default) or vulkan.
+vulkan (default), cpu or cuda.
 
 .PARAMETER Force
 Download and stage again even if the pinned build is already staged.
 
+.PARAMETER SkipBrain
+Do not build the brain tool at the end.
+
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File scripts\fetch-llama-server.ps1
-powershell -ExecutionPolicy Bypass -File scripts\fetch-llama-server.ps1 -Variant vulkan
+powershell -ExecutionPolicy Bypass -File scripts\fetch-llama-server.ps1 -Variant cpu
+powershell -ExecutionPolicy Bypass -File scripts\fetch-llama-server.ps1 -Variant cuda
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('cuda', 'vulkan')]
-    [string]$Variant = 'cuda',
-    [switch]$Force
+    [ValidateSet('vulkan', 'cpu', 'cuda')]
+    [string]$Variant = 'vulkan',
+    [switch]$Force,
+    [switch]$SkipBrain
 )
 
 Set-StrictMode -Version 2
@@ -43,9 +52,9 @@ $ErrorActionPreference = 'Stop'
 # Windows PowerShell 5.1 downloads many times slower while it draws a progress bar.
 $ProgressPreference = 'SilentlyContinue'
 
-# Pinned official release (the same build as scripts/fetch-llama-server.sh). Change the build and
-# every hash together; each hash is the sha256 of the asset (the GitHub release API lists it as
-# the asset's "digest"). The cudart zip has no build number in its name but is attached to the
+# Pinned official release (the same build as scripts/fetch-llama-server.sh and -linux.sh). Change
+# the build and every hash together; each hash is the sha256 of the asset, copied from the
+# "digest" field of https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/b11476. The cudart zip has no build number in its name but is attached to the
 # same release.
 $LlamaBuild = 'b11476'
 $Assets = @{
@@ -56,16 +65,20 @@ $Assets = @{
     vulkan = @(
         @{ Name = "llama-$LlamaBuild-bin-win-vulkan-x64.zip"; Sha256 = '5c71e7b749697da4a8d46e9ee55486845cbba27c9dfbecb4007f31ba6610d523' }
     )
+    cpu    = @(
+        @{ Name = "llama-$LlamaBuild-bin-win-cpu-x64.zip"; Sha256 = 'a23e548c6b3525c38bcfeceaff919786ae06741857043cb670279b70100e5483' }
+    )
 }
 $Triple = 'x86_64-pc-windows-msvc'
 # Flags the engine passes (crates/harness-core/src/engine/mod.rs). The staged build must accept every one.
 $RequiredFlags = @('-m', '--host', '--port', '-c', '-np', '-ngl', '--no-webui', '--mmproj', '--reasoning-format', '--cache-ram')
 # DLLs llama-server.exe cannot run without; ggml-cpu-*.dll is checked separately.
 $RequiredDlls = @('ggml.dll', 'ggml-base.dll', 'llama.dll', 'llama-common.dll', 'llama-server-impl.dll', 'mtmd.dll')
-if ($Variant -eq 'cuda') {
-    $RequiredDlls += @('ggml-cuda.dll', 'cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll')
-} else {
-    $RequiredDlls += @('ggml-vulkan.dll')
+# lah-brain.exe links these four (scripts/build-brain.ps1); ggml-cpu-x64.dll is the plain x64 CPU build.
+$RequiredDlls += @('ggml-cpu-x64.dll')
+switch ($Variant) {
+    'cuda' { $RequiredDlls += @('ggml-cuda.dll', 'cudart64_12.dll', 'cublas64_12.dll', 'cublasLt64_12.dll') }
+    'vulkan' { $RequiredDlls += @('ggml-vulkan.dll') }
 }
 
 $Root = Split-Path -Parent $PSScriptRoot
@@ -141,6 +154,7 @@ if (-not $Force -and (Test-Path -LiteralPath $Stamp) -and (Test-Path -LiteralPat
         $missing = @($lines | Select-Object -Skip 1 | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $Lib $_)) })
         if ($missing.Count -eq 0) {
             Write-Log "llama.cpp $LlamaBuild ($Variant) already staged in $Out, nothing to do (-Force to redo)"
+            if (-not $SkipBrain) { & (Join-Path $PSScriptRoot 'build-brain.ps1') -Force:$Force }
             exit 0
         }
     }
@@ -219,4 +233,8 @@ try {
 } finally {
     if (Test-Path -LiteralPath $check) { Remove-Item -LiteralPath $check -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+if (-not $SkipBrain) {
+    & (Join-Path $PSScriptRoot 'build-brain.ps1') -Force:$Force
 }

@@ -2,6 +2,9 @@
 //! driving a fake `lah-brain` (a shell script) for JSON parsing, errors,
 //! progress lines, timeouts and kill on drop.
 
+// The fake brain tools here are shell scripts, so most of this file is Unix only.
+#![cfg_attr(not(unix), allow(dead_code, unused_imports))]
+
 use harness_core::xray::{
     build_dial, build_dial_with, dial_args, scan, scan_with, DialBuildRequest, ScanChat, ScanRequest, MAX_DIAL_EXAMPLES,
     MAX_LENS_POSITIONS,

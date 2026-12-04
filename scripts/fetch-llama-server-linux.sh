@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Stage the official llama.cpp llama-server (Linux x86_64, Vulkan or CPU build) and its libraries
-# for the Tauri bundle. UNTESTED on real Linux hardware so far (CI runs it on ubuntu-latest).
+# for the Tauri bundle, then build the brain tool (native/lah-brain) with g++ against them.
+# UNTESTED on real Linux hardware so far (CI runs it on ubuntu-latest).
 #
 # Output (git-ignored):
 #   app/src-tauri/binaries/llama-server-x86_64-unknown-linux-gnu          externalBin, installed as llama-server
+#   app/src-tauri/binaries/lah-brain-x86_64-unknown-linux-gnu             externalBin, installed as lah-brain
+#   app/src-tauri/binaries/.lah-brain-build-linux                         stamp: hash of the sources and the staged build
 #   app/src-tauri/binaries/linux/<lib>-x86_64-unknown-linux-gnu            externalBin, installed as <lib>
 #   app/src-tauri/binaries/.llama-build-linux                             stamp: pinned build, variant, sha256, staged libs
 #
@@ -14,6 +17,10 @@
 # where neither finds them. tauri.linux.conf.json lists the libraries as externalBin entries;
 # Tauri strips the -<triple> suffix when it installs them.
 #
+# lah-brain links libllama.so.0, libggml.so.0, libggml-base.so.0 and libggml-cpu-x64.so (the plain
+# x86-64 CPU number routines; every libggml-cpu-*.so exports the same names) with RUNPATH $ORIGIN,
+# so it sits next to llama-server and the libraries. It needs g++ (C++17) on the build machine.
+#
 # Usage: scripts/fetch-llama-server-linux.sh [--cpu] [--force]
 #   --cpu     the CPU-only build (no libggml-vulkan.so); tauri.linux.conf.json must then list the
 #             CPU set (the script prints it)
@@ -23,8 +30,8 @@
 # Vulkan build (the Vulkan backend is skipped, not fatal, when libvulkan or a Vulkan driver is missing).
 set -euo pipefail
 
-# Pinned official release (the same build as scripts/fetch-llama-server.sh). Change the build and
-# both hashes together; each hash is the sha256 of the .tar.gz asset (the GitHub release API lists
+# Pinned official release (the same build as scripts/fetch-llama-server.sh and fetch-llama-server.ps1).
+# Change the build and both hashes together; each hash is the sha256 of the .tar.gz asset (the GitHub release API lists
 # it as the asset's "digest").
 LLAMA_BUILD="b11476"
 SHA256_VULKAN="5bb4306d7917f33e81efda02e6f791ae6a82e86bee121227a3ab2b4e8e40427f"
@@ -51,7 +58,7 @@ for arg in "$@"; do
     --cpu) VARIANT="cpu" ;;
     --force) FORCE=1 ;;
     -h | --help)
-      sed -n '2,23p' "$0"
+      sed -n '2,30p' "$0"
       exit 0
       ;;
     *) die "unknown argument: $arg (try --help)" ;;
@@ -73,6 +80,41 @@ for tool in curl sha256sum tar readelf; do
   command -v "$tool" >/dev/null 2>&1 || die "missing tool: $tool (readelf is in binutils)"
 done
 
+BRAIN_SRC="$ROOT/native/lah-brain"
+BRAIN_OUT="$OUT/lah-brain-$TRIPLE"
+BRAIN_STAMP="$OUT/.lah-brain-build-linux"
+BRAIN_LIBS="libllama.so.0 libggml.so.0 libggml-base.so.0 libggml-cpu-x64.so"
+
+# Builds lah-brain next to the libraries in directory $1 (plain library names, as installed), checks
+# it there and copies it to the bundle folder. Skipped when sources and staged build are unchanged.
+build_brain() {
+  local layout="$1" want name version needed
+  want="$(cat "$BRAIN_SRC/lah-brain.cpp" "$BRAIN_SRC"/include/*.h "$0" "$STAMP" | sha256sum | awk '{print $1}')"
+  if [[ $FORCE -eq 0 && -x "$BRAIN_OUT" && -f "$BRAIN_STAMP" && "$(cat "$BRAIN_STAMP")" == "$want" ]]; then
+    log "${BRAIN_OUT#"$ROOT"/} is current, nothing to do (--force to rebuild)"
+    return 0
+  fi
+  command -v g++ >/dev/null 2>&1 || die "g++ not found (needed to build lah-brain; apt install g++)"
+  for name in $BRAIN_LIBS; do
+    [[ -f "$layout/$name" ]] || die "$name is not in the staged llama.cpp build, so lah-brain cannot link"
+  done
+  log "compiling native/lah-brain/lah-brain.cpp with $(g++ --version | head -n 1)"
+  g++ -std=c++17 -O2 -Wall -Wextra -Wno-unused-parameter -pthread \
+    -I "$BRAIN_SRC/include" -o "$layout/lah-brain" "$BRAIN_SRC/lah-brain.cpp" \
+    -L "$layout" -Wl,--no-as-needed -Wl,--allow-shlib-undefined -Wl,-rpath,'$ORIGIN' -Wl,-rpath-link,"$layout" \
+    -l:libllama.so.0 -l:libggml.so.0 -l:libggml-base.so.0 -l:libggml-cpu-x64.so \
+    || die "compiling lah-brain failed (compiler output above)"
+  # NEEDED entries must be plain library names, never a build machine path.
+  needed="$(readelf -d "$layout/lah-brain" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p')"
+  if grep -q '/' <<<"$needed"; then die "lah-brain records a path as a dependency: $needed"; fi
+  version="$(env -u LD_LIBRARY_PATH "$layout/lah-brain" --version 2>&1)" || die "lah-brain does not start in the install layout: $version"
+  log "install layout check: $version"
+  cp "$layout/lah-brain" "$BRAIN_OUT"
+  chmod 755 "$BRAIN_OUT"
+  printf '%s\n' "$want" >"$BRAIN_STAMP"
+  log "built ${BRAIN_OUT#"$ROOT"/} ($(du -h "$BRAIN_OUT" | awk '{print $1}'))"
+}
+
 # Fast path: the pinned build and variant are staged and every file is present.
 if [[ $FORCE -eq 0 && -f "$STAMP" && -x "$BIN" ]] && [[ "$(head -n 1 "$STAMP")" == "$LLAMA_BUILD $VARIANT $SHA256" ]]; then
   intact=1
@@ -82,6 +124,13 @@ if [[ $FORCE -eq 0 && -f "$STAMP" && -x "$BIN" ]] && [[ "$(head -n 1 "$STAMP")" 
   done < <(tail -n +2 "$STAMP")
   if [[ $intact -eq 1 ]]; then
     log "llama.cpp $LLAMA_BUILD ($VARIANT) already staged in ${OUT#"$ROOT"/}, nothing to do (--force to redo)"
+    LAYOUT="$(mktemp -d "${TMPDIR:-/tmp}/lah-layout.XXXXXX")"
+    trap 'rm -rf "$LAYOUT"' EXIT
+    while read -r name; do
+      [[ -z "$name" ]] && continue
+      cp "$LIB/$name-$TRIPLE" "$LAYOUT/$name"
+    done < <(tail -n +2 "$STAMP")
+    build_brain "$LAYOUT"
     exit 0
   fi
   log "staged files are incomplete, staging again"
@@ -180,15 +229,15 @@ devices="$(cd "$CHECK" && env -u LD_LIBRARY_PATH ./llama-server --list-devices 2
 log "devices llama.cpp sees on this machine:"
 printf '%s\n' "$devices" | sed 's/^/    /'
 
-# The bundle config must list exactly llama-server and the staged libraries.
+# The bundle config must list exactly llama-server, lah-brain and the staged libraries.
 listed="$(grep -o '"binaries/linux/[^"]*"' "$CONF" | tr -d '"' | sed 's|^binaries/linux/||' | LC_ALL=C sort | tr '\n' ' ' || true)"
-if [[ "$listed" != "$staged" ]] || ! grep -q '"binaries/llama-server"' "$CONF"; then
+if [[ "$listed" != "$staged" ]] || ! grep -q '"binaries/llama-server"' "$CONF" || ! grep -q '"binaries/lah-brain"' "$CONF"; then
   {
     echo "[fetch-llama-server-linux] error: bundle.externalBin in ${CONF#"$ROOT"/} does not match the staged files."
     echo "  listed: $listed"
     echo "  staged: $staged"
     echo "  Set it to:"
-    printf '  "externalBin": ["binaries/llama-server"'
+    printf '  "externalBin": ["binaries/llama-server", "binaries/lah-brain"'
     for name in $staged; do
       printf ', "binaries/linux/%s"' "$name"
     done
@@ -202,4 +251,6 @@ fi
   printf '%s\n' $staged
 } >"$STAMP"
 
-log "done: ${BIN#"$ROOT"/} and ${LIB#"$ROOT"/}/ ($(du -sh "$OUT" | awk '{print $1}') total)"
+build_brain "$CHECK"
+
+log "done: ${BIN#"$ROOT"/}, ${BRAIN_OUT#"$ROOT"/} and ${LIB#"$ROOT"/}/ ($(du -sh "$OUT" | awk '{print $1}') total)"

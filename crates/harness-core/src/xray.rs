@@ -355,15 +355,25 @@ async fn run_tool(
     // The tool stops itself a little before the app gives up on it, so it can
     // still say why in plain words.
     let tool_secs = timeout.as_secs().saturating_sub(5).max(1);
-    let mut child = tokio::process::Command::new(tool)
-        .arg(command)
+    let mut cmd = tokio::process::Command::new(tool);
+    cmd.arg(command)
         .env("LAH_BRAIN_TIMEOUT_SECS", tool_secs.to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
+        .kill_on_drop(true);
+    // CREATE_NO_WINDOW: the tool is a console program; without this a console
+    // window flashes up next to the (GUI) app.
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let mut child = cmd
         .spawn()
         .with_context(|| format!("could not start the brain tool ({})", tool.display()))?;
+    // Windows: a kill-on-close job, so the tool dies with the app (a crash or
+    // Task Manager included) and with any helper it started. Dropped when this
+    // function returns, which only ends a tool that is already gone or timed out.
+    #[cfg(windows)]
+    let _job = child.raw_handle().and_then(|h| crate::engine::job::kill_on_close(h, "the brain tool"));
     let mut stdin = child.stdin.take().context("brain tool stdin")?;
     let mut stdout = child.stdout.take().context("brain tool stdout")?;
     let stderr = child.stderr.take().context("brain tool stderr")?;
