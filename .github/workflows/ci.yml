@@ -7,6 +7,12 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+# A newer push cancels the run of an older one on the same branch.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,8 +25,13 @@ env:
   SMOKE_MODEL_SHA256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
 
 jobs:
+  # macOS minutes cost ten times as much as Linux minutes on a private repository, and the Mac
+  # build is already verified on the developer's Mac (scripts/live-app-check.sh), so this job
+  # runs only when started by hand (Actions > CI > Run workflow).
   macos:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Rust
@@ -46,6 +57,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    timeout-minutes: 75
     env:
       # aws-lc-sys (TLS for model downloads) uses its prebuilt NASM objects when NASM is not installed.
       AWS_LC_SYS_PREBUILT_NASM: "1"
@@ -122,6 +134,7 @@ jobs:
 
   linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: System packages for Tauri and llama.cpp
