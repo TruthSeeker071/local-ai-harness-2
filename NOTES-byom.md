@@ -11,3 +11,4 @@
 - TypeScript (v2types.ts / index.ts) left to the UI engineer (task says do not touch app/src).
 - tests written and passing: custom_gguf (11), custom_links (6), custom_facade (11, incl. live)
 - CLI add-model/remove-model/test-model + models marks custom; cli_models test passing
+- Tauri commands_models.rs + ModelRow + docs/APP_CONTRACT.md done; next: full workspace test run

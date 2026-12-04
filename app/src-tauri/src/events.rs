@@ -18,6 +18,8 @@ pub enum AppOnlyEvent {
     SetupDone { installed: InstalledModel },
     /// `download_model` finished.
     DownloadDone { installed: InstalledModel },
+    /// `add_model_link` finished: the model is downloaded and on the user's list.
+    ModelAdded { model: harness_core::custom::CustomModel },
 }
 
 /// What one stream can carry.
