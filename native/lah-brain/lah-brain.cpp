@@ -28,8 +28,31 @@
 //   controlvector.model_hint and controlvector.layer_count, as read by
 //   common/common.cpp common_control_vector_load_one).
 //
-// Built by scripts/build-brain.sh against the llama.cpp b11476 dylibs the app
-// bundles; headers for that build are in include/.
+// Built by scripts/build-brain.sh (macOS, Linux: libllama shared libraries) or
+// scripts/build-brain.ps1 (Windows, MSVC or clang-cl: llama.dll import
+// libraries) against the llama.cpp b11476 libraries the app bundles; headers
+// for that build are in include/. Portable C++17: the few places that touch
+// the operating system (file mapping, file names, binary stdin and stdout) sit
+// under #ifdef _WIN32, and every file name is UTF-8 in and out.
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef _CRT_SECURE_NO_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS
+#endif
+// The llama.cpp release builds are DLLs: functions are imported from them.
+#ifndef GGML_SHARED
+#define GGML_SHARED
+#endif
+#ifndef LLAMA_SHARED
+#define LLAMA_SHARED
+#endif
+#endif
 
 #include "ggml-backend.h"
 #include "ggml-cpu.h"
@@ -47,19 +70,26 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fcntl.h>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <thread>
-#include <unistd.h>
 #include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 static const char * LAH_BRAIN_VERSION = "lah-brain 1 (llama.cpp b11476)";
 
@@ -81,6 +111,151 @@ struct BadRequest : std::runtime_error {
 };
 struct RunFailed : std::runtime_error {
     explicit RunFailed(const std::string & m) : std::runtime_error(m) {}
+};
+
+// ---------------------------------------------------------------------------
+// Operating system helpers (file names are UTF-8 everywhere).
+
+#ifdef _WIN32
+static std::wstring widen(const std::string & s) {
+    if (s.empty()) {
+        return std::wstring();
+    }
+    int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), (int) s.size(), nullptr, 0);
+    if (n <= 0) {
+        return std::wstring();
+    }
+    std::wstring w((size_t) n, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), (int) s.size(), &w[0], n);
+    return w;
+}
+
+static std::string os_error_text() {
+    return "Windows error " + std::to_string((unsigned long) GetLastError());
+}
+#else
+static std::string os_error_text() {
+    return strerror(errno);
+}
+#endif
+
+static bool is_regular_file(const std::string & path) {
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesW(widen(path).c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) == 0;
+#else
+    struct stat st;
+    return stat(path.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+#endif
+}
+
+static void remove_file(const std::string & path) {
+#ifdef _WIN32
+    DeleteFileW(widen(path).c_str());
+#else
+    unlink(path.c_str());
+#endif
+}
+
+// Moves `from` over `to` (replacing it). False, with `err` set, on failure.
+static bool replace_file(const std::string & from, const std::string & to, std::string & err) {
+#ifdef _WIN32
+    if (!MoveFileExW(widen(from).c_str(), widen(to).c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        err = os_error_text();
+        return false;
+    }
+    return true;
+#else
+    if (rename(from.c_str(), to.c_str()) != 0) {
+        err = os_error_text();
+        return false;
+    }
+    return true;
+#endif
+}
+
+// A whole file mapped read-only into memory.
+struct MappedFile {
+    const uint8_t * data = nullptr;
+    size_t size = 0;
+#ifdef _WIN32
+    HANDLE file = INVALID_HANDLE_VALUE;
+    HANDLE mapping = nullptr;
+#else
+    int fd = -1;
+#endif
+
+    MappedFile() = default;
+    MappedFile(const MappedFile &) = delete;
+    MappedFile & operator=(const MappedFile &) = delete;
+    ~MappedFile() {
+        close_all();
+    }
+
+    void close_all() {
+#ifdef _WIN32
+        if (data != nullptr) {
+            UnmapViewOfFile(data);
+        }
+        if (mapping != nullptr) {
+            CloseHandle(mapping);
+        }
+        if (file != INVALID_HANDLE_VALUE) {
+            CloseHandle(file);
+        }
+        file = INVALID_HANDLE_VALUE;
+        mapping = nullptr;
+#else
+        if (data != nullptr) {
+            munmap(const_cast<uint8_t *>(data), size);
+        }
+        if (fd >= 0) {
+            ::close(fd);
+        }
+        fd = -1;
+#endif
+        data = nullptr;
+        size = 0;
+    }
+
+    void open(const std::string & path) {
+#ifdef _WIN32
+        file = CreateFileW(widen(path).c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE) {
+            throw RunFailed("could not open the model file: " + os_error_text());
+        }
+        LARGE_INTEGER len;
+        if (!GetFileSizeEx(file, &len) || len.QuadPart <= 0) {
+            throw RunFailed("could not read the model file's size");
+        }
+        mapping = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
+        if (mapping == nullptr) {
+            throw RunFailed("could not map the model file into memory: " + os_error_text());
+        }
+        void * view = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+        if (view == nullptr) {
+            throw RunFailed("could not map the model file into memory: " + os_error_text());
+        }
+        data = (const uint8_t *) view;
+        size = (size_t) len.QuadPart;
+#else
+        fd = ::open(path.c_str(), O_RDONLY);
+        if (fd < 0) {
+            throw RunFailed("could not open the model file: " + os_error_text());
+        }
+        struct stat st;
+        if (fstat(fd, &st) != 0) {
+            throw RunFailed("could not read the model file's size");
+        }
+        void * m = mmap(nullptr, (size_t) st.st_size, PROT_READ, MAP_SHARED, fd, 0);
+        if (m == MAP_FAILED) {
+            throw RunFailed("could not map the model file into memory: " + os_error_text());
+        }
+        data = (const uint8_t *) m;
+        size = (size_t) st.st_size;
+#endif
+    }
 };
 
 static std::mutex g_out_mutex;
@@ -511,9 +686,7 @@ static std::vector<std::string> need_str_list(const json::Value & obj, const cha
 // the copy libllama maps, so no extra RAM beyond the page cache).
 
 struct GgufWeights {
-    int fd = -1;
-    void * map = MAP_FAILED;
-    size_t map_size = 0;
+    MappedFile file;
     gguf_context * g = nullptr;
     ggml_context * meta = nullptr;
 
@@ -538,12 +711,6 @@ struct GgufWeights {
     GgufWeights & operator=(const GgufWeights &) = delete;
 
     ~GgufWeights() {
-        if (map != MAP_FAILED) {
-            munmap(map, map_size);
-        }
-        if (fd >= 0) {
-            close(fd);
-        }
         if (g != nullptr) {
             gguf_free(g);
         }
@@ -563,11 +730,11 @@ struct GgufWeights {
         }
         size_t off = gguf_get_data_offset(g) + gguf_get_tensor_offset(g, id);
         size_t bytes = ggml_nbytes(t);
-        if (off + bytes > map_size || off + bytes < off) {
+        if (off + bytes > file.size || off + bytes < off) {
             throw RunFailed(std::string("the model file looks cut short (") + name + " runs past its end)");
         }
         *t_out = t;
-        return (const uint8_t *) map + off;
+        return file.data + off;
     }
 
     void open(const std::string & path, int64_t n_embd) {
@@ -588,19 +755,7 @@ struct GgufWeights {
             check_line("no %s in the model file; using 1e-6", eps_key.c_str());
         }
 
-        fd = ::open(path.c_str(), O_RDONLY);
-        if (fd < 0) {
-            throw RunFailed("could not open the model file: " + std::string(strerror(errno)));
-        }
-        struct stat st;
-        if (fstat(fd, &st) != 0) {
-            throw RunFailed("could not read the model file's size");
-        }
-        map_size = (size_t) st.st_size;
-        map = mmap(nullptr, map_size, PROT_READ, MAP_SHARED, fd, 0);
-        if (map == MAP_FAILED) {
-            throw RunFailed("could not map the model file into memory: " + std::string(strerror(errno)));
-        }
+        file.open(path);
 
         ggml_tensor * t = nullptr;
         const uint8_t * nd = tensor_data("output_norm.weight", &t);
@@ -919,8 +1074,7 @@ struct Brain {
     }
 
     void load(const std::string & path, int gpu_layers) {
-        struct stat st;
-        if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+        if (!is_regular_file(path)) {
             throw BadRequest("the model file was not found: " + path);
         }
         progress("Loading the model into memory");
@@ -1127,12 +1281,13 @@ static void write_dial(const std::string & path, const Brain & b, const std::vec
     gguf_free(g);
     ggml_free(tctx);
     if (!ok) {
-        unlink(tmp.c_str());
+        remove_file(tmp);
         throw RunFailed("could not write the dial file: " + path);
     }
-    if (rename(tmp.c_str(), path.c_str()) != 0) {
-        unlink(tmp.c_str());
-        throw RunFailed("could not save the dial file: " + path + " (" + strerror(errno) + ")");
+    std::string move_err;
+    if (!replace_file(tmp, path, move_err)) {
+        remove_file(tmp);
+        throw RunFailed("could not save the dial file: " + path + " (" + move_err + ")");
     }
 }
 
@@ -1687,6 +1842,13 @@ static void usage() {
 }
 
 int main(int argc, char ** argv) {
+#ifdef _WIN32
+    // The request, the result and the messages are UTF-8 bytes: no text-mode
+    // newline changes and no code page conversion on the way through.
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stderr), _O_BINARY);
+#endif
     if (argc != 2) {
         usage();
         emit_error("usage: lah-brain scan|steer (request as JSON on stdin)");
@@ -1720,7 +1882,7 @@ int main(int argc, char ** argv) {
         emit_error("the brain tool took longer than " + std::to_string(timeout) + " seconds and stopped");
         fprintf(stderr, "error: timed out after %d seconds\n", timeout);
         fflush(stderr);
-        _exit(3);
+        std::_Exit(3);
     }).detach();
 
     std::string input;
