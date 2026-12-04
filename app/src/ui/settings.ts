@@ -6,6 +6,10 @@ import type { Backend, McpServerConfig, ModelRow, RouterChoice, RouterStatus, Se
 import { h, setChildren, trapFocus } from "./dom";
 import { fitLabel, fmtBytes, fmtTps } from "./format";
 import { icon } from "./icons";
+import { addModelButton } from "./models/add";
+import { downloadBlock } from "./models/get";
+import { manageModel } from "./models/manage";
+import { modelsManager } from "./models/manager";
 import type { Store } from "./state";
 import { toast } from "./toast";
 
@@ -144,8 +148,7 @@ export class SettingsDrawer {
 
   private async loadModels(): Promise<void> {
     try {
-      this.store.models = await this.backend.listModels();
-      this.store.emit("models");
+      await modelsManager.refreshModels();
     } catch (e) {
       toast(`Could not list the models: ${errText(e)}`, "error");
     }
@@ -192,7 +195,7 @@ export class SettingsDrawer {
           this.renderFoot();
         }),
       ),
-      this.section("Models on this Mac", "The app picks among these for every message. Downloads happen only when you agree.", this.modelsEl, this.speedEl()),
+      this.section("Models on this Mac", "The app picks among these for every message. Downloads happen only when you agree.", h("p", { class: "model-add-line" }, addModelButton(this.backend), h("span", { class: "muted small", text: "A model file you already have, or a Hugging Face link." })), this.modelsEl, this.speedEl()),
     );
     this.renderModels();
     this.renderFoot();
@@ -372,7 +375,8 @@ export class SettingsDrawer {
 
   private modelRow(m: ModelRow): HTMLElement {
     const tags = [
-      m.installed ? h("span", { class: "tag installed", text: "Installed" }) : null,
+      m.installed ? h("span", { class: "tag installed", text: m.custom ? "On this Mac" : "Installed" }) : null,
+      m.custom ? h("span", { class: "tag mine", text: "Your model" }) : null,
       m.is_default ? h("span", { class: "tag default", text: "Default" }) : null,
       m.roles.includes("router") ? h("span", { class: "tag", text: "Router" }) : null,
     ];
@@ -380,6 +384,8 @@ export class SettingsDrawer {
     let action: HTMLElement | null = null;
     if (m.installed && m.installed_elsewhere) {
       action = h("span", { class: "small muted", text: `Shared from ${m.installed_elsewhere}. Remove it there if you no longer need it.` });
+    } else if (m.installed && m.custom) {
+      action = null;
     } else if (m.installed) {
       if (this.confirmRemove === m.id) {
         action = h(
@@ -419,20 +425,25 @@ export class SettingsDrawer {
         );
       }
     }
+    const cm = m.custom ? modelsManager.custom(m.id) : undefined;
+    const extra = cm ? manageModel(this.backend, cm, m.installed) : !m.installed && m.can_download ? downloadBlock(m) : null;
     return h(
       "li",
-      { class: `model-row${m.installed ? " is-installed" : ""}` },
+      { class: `model-row${m.installed ? " is-installed" : ""}${extra ? " is-downloadable" : ""}` },
       h(
         "div",
         { class: "model-main" },
         h("div", { class: "model-name" }, h("span", { text: m.name }), tags),
         h("div", { class: "model-facts muted small", text: `${m.vendor}, ${formatParams(m.params_b)} · ${facts}` }),
-        h(
-          "div",
-          { class: `model-license small${m.license.commercial_use ? "" : " warn-text"}` },
-          m.license.commercial_use ? null : icon("alert", 13),
-          h("span", { text: m.license.commercial_use ? m.license.name : `${m.license.name}, not for commercial use` }),
-        ),
+        !m.installed && m.can_download
+          ? null
+          : h(
+              "div",
+              { class: `model-license small${m.license.commercial_use ? "" : " warn-text"}` },
+              m.license.commercial_use ? null : icon("alert", 13),
+              h("span", { text: m.license.commercial_use ? m.license.name : `${m.license.name}, not for commercial use` }),
+            ),
+        extra,
       ),
       action,
     );

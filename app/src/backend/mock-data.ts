@@ -58,6 +58,8 @@ export interface MockModel {
   quality: Record<TaskKind, number>;
   /** Vision projector file, when the model can see. */
   mmproj?: { file: string; bytes: number };
+  /** A model the person added (see mock-v2/models.ts). */
+  custom?: boolean;
 }
 
 const APACHE: License = {
@@ -157,6 +159,8 @@ export function modelRows(installed: Set<string>, measured: Record<string, numbe
     capabilities: m.capabilities,
     roles: m.roles,
     is_default: m.id === DEFAULT_MODEL_ID,
+    custom: m.custom === true,
+    can_download: m.custom !== true && !installed.has(m.id),
   }));
 }
 

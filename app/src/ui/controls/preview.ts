@@ -7,6 +7,8 @@ import type { Controls, UserRequestLite, WhatIf } from "../../backend";
 import { h, setChildren } from "../dom";
 import { fmtBytes, fmtRam } from "../format";
 import { shell } from "../views/shell";
+import { glyph } from "../assistants/glyphs";
+import { getItButton } from "../models/get";
 import { debounce, liveSection, type Ctx, type LiveSection } from "./ctx";
 import { exportable, knobFor, taskName, withSectionDefaults } from "./model";
 import { hub } from "./store";
@@ -21,17 +23,17 @@ interface Sample {
 
 /** The four sample messages of the preview. */
 export const SAMPLES: Sample[] = [
-  { id: "greeting", label: "A greeting", icon: "👋", req: { text: "Hi! How are you today?", attachments: [], history_tokens: 0 } },
+  { id: "greeting", label: "A greeting", icon: "chat", req: { text: "Hi! How are you today?", attachments: [], history_tokens: 0 } },
   {
     id: "code",
     label: "A coding question",
-    icon: "💻",
+    icon: "wrench",
     req: { text: "Can you fix my Python function? It should remove duplicate rows from a CSV file.", attachments: [], history_tokens: 0 },
   },
   {
     id: "document",
     label: "A long document",
-    icon: "📄",
+    icon: "book",
     req: {
       text: "Summarize this report in five bullet points.",
       attachments: [{ name: "annual-report-2025.pdf", kind: "pdf", bytes: 1_840_000, text_chars: 160_000 }],
@@ -41,7 +43,7 @@ export const SAMPLES: Sample[] = [
   {
     id: "research",
     label: "A research task",
-    icon: "🔬",
+    icon: "magnifier",
     req: { text: "Research heat pumps versus gas boilers for an old house and compare the running costs.", attachments: [], history_tokens: 0 },
   },
 ];
@@ -173,9 +175,17 @@ class WhatIfPreview {
     void this.run();
   }
 
+  /** A better model that is not downloaded: say so and offer it. */
+  private getIt(w: WhatIf | null): HTMLElement | null {
+    const alt = w?.if_downloaded;
+    const row = alt ? hub.models.find((m) => m.id === alt.model_id) : undefined;
+    if (!alt || !row || row.installed) return null;
+    return h("div", { class: "wi-getit" }, h("span", { class: "small", text: `${alt.name} would answer this better, but it is not downloaded.` }), getItButton(row));
+  }
+
   private samples(): Sample[] {
     const text = this.customInput.value.trim();
-    return text ? [...SAMPLES, { id: "custom", label: "Your message", icon: "✏️", req: { text, attachments: [], history_tokens: 0 } }] : SAMPLES;
+    return text ? [...SAMPLES, { id: "custom", label: "Your message", icon: "pen", req: { text, attachments: [], history_tokens: 0 } }] : SAMPLES;
   }
 
   private async run(): Promise<void> {
@@ -231,7 +241,7 @@ class WhatIfPreview {
           h(
             "div",
             { class: "wi-sample" },
-            h("span", { class: "wi-emoji", "aria-hidden": "true", text: r.s.icon }),
+            h("span", { class: "wi-emoji", "aria-hidden": "true" }, glyph(r.s.icon, r.s.label, 20)),
             h(
               "div",
               { class: "wi-sample-text" },
@@ -258,6 +268,7 @@ class WhatIfPreview {
                     ]
                   : h("div", { class: "wi-col" }, h("span", { class: "wi-label", text: "Would use" }), h("span", { class: "wi-model", text: pickName(r.now!) })),
               ),
+          this.getIt(r.next),
           details,
         );
       }),

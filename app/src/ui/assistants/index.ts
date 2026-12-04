@@ -14,6 +14,7 @@ import { vicon } from "../views/icons";
 import { shell } from "../views/shell";
 import { editor, type EditorFocus } from "./editor";
 import { memorySection, type MemoryFocus } from "./memory";
+import { glyph } from "./glyphs";
 import { TEMPLATES, blank } from "./templates";
 import { TryIt } from "./tryit";
 
@@ -171,7 +172,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
         h(
           "div",
           { class: "asst-card-head" },
-          h("span", { class: "asst-icon", "aria-hidden": "true", text: a ? a.icon : "💬" }),
+          h("span", { class: "asst-icon", "aria-hidden": "true" }, glyph(a ? a.icon : "chat", a ? a.name : "Plain", 22)),
           h("div", { class: "asst-card-title" }, h("h3", { class: "asst-name", text: name }), isDefault ? h("span", { class: "badge ok", text: "Default for new chats" }) : null),
         ),
         h("p", { class: "asst-desc", text: a ? preview(a.instructions) : "No extra instructions: the model's usual behavior, with your writing dials from Controls." }),
@@ -222,7 +223,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
               h(
                 "button",
                 { class: "tpl-btn", type: "button", onclick: () => create(t.make()) },
-                h("span", { class: "asst-icon", "aria-hidden": "true", text: t.icon }),
+                h("span", { class: "asst-icon", "aria-hidden": "true" }, glyph(t.icon, t.name, 22)),
                 h("span", { class: "tpl-text" }, h("strong", { text: t.name }), h("span", { class: "muted small", text: t.pitch })),
               ),
             ),

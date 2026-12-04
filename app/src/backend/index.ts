@@ -21,6 +21,10 @@ import type {
   BrainTarget,
   Change,
   Controls,
+  CustomModel,
+  CustomPreview,
+  Quality,
+  TestResult,
   ControlsSection,
   Dial,
   DialDraft,
@@ -72,6 +76,24 @@ export interface BackendV2 {
   /** Builds a brain dial from examples (takes about a minute); brain_progress events arrive on `streamId`. */
   buildDial(streamId: string, draft: DialDraft): Promise<Dial>;
   deleteDial(dialId: string): Promise<void>;
+
+  // ---- Bring your own model ----
+  /** The models the person added, newest last. */
+  listCustomModels(): Promise<CustomModel[]>;
+  /** Opens the native file dialog (only .gguf files) and returns a preview of the chosen file, or null when cancelled. The picked path counts as granted. */
+  pickModelFile(): Promise<CustomPreview | null>;
+  /** Adds a picked model file in place (no copy). Only a path that pickModelFile returned is accepted. */
+  addModelFile(path: string, name: string | null): Promise<CustomModel>;
+  /** Looks up a Hugging Face link (size, license, whether it is gated). Rejects with a plain message when it cannot be used. */
+  previewModelLink(link: string): Promise<CustomPreview>;
+  /** Downloads a model from a Hugging Face link and adds it; download events arrive on `streamId`, then {"type":"model_added"} or an error. */
+  addModelLink(streamId: string, link: string, name: string | null): Promise<void>;
+  /** Renames a model and/or replaces its quality estimate. */
+  updateCustomModel(id: string, name: string | null, quality: Quality | null): Promise<CustomModel>;
+  /** Removes a model from the list; the downloaded file goes too only when `deleteDownload` is true and the app downloaded it. */
+  removeCustomModel(id: string, deleteDownload: boolean): Promise<void>;
+  /** Loads the model and asks for one short sentence; returns the measured speed or a plain error. */
+  testModel(streamId: string, modelId: string): Promise<TestResult>;
 }
 
 /** Version 2 BranchRequest (harness/v2_controls.rs). */

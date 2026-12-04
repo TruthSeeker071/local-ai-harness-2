@@ -57,7 +57,7 @@ function seeded(): Controls {
     {
       id: "friendly-tutor",
       name: "Friendly tutor",
-      icon: "🎓",
+      icon: "cap",
       instructions:
         "You are a patient tutor. Explain ideas step by step in simple words, check that I understood with a short question at the end, and never make me feel silly for asking.",
       examples: [
@@ -75,7 +75,7 @@ function seeded(): Controls {
     {
       id: "fact-checker",
       name: "Careful fact-checker",
-      icon: "🔎",
+      icon: "magnifier",
       instructions:
         "You check claims carefully. Separate what is well established from what is uncertain, say how sure you are, and point out when a question cannot be answered without a source.",
       examples: [],

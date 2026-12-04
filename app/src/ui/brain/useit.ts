@@ -28,7 +28,7 @@ export function mountUseIt(el: HTMLElement, backend: Backend, dial: Dial, contro
         h("p", { class: "bx-sub", text: "You have no assistants yet. Make one on the Assistants screen (a named helper with its own instructions), then come back here to give it this dial." }),
       );
     }
-    const select = h("select", { class: "bx-select", id: `bx-use-a-${dial.id}` }, assistants().map((a) => h("option", { value: a.id, text: `${a.icon ? `${a.icon} ` : ""}${a.name}` }))) as HTMLSelectElement;
+    const select = h("select", { class: "bx-select", id: `bx-use-a-${dial.id}` }, assistants().map((a) => h("option", { value: a.id, text: a.name }))) as HTMLSelectElement;
     const strength = h("input", { type: "range", min: "-4", max: "4", step: "0.1", value: dial.recommended_strength.toFixed(1), class: "bx-slider", id: `bx-use-s-${dial.id}`, "aria-label": "Strength for this assistant" }) as HTMLInputElement;
     const sval = h("output", { class: "bx-strength-val", for: strength.id });
     const note = h("p", { class: "bx-sub" });

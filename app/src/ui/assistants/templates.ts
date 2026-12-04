@@ -11,17 +11,17 @@ export interface Template {
   make(): Omit<Assistant, "id">;
 }
 
-export const ICONS = ["🤖", "🎓", "🧠", "✍️", "🔎", "💼", "🧑‍🍳", "🩺", "🎨", "📚", "🧮", "🌱", "🛠️", "💬", "🗺️", "🎵"];
+export { ICON_NAMES as ICONS } from "./glyphs";
 
 export const TEMPLATES: Template[] = [
   {
     key: "tutor",
     name: "Friendly tutor",
-    icon: "🎓",
+    icon: "cap",
     pitch: "Explains step by step, checks you understood.",
     make: () => ({
       name: "Friendly tutor",
-      icon: "🎓",
+      icon: "cap",
       instructions:
         "You are a patient tutor. Explain ideas step by step in simple words, use a small everyday example, check that I understood with one short question at the end, and never make me feel silly for asking.",
       examples: [
@@ -40,11 +40,11 @@ export const TEMPLATES: Template[] = [
   {
     key: "expert",
     name: "Concise expert",
-    icon: "💼",
+    icon: "briefcase",
     pitch: "The answer first, then only what matters.",
     make: () => ({
       name: "Concise expert",
-      icon: "💼",
+      icon: "briefcase",
       instructions:
         "Answer like a senior expert talking to a busy colleague. Lead with the answer in one or two sentences, then give only the details that change what I should do. No filler, no repeating my question, no disclaimers unless they matter.",
       examples: [],
@@ -58,11 +58,11 @@ export const TEMPLATES: Template[] = [
   {
     key: "writer",
     name: "Creative writer",
-    icon: "✍️",
+    icon: "pen",
     pitch: "Vivid, surprising, still on topic.",
     make: () => ({
       name: "Creative writer",
-      icon: "✍️",
+      icon: "pen",
       instructions:
         "You are an imaginative writer. Use vivid, concrete images and a varied rhythm. Offer an unexpected angle, but keep to what I asked for and to the length I asked for.",
       examples: [
@@ -81,11 +81,11 @@ export const TEMPLATES: Template[] = [
   {
     key: "checker",
     name: "Careful fact-checker",
-    icon: "🔎",
+    icon: "magnifier",
     pitch: "Separates sure facts from guesses.",
     make: () => ({
       name: "Careful fact-checker",
-      icon: "🔎",
+      icon: "magnifier",
       instructions:
         "You check claims carefully. Separate what is well established from what is uncertain, say how sure you are, and point out when a question cannot be answered without a source. Never invent sources, numbers or quotes.",
       examples: [],
@@ -100,5 +100,5 @@ export const TEMPLATES: Template[] = [
 
 /** A blank assistant. */
 export function blank(): Omit<Assistant, "id"> {
-  return { name: "New assistant", icon: "🤖", instructions: "", examples: [], format: "free", sampling: { thinking: "auto" }, dials: [], model: null, use_memory: true };
+  return { name: "New assistant", icon: "chat", instructions: "", examples: [], format: "free", sampling: { thinking: "auto" }, dials: [], model: null, use_memory: true };
 }

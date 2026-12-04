@@ -1,6 +1,8 @@
 // X-ray tab 1, "How it decided": the steps timeline, the scoreboard of every
 // model the picker looked at, the memory plan and the engine settings.
 
+import { getItButton } from "../models/get";
+import { shell } from "../views/shell";
 import type { EngineXray, MemoryXray, ScoreRow, Scoreboard, TraceStep } from "../../backend/v2types";
 import { h } from "../dom";
 import { fitLabel, taskLabel } from "../format";
@@ -121,8 +123,13 @@ function why(r: ScoreRow): HTMLElement | null {
   );
 }
 
+function qualityOf(r: ScoreRow): number {
+  return r.factors.find((f) => f.key === "quality")?.value ?? 0;
+}
+
 function scoreboard(board: Scoreboard, ctx: TabCtx): HTMLElement {
   const best = Math.max(0.0001, ...board.rows.map((r) => r.total));
+  const chosen = board.rows.find((r) => r.chosen);
   return h(
     "ol",
     { class: "xr-models", "aria-label": "Models compared, best first" },
@@ -130,12 +137,18 @@ function scoreboard(board: Scoreboard, ctx: TabCtx): HTMLElement {
       const meta = [fitLabel(r.fit), r.tokens_per_sec ? `about ${fmtInt(r.tokens_per_sec)} word pieces a second here` : "", r.installed ? "downloaded" : "not downloaded"].filter(Boolean).join(" · ");
       const name = r.name || ctx.host.modelName(r.model_id);
       const total = r.rejected ? "no score" : `score ${r.total.toFixed(2)}`;
+      const row = shell.store?.models.find((x) => x.id === r.model_id);
+      // A model that would write better here but is not on this Mac: offer the download.
+      const better = !!row && !r.installed && !row.installed && r.fit !== "no_fit" && !!chosen && qualityOf(r) > qualityOf(chosen) + 0.001;
       return h(
         "li",
         { class: `xr-model${r.chosen ? " chosen" : ""}${r.rejected ? " out" : ""}` },
-        h("div", { class: "xr-model-head" }, h("strong", { class: "xr-model-name", text: name }), badge(r), h("span", { class: "xr-model-total", text: total })),
+        h("div", { class: "xr-model-head" }, h("strong", { class: "xr-model-name", text: name }), row?.custom ? h("span", { class: "tag mine", text: "Your model" }) : null, badge(r), h("span", { class: "xr-model-total", text: total })),
         r.rejected ? null : meter(r.total / best, `${name}: ${total}, compared with the best score`, "xr-total"),
         h("p", { class: "xr-model-meta", text: meta }),
+        better && row
+          ? h("div", { class: "xr-getit" }, h("span", { class: "muted small", text: "It should write better answers for this kind of message, but it is not downloaded." }), getItButton(row))
+          : null,
         r.rejected ? h("p", { class: "xr-model-why", text: r.rejected }) : null,
         r.rejected ? h("details", { class: "xr-more" }, h("summary", null, "Show its marks"), factorRows(r), why(r)) : [factorRows(r), why(r)],
       );

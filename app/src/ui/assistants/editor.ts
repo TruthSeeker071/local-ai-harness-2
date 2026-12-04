@@ -12,6 +12,7 @@ import { hub } from "../controls/store";
 import { confirmDialog, help, segmented, switchControl, uid } from "../controls/widgets";
 import { vicon } from "../views/icons";
 import { shell } from "../views/shell";
+import { glyph, glyphLabel } from "./glyphs";
 import { ICONS, TEMPLATES } from "./templates";
 import type { TryIt } from "./tryit";
 
@@ -70,20 +71,20 @@ function nameAndLook(a: Assistant, host: EditorHost): HTMLElement {
     host.changed(false);
   });
   const group = uid("icon");
-  const icons = ICONS.includes(a.icon) ? ICONS : [a.icon, ...ICONS];
+  const icons = ICONS;
   const picker = h(
     "div",
     { class: "icon-picker", role: "radiogroup", "aria-label": "Icon" },
     icons.map((ic) => {
-      const input = h("input", { type: "radio", name: group, value: ic, checked: ic === a.icon, class: "seg-input", "aria-label": `Icon ${ic}` });
+      const input = h("input", { type: "radio", name: group, value: ic, checked: ic === a.icon, class: "seg-input", "aria-label": `Icon: ${glyphLabel(ic)}` });
       input.addEventListener("change", () => {
         if (!input.checked) return;
         a.icon = ic;
         const big = document.getElementById("ed-icon");
-        if (big) big.textContent = ic;
+        if (big) big.replaceChildren(glyph(ic, a.name, 28));
         host.changed(false);
       });
-      return h("label", { class: "icon-choice" }, input, h("span", { "aria-hidden": "true", text: ic }));
+      return h("label", { class: "icon-choice" }, input, h("span", { "aria-hidden": "true" }, glyph(ic, a.name, 20)));
     }),
   );
   return block(
@@ -139,7 +140,7 @@ function instructions(a: Assistant, host: EditorHost): HTMLElement {
             area.focus();
           },
         },
-        `${t.icon} ${t.name}`,
+        t.name,
       ),
     ),
   );
@@ -424,7 +425,7 @@ export function editor(a: Assistant, host: EditorHost, focus: EditorFocus): HTML
     h(
       "header",
       { class: "ed-head" },
-      h("span", { class: "asst-icon big", id: "ed-icon", "aria-hidden": "true", text: a.icon }),
+      h("span", { class: "asst-icon big", id: "ed-icon", "aria-hidden": "true" }, glyph(a.icon, a.name, 28)),
       h("h1", { class: "screen-title", id: "ed-title", tabindex: "-1", text: a.name.trim() || "Unnamed assistant" }),
       isDefault ? h("span", { class: "badge ok", text: "Default" }) : null,
     ),
