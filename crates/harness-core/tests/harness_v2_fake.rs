@@ -79,6 +79,11 @@ impl Fake {
 
 /// A temp data dir with a stand-in 2B and a fake llama-server; rules only.
 fn fake() -> Option<Fake> {
+    // The stand-in below is a shell script: Windows cannot start it, even with python3 present.
+    if !cfg!(unix) {
+        eprintln!("note: the fake llama-server is a shell script, skipping on this system");
+        return None;
+    }
     if !python_available() {
         eprintln!("note: python3 not found, skipping");
         return None;

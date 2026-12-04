@@ -20,7 +20,7 @@ pub struct Cli {
     pub sim: Option<String>,
     /// Data folder with models/, logs/, feedback.json and catalog.json
     /// (default: the app's folder).
-    #[arg(long, global = true, value_name = "PATH")]
+    #[arg(long, global = true, value_name = "PATH", value_parser = absolute_path)]
     pub data_dir: Option<PathBuf>,
     /// Machine-readable JSON output.
     #[arg(long, global = true)]
@@ -245,6 +245,13 @@ pub enum Vote {
     Up,
     Down,
     Retry,
+}
+
+/// A relative `--data-dir` is resolved against the current folder once, here. On Windows the
+/// engine runs with the data folder as its working folder, so a relative path handed on
+/// unchanged would point at the wrong place.
+fn absolute_path(text: &str) -> Result<PathBuf, String> {
+    std::path::absolute(text).map_err(|e| format!("{text}: {e}"))
 }
 
 fn main() -> ExitCode {

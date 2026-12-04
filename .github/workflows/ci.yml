@@ -57,7 +57,7 @@ jobs:
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 100
     env:
       # aws-lc-sys (TLS for model downloads) uses its prebuilt NASM objects when NASM is not installed.
       AWS_LC_SYS_PREBUILT_NASM: "1"
@@ -65,7 +65,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Rust
         run: rustup update stable && rustup default stable
+      # Saved even when a later step fails, so a failed run does not make the next one start cold.
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -76,10 +79,13 @@ jobs:
       - name: Fetch llama.cpp (CPU build) and build the brain tool
         shell: pwsh
         run: ./scripts/fetch-llama-server.ps1 -Variant cpu
+      # --no-fail-fast: one run shows every failing test file, not only the first.
       - name: Test harness-core and harness-cli
-        run: cargo test -p harness-core -p harness-cli
+        run: cargo test -p harness-core -p harness-cli --no-fail-fast
+      # bash stops at the first failing line; the default shell here (pwsh) only looks at the last one.
       - name: Build and test the web UI
         working-directory: app
+        shell: bash
         run: |
           npm ci
           npm test
@@ -145,6 +151,8 @@ jobs:
       - name: Rust
         run: rustup update stable && rustup default stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - uses: actions/setup-node@v4
         with:
           node-version: 22

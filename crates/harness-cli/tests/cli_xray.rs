@@ -13,6 +13,11 @@ fn python_available() -> bool {
 
 /// A temp data dir with a sparse stand-in 2B and a fake llama-server script.
 fn setup() -> Option<(tempfile::TempDir, PathBuf)> {
+    // The stand-in below is a shell script: Windows cannot start it, even with python3 present.
+    if !cfg!(unix) {
+        eprintln!("note: the fake llama-server is a shell script, skipping on this system");
+        return None;
+    }
     if !python_available() {
         eprintln!("note: python3 not found, skipping");
         return None;
