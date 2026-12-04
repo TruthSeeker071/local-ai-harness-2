@@ -22,3 +22,6 @@
 - FIXED: license line ".)." double period; too-big text said "needs about <file size>" (smaller than the budget it supposedly exceeds).
 - FIXED: Settings Remove/Cancel dropped keyboard focus to the page body; focus stays on the model row now.
 - Checked OK: download/pause, add model by file (preview, add, test, manage, remove), by link (bad link message, consent checkbox gates the button, download, test).
+- FIXED: added models with no size info showed "0B parameters".
+- FIXED: contrast. Light muted text 4.0-4.2:1 on sidebar/active rows (now #5f5f66); light green badges 4.3:1 (now #176c31); dark mode used the button blue as text (2.5-3.5:1), text now uses the link color.
+- Checked OK: no sideways scrolling at 420 px on any screen; settings drawer keeps Tab inside and closes on Escape; X-ray Escape returns focus to its button.

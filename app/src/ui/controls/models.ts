@@ -121,7 +121,7 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
         h("dt", { text: "Made by" }),
         h("dd", { text: m.vendor }),
         h("dt", { text: "Size" }),
-        h("dd", { text: `${m.params_b} billion parameters (the numbers it learned), ${fmtBytes(m.size_bytes)} on disk` }),
+        h("dd", { text: m.params_b > 0 ? `${m.params_b} billion parameters (the numbers it learned), ${fmtBytes(m.size_bytes)} on disk` : `${fmtBytes(m.size_bytes)} on disk` }),
         h("dt", { text: "Speed" }),
         h("dd", { text: m.est_tokens_per_sec === null ? "Does not fit" : `${Math.round(m.est_tokens_per_sec)} word pieces a second${m.speed_measured ? ", measured on this Mac" : ", estimated"}` }),
         h("dt", { text: "License" }),

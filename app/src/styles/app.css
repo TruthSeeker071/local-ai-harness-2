@@ -16,7 +16,7 @@
   --bg-code: #f6f7f9;
   --text: #1d1d1f;
   --text-2: #4a4a50;
-  --muted: #6b6b72;
+  --muted: #5f5f66;
   --border: #e3e3e8;
   --border-strong: #c9c9d0;
   --accent: #0a62d0;
@@ -25,7 +25,7 @@
   --accent-soft: rgba(10, 98, 208, 0.1);
   --link: #0a5bc2;
   --focus: rgba(10, 98, 208, 0.55);
-  --ok: #1b7f3a;
+  --ok: #176c31;
   --ok-soft: rgba(27, 127, 58, 0.12);
   --warn: #9a5b00;
   --warn-soft: rgba(196, 122, 0, 0.12);
@@ -232,7 +232,7 @@ select {
 }
 
 .icon-btn.pressed {
-  color: var(--accent);
+  color: var(--link);
   background: var(--accent-soft);
 }
 
@@ -380,7 +380,7 @@ select {
   align-items: center;
   justify-content: center;
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--link);
   margin-bottom: 14px;
 }
 
@@ -842,7 +842,7 @@ select {
 
 .view-link.current .view-icon,
 .view-link.current .view-title {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .view-icon {
@@ -1541,7 +1541,7 @@ select {
 }
 
 .needs-head .icon {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .needs-reason {
@@ -1697,7 +1697,7 @@ select {
   display: flex;
   align-items: center;
   gap: 10px;
-  color: var(--accent);
+  color: var(--link);
   font-weight: 600;
   font-size: 15px;
 }

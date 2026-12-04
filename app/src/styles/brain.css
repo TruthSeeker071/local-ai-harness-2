@@ -165,7 +165,7 @@
 }
 
 .bx-tab[aria-selected="true"] {
-  color: var(--accent);
+  color: var(--link);
   border-bottom-color: var(--accent);
 }
 
@@ -271,7 +271,7 @@ textarea.bx-input {
 
 .bx-help:hover,
 .bx-help[aria-expanded="true"] {
-  color: var(--accent);
+  color: var(--link);
   border-color: var(--accent);
 }
 
@@ -457,7 +457,7 @@ textarea.bx-input {
 .bx-chip.selected {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--link);
   font-weight: 600;
 }
 
@@ -1077,7 +1077,7 @@ textarea.bx-input {
 .bx-template[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--link);
   font-weight: 600;
 }
 
@@ -1238,7 +1238,7 @@ textarea.bx-input {
 .bx-cd-btn.on {
   border-color: var(--accent);
   background: var(--accent-soft);
-  color: var(--accent);
+  color: var(--link);
   font-weight: 600;
 }
 

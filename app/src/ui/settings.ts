@@ -435,7 +435,7 @@ export class SettingsDrawer {
         "div",
         { class: "model-main" },
         h("div", { class: "model-name" }, h("span", { text: m.name }), tags),
-        h("div", { class: "model-facts muted small", text: `${m.vendor}, ${formatParams(m.params_b)} · ${facts}` }),
+        h("div", { class: "model-facts muted small", text: `${[m.vendor, formatParams(m.params_b)].filter(Boolean).join(", ")} · ${facts}` }),
         m.unavailable_reason
           ? h("div", { class: "model-license small warn-text" }, icon("alert", 13), h("span", { text: m.unavailable_reason }))
           : null,
@@ -523,7 +523,9 @@ function toggle(id: string, label: string, on: boolean, change: (v: boolean) => 
   return h("label", { class: "switch-row", for: `set-${id}` }, h("span", { class: "switch-label", text: label }), input, h("span", { class: "switch", "aria-hidden": "true" }));
 }
 
-function formatParams(b: number): string {
+/** "9B parameters", or empty when the model file does not say (some added models). */
+export function formatParams(b: number): string {
+  if (!(b > 0)) return "";
   return `${Number.isInteger(b) ? b : b.toFixed(1)}B parameters`;
 }
 
