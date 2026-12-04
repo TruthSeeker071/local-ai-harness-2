@@ -17,7 +17,7 @@ import "../../styles/xray.css";
 const TABS: { id: TabId; label: string; render: (ctx: TabCtx) => TabView }[] = [
   { id: "decided", label: "How it decided", render: decidedTab },
   { id: "told", label: "What it was told", render: toldTab },
-  { id: "thinking", label: "Its thinking", render: thinkingTab },
+  { id: "thinking", label: "Its notes", render: thinkingTab },
   { id: "words", label: "Word by word", render: wordsTab },
   { id: "brain", label: "Brain scan", render: brainTab },
 ];

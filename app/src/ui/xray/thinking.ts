@@ -1,4 +1,4 @@
-// X-ray tab 3, "Its thinking": the model's notes to itself when thinking mode was
+// X-ray tab 3, "Its notes": the model's notes to itself when thinking mode was
 // on, or why it was off.
 
 import { h } from "../dom";

@@ -46,7 +46,7 @@ test("choices list the written word with its alternatives, likeliest first, with
   assert.deepEqual(choices.map((c) => c.text), [" model", " engine", " brain"]);
   assert.equal(choices[0].written, true);
   assert.ok(Math.abs(rest - 0.2) < 1e-9);
-  assert.equal(sureShare([tok("A", 0.95), tok(" ", 0.5), tok(" b", 0.5)]), 0.5);
+  assert.equal(sureShare([tok("A", 0.95), tok(" ", 0.5), tok(" b", 0.5), tok("c", 0.99)]), 0.5, "every piece counts, like the Wrote the answer step");
   assert.equal(sureShare([]), null);
 });
 
@@ -100,6 +100,9 @@ test("the brain scan reads the answer's exact prompt only when it is stored in f
   assert.equal(scannablePrompt(compactTrace({ ...trace("y".repeat(50_000)), steps: [], tokens: null })), null, "a shortened prompt cannot be scanned");
   assert.equal(scannablePrompt(trace(null)), null);
   assert.equal(scannablePrompt(null), null);
+  // A rewrite's prompt ends with the kept start of the answer; the scan adds the answer itself.
+  assert.equal(scannablePrompt(trace(text + "A heat pump draws"), "A heat pump draws"), text);
+  assert.equal(scannablePrompt(trace(text), "not at the end"), text, "only a matching end is taken off");
 });
 
 test("mock word pieces rebuild the text exactly, with chances that add up", () => {
