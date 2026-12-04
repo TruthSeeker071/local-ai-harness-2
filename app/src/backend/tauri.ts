@@ -14,6 +14,10 @@ import type {
   BrainTarget,
   Change,
   Controls,
+  CustomModel,
+  CustomPreview,
+  Quality,
+  TestResult,
   ControlsSection,
   Dial,
   DialDraft,
@@ -229,4 +233,37 @@ export class TauriBackend implements Backend {
     return invoke<void>("delete_dial", { dialId });
   }
 
+  // ---- Bring your own model ----
+
+  listCustomModels(): Promise<CustomModel[]> {
+    return invoke<CustomModel[]>("list_custom_models");
+  }
+
+  pickModelFile(): Promise<CustomPreview | null> {
+    return invoke<CustomPreview | null>("pick_model_file");
+  }
+
+  addModelFile(path: string, name: string | null): Promise<CustomModel> {
+    return invoke<CustomModel>("add_model_file", { path, name });
+  }
+
+  previewModelLink(link: string): Promise<CustomPreview> {
+    return invoke<CustomPreview>("preview_model_link", { link });
+  }
+
+  async addModelLink(streamId: string, link: string, name: string | null): Promise<void> {
+    await invoke("add_model_link", { streamId, link, name });
+  }
+
+  updateCustomModel(id: string, name: string | null, quality: Quality | null): Promise<CustomModel> {
+    return invoke<CustomModel>("update_custom_model", { id, name, quality });
+  }
+
+  async removeCustomModel(id: string, deleteDownload: boolean): Promise<void> {
+    await invoke("remove_custom_model", { id, deleteDownload });
+  }
+
+  testModel(streamId: string, modelId: string): Promise<TestResult> {
+    return invoke<TestResult>("test_model", { streamId, modelId });
+  }
 }

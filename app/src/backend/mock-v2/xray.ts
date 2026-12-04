@@ -402,7 +402,9 @@ export function buildScoreboard(pick: Pick, hw: HardwareSnapshot, controls: Cont
         label: "Good at this task",
         value: round3(c.score.quality),
         weight: pr.quality,
-        explain: `How well ${name} did on public tests for ${taskWords(task)}, from 0 to 1.`,
+        explain: m?.custom
+          ? `Your model (quality is an estimate). The score for ${taskWords(task)} is a guess from its size, or what you set, not a test result.`
+          : `How well ${name} did on public tests for ${taskWords(task)}, from 0 to 1.`,
       },
       { key: "fit", label: "Fits in memory", value: round3(c.score.fit), weight: 1, explain: fitExplain(m, hw) },
       {

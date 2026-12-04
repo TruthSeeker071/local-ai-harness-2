@@ -385,3 +385,69 @@ export type HarnessEventV2 =
   | { type: "token"; token: TokenInfo }
   | { type: "trace"; trace: Trace }
   | { type: "brain_progress"; message: string };
+
+// ---- Bring your own model (custom.rs, harness/v2_models.rs) ----------------------
+
+/** catalog.rs Quality: scores from 0 to 100, 0 meaning "cannot". */
+export interface Quality {
+  general: number;
+  coding: number;
+  tool_use: number;
+  reasoning: number;
+  vision: number;
+  long_context: number;
+}
+
+/** What the GGUF file header says about a model file. */
+export interface GgufInfo {
+  architecture: string;
+  name: string | null;
+  params: number | null;
+  context_length: number | null;
+  block_count: number | null;
+  embedding_length: number | null;
+  head_count: number | null;
+  head_count_kv: number | null;
+  /** Plain label of the precision, for example "Q4_K_M". */
+  quant_label: string;
+  has_chat_template: boolean;
+  license: string | null;
+  size_bytes: number;
+}
+
+export type CustomSource = { type: "file"; path: string } | { type: "hugging_face"; repo: string; file: string };
+
+export interface TestResult {
+  ok: boolean;
+  decode_tps: number | null;
+  error: string | null;
+  /** When the test ran (ISO date text). */
+  at: string;
+}
+
+export interface CustomModel {
+  /** Starts with "my-". */
+  id: string;
+  name: string;
+  source: CustomSource;
+  info: GgufInfo;
+  quality: Quality;
+  /** True until the person edits the quality sliders. */
+  quality_estimated: boolean;
+  added: string;
+  tested: TestResult | null;
+}
+
+export interface CustomPreview {
+  source: CustomSource;
+  info: GgufInfo;
+  suggested_name: string;
+  fit: FitVerdict;
+  fit_explain: string;
+  est_tokens_per_sec: number | null;
+  quality: Quality;
+  warnings: string[];
+  license: string | null;
+  size_bytes: number;
+  already_added: boolean;
+}

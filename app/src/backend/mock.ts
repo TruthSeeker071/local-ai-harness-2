@@ -8,6 +8,7 @@
 import * as mockBrain from "./mock-v2/brain";
 import type { MockV2Context } from "./mock-v2/context";
 import * as mockControls from "./mock-v2/controls";
+import * as mockModels from "./mock-v2/models";
 import * as mockXray from "./mock-v2/xray";
 import type { BranchRequest } from "./index";
 import type {
@@ -16,9 +17,13 @@ import type {
   Change,
   Controls,
   ControlsSection,
+  CustomModel,
+  CustomPreview,
   Dial,
   DialDraft,
   Knob,
+  Quality,
+  TestResult,
   TokenAlt,
   TokenInfo,
   TokenPiece,
@@ -156,6 +161,7 @@ export class MockBackend implements Backend {
         // Nothing saved.
       }
     }
+    mockModels.loadCustom(this.params.has("mock-reset"));
     const saved = readJson<Partial<MockState>>(STATE_KEY, {});
     this.state = {
       installed: saved.installed ?? [],
@@ -195,12 +201,53 @@ export class MockBackend implements Backend {
     return {
       emit: (streamId, event) => this.emit(streamId, event),
       installed: () => [...this.state.installed],
+      setInstalled: (id, on) => {
+        this.state.installed = this.state.installed.filter((x) => x !== id);
+        if (on) this.state.installed.push(id);
+        if (!on && this.loaded === id) this.loaded = null;
+        this.persist();
+      },
+      setSpeed: (id, tps) => {
+        this.state.speeds[id] = tps;
+        this.persist();
+      },
       wait: async (streamId, ms) => {
         const s = streamId ? this.streams.get(streamId) : undefined;
         if (s) await s.wait(ms);
         else await sleep(ms);
       },
     };
+  }
+
+  listCustomModels(): Promise<CustomModel[]> {
+    return mockModels.listCustomModels(this.v2());
+  }
+  pickModelFile(): Promise<CustomPreview | null> {
+    return mockModels.pickModelFile(this.v2());
+  }
+  addModelFile(path: string, name: string | null): Promise<CustomModel> {
+    return mockModels.addModelFile(this.v2(), path, name);
+  }
+  previewModelLink(link: string): Promise<CustomPreview> {
+    return mockModels.previewModelLink(this.v2(), link);
+  }
+  async addModelLink(streamId: string, link: string, name: string | null): Promise<void> {
+    this.open(streamId);
+    void mockModels.addModelLink(this.v2(), streamId, link, name).finally(() => this.streams.delete(streamId));
+  }
+  updateCustomModel(id: string, name: string | null, quality: Quality | null): Promise<CustomModel> {
+    return mockModels.updateCustomModel(this.v2(), id, name, quality);
+  }
+  removeCustomModel(id: string, deleteDownload: boolean): Promise<void> {
+    return mockModels.removeCustomModel(this.v2(), id, deleteDownload);
+  }
+  async testModel(streamId: string, modelId: string): Promise<TestResult> {
+    this.open(streamId);
+    try {
+      return await mockModels.testModel(this.v2(), streamId, modelId);
+    } finally {
+      this.streams.delete(streamId);
+    }
   }
 
   getControls(): Promise<Controls> {

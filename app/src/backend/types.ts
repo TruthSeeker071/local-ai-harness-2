@@ -1,4 +1,4 @@
-import type { HarnessEventV2, Overrides, Trace } from "./v2types";
+import type { CustomModel, HarnessEventV2, Overrides, Trace } from "./v2types";
 export type * from "./v2types";
 // TypeScript mirrors of the JSON the Rust backend produces with serde.
 // Field names are snake_case exactly as serialized; tagged enums use {"type": "..."}.
@@ -299,7 +299,8 @@ export type HarnessEvent =
 export type AppEvent =
   | HarnessEvent
   | { type: "setup_done"; installed: InstalledModel }
-  | { type: "download_done"; installed: InstalledModel };
+  | { type: "download_done"; installed: InstalledModel }
+  | { type: "model_added"; model: CustomModel };
 
 /** Payload of the Tauri event "harness://event". */
 export interface EventEnvelope {
@@ -343,6 +344,10 @@ export interface ModelRow {
   capabilities: Capability[];
   roles: Role[];
   is_default: boolean;
+  /** A model the person added themselves. */
+  custom: boolean;
+  /** A catalog model that is not installed (so it can be downloaded). */
+  can_download: boolean;
 }
 
 /** get_router_status: whether the optional task routers can run. */
