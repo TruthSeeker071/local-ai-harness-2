@@ -15,7 +15,7 @@ fn tutor() -> Assistant {
     Assistant {
         id: "tutor".into(),
         name: "Friendly tutor".into(),
-        icon: "T".into(),
+        icon: "cap".into(),
         instructions: "You are a patient tutor. Explain with small steps.".into(),
         examples: vec![Example { user: "What is 2+2?".into(), assistant: "Let's count: 2, then 2 more makes 4.".into() }],
         format: AnswerFormat::StepByStep,
@@ -487,4 +487,30 @@ fn the_plain_assistant_id_is_reserved() {
     c.assistants.push(Assistant { id: harness_core::controls::PLAIN_ASSISTANT.into(), ..tutor() });
     let err = c.validate().unwrap_err().0.join("; ");
     assert!(err.contains("reserved"), "{err}");
+}
+
+#[test]
+fn assistant_icons_are_short_lowercase_names() {
+    use harness_core::controls::is_valid_icon;
+    for ok in ["", "book", "light-bulb", "star2", "abcdefghijklmnopqrstuvwx"] {
+        assert!(is_valid_icon(ok), "{ok}");
+    }
+    for bad in ["T", "Book", "a b", "\u{1F4DA}", "abcdefghijklmnopqrstuvwxy", "x_y"] {
+        assert!(!is_valid_icon(bad), "{bad}");
+    }
+    let mut c = Controls::default();
+    let mut a = tutor();
+    a.icon = "\u{1F4DA}".into();
+    c.assistants.push(a);
+    assert!(c.validate().is_err(), "an emoji icon is rejected when saving");
+
+    // An old settings file with an emoji icon still loads; the icon is cleared.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("controls.json");
+    std::fs::write(&path, serde_json::to_string(&c).unwrap()).unwrap();
+    let loaded = Controls::load(&path);
+    assert_eq!(loaded.assistants.len(), 1, "old settings are kept, not moved aside");
+    assert_eq!(loaded.assistants[0].icon, "");
+    let imported = Controls::import_json(&serde_json::to_string(&c).unwrap()).unwrap();
+    assert_eq!(imported.assistants[0].icon, "");
 }

@@ -138,7 +138,9 @@ pub struct DialSetting {
 pub struct Assistant {
     pub id: String,
     pub name: String,
-    /// One emoji or short symbol for the gallery.
+    /// The name of a built-in line icon for the gallery (for example "book"
+    /// or "compass"): lowercase letters, digits and hyphens, at most
+    /// MAX_ICON_CHARS characters. Empty means "show the first letter of the name".
     #[serde(default)]
     pub icon: String,
     /// Plain instructions ("You are a patient tutor...").
@@ -544,6 +546,14 @@ fn knob(
 
 /// Most assistants kept.
 pub const MAX_ASSISTANTS: usize = 64;
+/// Longest allowed `Assistant::icon` name.
+pub const MAX_ICON_CHARS: usize = 24;
+
+/// True when `icon` is empty or a short lowercase icon name (letters, digits, hyphen).
+pub fn is_valid_icon(icon: &str) -> bool {
+    icon.chars().count() <= MAX_ICON_CHARS
+        && icon.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+}
 /// Longest assistant instructions, in characters.
 pub const MAX_INSTRUCTIONS_CHARS: usize = 8000;
 /// Brain dial strengths stay within -this..=this.
@@ -594,6 +604,7 @@ impl Controls {
         };
         let parsed = serde_json::from_slice::<Controls>(&bytes)
             .map_err(|e| format!("not valid settings: {e}"))
+            .map(Controls::clear_legacy_icons)
             .and_then(|c| c.validate().map(|()| c).map_err(|e| e.to_string()));
         match parsed {
             Ok(c) => c,
@@ -713,7 +724,11 @@ impl Controls {
                 errs.push(format!("the assistant \"{}\" needs a name", a.id));
             }
             check_len(&mut errs, &format!("the name of assistant {}", a.id), &a.name, MAX_NAME_CHARS);
-            check_len(&mut errs, &format!("the icon of assistant {who}"), &a.icon, 16);
+            if !is_valid_icon(&a.icon) {
+                errs.push(format!(
+                    "the icon of assistant {who} must be a short icon name (lowercase letters, digits and hyphens, at most {MAX_ICON_CHARS})"
+                ));
+            }
             check_count(&mut errs, &format!("examples of assistant {who}"), a.examples.len(), MAX_EXAMPLES);
             if a.examples.iter().any(|e| e.user.chars().count() > MAX_EXAMPLE_CHARS || e.assistant.chars().count() > MAX_EXAMPLE_CHARS) {
                 errs.push(format!("an example of assistant {who} is longer than {MAX_EXAMPLE_CHARS} characters"));
@@ -900,8 +915,20 @@ impl Controls {
             InvalidControls(vec![format!("this file is not a settings export from this app ({e})")])
         })?;
         c.changes.clear();
+        let c = c.clear_legacy_icons();
         c.validate()?;
         Ok(c)
+    }
+
+    /// Older versions stored an emoji or symbol as the icon. Those are cleared
+    /// (the gallery then shows the first letter) so old settings still load.
+    fn clear_legacy_icons(mut self) -> Controls {
+        for a in &mut self.assistants {
+            if !is_valid_icon(&a.icon) {
+                a.icon.clear();
+            }
+        }
+        self
     }
 
     pub fn assistant(&self, id: &str) -> Option<&Assistant> {
