@@ -243,7 +243,7 @@ p.problem-list {
 .help-btn:hover,
 .help-btn[aria-expanded="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--link);
   background: var(--accent-soft);
 }
 
@@ -327,7 +327,7 @@ textarea.text-input {
 
 .chip-btn:hover {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--link);
 }
 
 .badge {
@@ -575,7 +575,7 @@ textarea.text-input {
 
 .seg-input:checked + span {
   background: var(--bg-elev);
-  color: var(--accent);
+  color: var(--link);
   font-weight: 600;
   box-shadow: var(--shadow-sm);
   outline: 1px solid var(--accent);
@@ -1373,7 +1373,7 @@ textarea.text-input {
 }
 
 .tpl-btn .asst-icon {
-  color: var(--accent);
+  color: var(--link);
 }
 
 .tpl-text {

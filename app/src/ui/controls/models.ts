@@ -12,7 +12,7 @@ import { modelsManager } from "../models/manager";
 import { vicon } from "../views/icons";
 import { shell } from "../views/shell";
 import { liveSection, type Ctx, type LiveSection } from "./ctx";
-import { TASKS, taskName, taskPhrase } from "./model";
+import { optionLabel, TASKS, taskName, taskPhrase } from "./model";
 import { hub } from "./store";
 import { switchControl, uid } from "./widgets";
 
@@ -56,7 +56,7 @@ export function pinWarning(id: string): string | null {
 export function modelOption(m: ModelRow, current: string | null): HTMLElement {
   return h("option", {
     value: m.id,
-    text: `${m.name}${m.custom ? " (your model)" : ""}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`,
+    text: optionLabel(m),
     selected: m.id === current,
     disabled: m.fit === "no_fit" && m.id !== current,
   });
@@ -121,7 +121,7 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
         h("dt", { text: "Made by" }),
         h("dd", { text: m.vendor }),
         h("dt", { text: "Size" }),
-        h("dd", { text: `${m.params_b} billion parameters (the numbers it learned), ${fmtBytes(m.size_bytes)} on disk` }),
+        h("dd", { text: m.params_b > 0 ? `${m.params_b} billion parameters (the numbers it learned), ${fmtBytes(m.size_bytes)} on disk` : `${fmtBytes(m.size_bytes)} on disk` }),
         h("dt", { text: "Speed" }),
         h("dd", { text: m.est_tokens_per_sec === null ? "Does not fit" : `${Math.round(m.est_tokens_per_sec)} word pieces a second${m.speed_measured ? ", measured on this Mac" : ", estimated"}` }),
         h("dt", { text: "License" }),

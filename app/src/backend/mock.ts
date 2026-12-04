@@ -310,7 +310,7 @@ export class MockBackend implements Backend {
       pick.reasons = [
         "The best everyday model that fits this Mac comfortably",
         `Leaves about ${((hw.total_memory_bytes - (mockModel(pick.model_id)?.size_bytes ?? 0)) / 1e9 - 2).toFixed(0)} GB for your other apps`,
-        "Good at chat, code and long documents, and can lead agent teams",
+        "Good at chat, code and long documents, and can lead a team of helpers",
       ];
     }
     return {

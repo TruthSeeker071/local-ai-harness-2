@@ -1,4 +1,4 @@
-// The settings drawer: agent teams, workspace folders, router choice, MCP
+// The settings drawer: helper teams, shared folders, router choice, MCP
 // servers (JSON with validation), show reasoning, the models on this Mac and a
 // speed test. Changes are a draft until "Save", because saving re-opens the harness.
 
@@ -84,7 +84,7 @@ export class SettingsDrawer {
   private speedBox = h("div", { class: "speed-test" });
   /** get_router_status: null while checking, a string when the check failed. */
   private routerStatus: RouterStatus | string | null = null;
-  private routerBox = h("div", { class: "radio-group", role: "radiogroup", "aria-label": "Task router" });
+  private routerBox = h("div", { class: "radio-group", role: "radiogroup", "aria-label": "Sorting messages" });
 
   constructor(
     private backend: Backend,
@@ -177,20 +177,20 @@ export class SettingsDrawer {
     setChildren(
       this.body,
       this.section(
-        "Agent teams",
-        "For big tasks, a lead model can split the work and run helper agents.",
-        toggle("agents", "Use agent teams when a task needs them", d.agents_enabled, (v) => {
+        "Helper teams",
+        "For big tasks, a lead model can split the work and hand the parts to helper models.",
+        toggle("agents", "Use helper teams when a task needs them", d.agents_enabled, (v) => {
           d.agents_enabled = v;
           this.renderFoot();
         }),
       ),
-      this.section("Workspace folders", "Agents can read and write files only inside these folders. Risky actions always ask first.", this.foldersEl()),
-      this.section("Task router", "How the app decides what kind of task a message is.", this.routerEl()),
-      this.section("Tool servers (MCP)", "Extra tools for agents, as a JSON list of servers.", this.mcpEl()),
+      this.section("Shared folders", "Helpers can read and write files only inside these folders. Risky actions always ask first.", this.foldersEl()),
+      this.section("Sorting messages", "How the app decides what kind of message it is (everyday chat, coding, images and so on), so it can pick a model that is good at it.", this.routerEl()),
+      this.section("Tool servers (advanced)", "Extra tools for helpers. If you already use MCP tool servers, paste their list here (JSON format). Leave it empty otherwise.", this.mcpEl()),
       this.section(
-        "Reasoning",
-        "Some models think before they answer.",
-        toggle("reasoning", "Show the thinking under answers", d.show_reasoning, (v) => {
+        "Think first",
+        "Some models can write notes to themselves before they answer.",
+        toggle("reasoning", "Show those notes under answers", d.show_reasoning, (v) => {
           d.show_reasoning = v;
           this.renderFoot();
         }),
@@ -211,7 +211,7 @@ export class SettingsDrawer {
       "ul",
       { class: "folder-list" },
       d.workspace_roots.length === 0
-        ? h("li", { class: "muted small", text: "No folders yet. Agents can still search the web and use tool servers." })
+        ? h("li", { class: "muted small", text: "No folders yet. Helpers can still fetch web pages and use tool servers." })
         : d.workspace_roots.map((root, i) =>
             h(
               "li",
@@ -401,6 +401,7 @@ export class SettingsDrawer {
               onclick: () => {
                 this.confirmRemove = null;
                 this.renderModels();
+                this.focusRow(m.id);
               },
             },
             "Cancel",
@@ -429,12 +430,12 @@ export class SettingsDrawer {
     const extra = cm ? manageModel(this.backend, cm, m.installed) : !m.installed && m.can_download ? downloadBlock(m) : null;
     return h(
       "li",
-      { class: `model-row${m.installed ? " is-installed" : ""}${extra ? " is-downloadable" : ""}` },
+      { class: `model-row${m.installed ? " is-installed" : ""}${extra ? " is-downloadable" : ""}`, "data-model-id": m.id },
       h(
         "div",
         { class: "model-main" },
         h("div", { class: "model-name" }, h("span", { text: m.name }), tags),
-        h("div", { class: "model-facts muted small", text: `${m.vendor}, ${formatParams(m.params_b)} · ${facts}` }),
+        h("div", { class: "model-facts muted small", text: `${[m.vendor, formatParams(m.params_b)].filter(Boolean).join(", ")} · ${facts}` }),
         m.unavailable_reason
           ? h("div", { class: "model-license small warn-text" }, icon("alert", 13), h("span", { text: m.unavailable_reason }))
           : null,
@@ -452,6 +453,14 @@ export class SettingsDrawer {
     );
   }
 
+  /** Focus the first button in a model's row (its Remove or Download), or the list. */
+  private focusRow(id: string): void {
+    const row = [...this.modelsEl.querySelectorAll<HTMLElement>("li.model-row")].find((li) => li.dataset.modelId === id);
+    const target = row?.querySelector<HTMLElement>("button:not([disabled])") ?? this.modelsEl;
+    if (target === this.modelsEl) this.modelsEl.tabIndex = -1;
+    target.focus();
+  }
+
   private async remove(m: ModelRow): Promise<void> {
     this.confirmRemove = null;
     try {
@@ -461,6 +470,8 @@ export class SettingsDrawer {
       toast(`Could not remove ${m.name}: ${errText(e)}`, "error");
     }
     await this.loadModels();
+    // The pressed button is gone: keep keyboard focus on this model's row, inside the drawer.
+    this.focusRow(m.id);
     try {
       this.store.status = await this.backend.getStatus();
       this.store.emit("status");
@@ -512,7 +523,9 @@ function toggle(id: string, label: string, on: boolean, change: (v: boolean) => 
   return h("label", { class: "switch-row", for: `set-${id}` }, h("span", { class: "switch-label", text: label }), input, h("span", { class: "switch", "aria-hidden": "true" }));
 }
 
-function formatParams(b: number): string {
+/** "9B parameters", or empty when the model file does not say (some added models). */
+export function formatParams(b: number): string {
+  if (!(b > 0)) return "";
   return `${Number.isInteger(b) ? b : b.toFixed(1)}B parameters`;
 }
 

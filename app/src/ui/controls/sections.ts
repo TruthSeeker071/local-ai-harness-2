@@ -172,7 +172,7 @@ export function teamSection(ctx: Ctx): LiveSection {
         ? h(
             "p",
             { class: "field-warn" },
-            "Teams are switched off in App settings (\"Use agent teams\"), so these choices wait until you turn them on there. ",
+            "Teams are switched off in App settings (\"Use helper teams\"), so these choices wait until you turn them on there. ",
             h("button", { class: "link-btn", type: "button", onclick: () => shell.openSettings() }, "Open app settings"),
           )
         : null,

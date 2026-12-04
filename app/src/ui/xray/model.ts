@@ -155,11 +155,14 @@ export function isBlank(text: string): boolean {
   return !text.trim();
 }
 
-/** The share of pieces the model was very sure of, or null without pieces. */
+/**
+ * The share of pieces the model was very sure of, or null without pieces. It
+ * counts every piece, spaces included, the same way the "Wrote the answer" step
+ * does, so the two numbers on screen always agree.
+ */
 export function sureShare(tokens: TokenInfo[]): number | null {
-  const real = tokens.filter((t) => !isBlank(t.text));
-  if (!real.length) return null;
-  return real.filter((t) => t.prob >= 0.9).length / real.length;
+  if (!tokens.length) return null;
+  return tokens.filter((t) => t.prob >= 0.9).length / tokens.length;
 }
 
 // ---- rewrites ("branches") --------------------------------------------------------
@@ -246,11 +249,16 @@ export function compactTrace(trace: Trace): Trace {
  * The exact text the model read for an answer, when a brain scan can read it
  * too: stored in full (not shortened by `compactTrace`), and with no thinking
  * notes (those came between the prompt and the answer).
+ *
+ * A rewrite's stored prompt ends with the start of the answer it kept
+ * (`keptStart`). The scan adds the answer itself, so that start is taken off
+ * here; otherwise "the first word" would scan after the kept start, and a later
+ * word would see the kept start twice.
  */
-export function scannablePrompt(trace: Trace | null | undefined): string | null {
+export function scannablePrompt(trace: Trace | null | undefined, keptStart = ""): string | null {
   const rendered = trace?.prompt.rendered ?? null;
   if (!rendered || rendered.includes(SHORTENED_MARK) || trace?.thinking) return null;
-  return rendered;
+  return keptStart && rendered.endsWith(keptStart) ? rendered.slice(0, rendered.length - keptStart.length) : rendered;
 }
 
 /** A reply without its trace (the message keeps the trace once, separately). */

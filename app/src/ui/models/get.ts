@@ -21,7 +21,7 @@ export function licenseLine(m: ModelRow): HTMLElement {
     "p",
     { class: `dl-line${ok ? "" : " warn-text"}` },
     ok ? null : icon("alert", 13),
-    h("span", { text: ok ? `License: ${l.name}. Free for personal and work use.` : `License: ${l.name}. Not for commercial use${l.notes ? ` (${l.notes})` : ""}. Fine for personal use.` }),
+    h("span", { text: ok ? `License: ${l.name}. Free for personal and work use.` : `License: ${l.name}. Not for commercial use${l.notes ? ` (${l.notes.trim().replace(/[.\s]+$/, "")})` : ""}. Fine for personal use.` }),
   );
 }
 
@@ -38,9 +38,11 @@ function diskMessage(m: ModelRow): { text: string; ok: boolean } | null {
 
 function tooBigText(m: ModelRow): string {
   const budget = shell.store?.status?.hardware.ai_budget_bytes;
-  return budget
-    ? `Too big for this Mac: it needs about ${fmtBytes(m.size_bytes)} and this Mac lets AI use ${fmtBytes(budget)}. No download is offered because it could not run here.`
-    : "Too big for this Mac, so no download is offered because it could not run here.";
+  if (!budget) return "Too big for this Mac, so no download is offered because it could not run here.";
+  // The file size alone can be under the budget: the model also needs working memory while it answers.
+  return m.size_bytes >= budget
+    ? `Too big for this Mac: the model alone is about ${fmtBytes(m.size_bytes)}, more than the ${fmtBytes(budget)} this Mac lets AI use. No download is offered because it could not run here.`
+    : `Too big for this Mac: the model is about ${fmtBytes(m.size_bytes)}, and with the working memory it needs while answering it would not fit in the ${fmtBytes(budget)} this Mac lets AI use. No download is offered because it could not run here.`;
 }
 
 function progressEl(st: DlState, size: number): HTMLElement {

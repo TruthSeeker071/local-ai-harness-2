@@ -26,7 +26,7 @@ export function brainTarget(ctx: TabCtx, at: number | null): BrainTarget {
     positions: null,
     top_k: 5,
     dials: (engine?.dials ?? []).map((d) => [d.dial_id, d.strength] as [string, number]),
-    prompt: scannablePrompt(v.trace ?? ctx.msg.trace ?? null),
+    prompt: scannablePrompt(v.trace ?? ctx.msg.trace ?? null, v.branch ? v.text.slice(0, v.branch.prefixChars) : ""),
   };
 }
 

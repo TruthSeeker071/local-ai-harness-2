@@ -340,7 +340,7 @@ h4.xr-h {
 .xr-help:hover,
 .xr-help[aria-expanded="true"] {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--link);
 }
 
 .xr-explain {

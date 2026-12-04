@@ -487,6 +487,11 @@ function sentenceStart(t: TaskKind): string {
 
 // ---- Dials (used by the brain mock) -------------------------------------
 
+/** Names of the dials saved now (the brain mock skips a demo dial already there). */
+export function dialNames(): string[] {
+  return load().dials.map((d) => d.name);
+}
+
 /** Used by the brain mock after a dial is built. */
 export function addDial(dial: Dial): void {
   const c = load();
