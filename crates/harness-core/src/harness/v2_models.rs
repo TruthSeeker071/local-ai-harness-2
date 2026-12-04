@@ -469,9 +469,40 @@ fn read_local_file(path: &Path) -> anyhow::Result<(CustomSource, GgufInfo)> {
         bail!("That is a folder, not a model file");
     }
     let text = abs.to_str().ok_or_else(|| anyhow!("That file's path has characters this app cannot handle. Move it to a simpler folder"))?;
+    let text = without_verbatim_prefix(text);
     let info = read_gguf_info(&abs)?;
     if info.size_bytes < MIN_MODEL_BYTES {
         bail!("That file is too small to be a model");
     }
     Ok((CustomSource::File { path: text.to_string() }, info))
+}
+
+/// Windows: `canonicalize` returns "\\?\C:\Users\..."; keep the everyday
+/// "C:\Users\..." form people know (it is shown on screen and saved), as long
+/// as it stays under the old 260-character limit. Other paths are unchanged.
+fn without_verbatim_prefix(text: &str) -> &str {
+    match text.strip_prefix(r"\\?\") {
+        Some(rest)
+            if rest.len() < 260
+                && rest.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+                && rest.as_bytes().get(1..3) == Some(b":\\".as_slice()) =>
+        {
+            rest
+        }
+        _ => text,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::without_verbatim_prefix;
+
+    #[test]
+    fn windows_verbatim_paths_are_shown_plain() {
+        assert_eq!(without_verbatim_prefix(r"\\?\C:\Users\me\Model Files\a.gguf"), r"C:\Users\me\Model Files\a.gguf");
+        assert_eq!(without_verbatim_prefix(r"\\?\UNC\server\share\a.gguf"), r"\\?\UNC\server\share\a.gguf");
+        assert_eq!(without_verbatim_prefix("/Users/me/Library/Application Support/a.gguf"), "/Users/me/Library/Application Support/a.gguf");
+        let long = format!(r"\\?\C:\{}.gguf", "d".repeat(300));
+        assert_eq!(without_verbatim_prefix(&long), long);
+    }
 }
