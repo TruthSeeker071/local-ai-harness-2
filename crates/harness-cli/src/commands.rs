@@ -84,6 +84,12 @@ async fn run_command(cli: &Cli) -> anyhow::Result<ExitCode> {
             let h = open(cli, &[]).await?;
             feedback(&h, cli.json, model, task, *vote)?;
         }
+        Command::AddModel { source, name, yes } => add_model(cli, source, name.clone(), *yes).await?,
+        Command::RemoveModel { model_id, delete_download } => {
+            let h = open(cli, &[]).await?;
+            remove_model(&h, cli.json, model_id, *delete_download).await?;
+        }
+        Command::TestModel { model_id } => return test_model(cli, model_id).await,
         Command::CatalogRefresh => {
             let h = open(cli, &[]).await?;
             catalog_refresh(&h, cli.json).await?;
@@ -231,6 +237,11 @@ struct ModelRow {
     license: String,
     commercial_use: bool,
     curated: bool,
+    /// A model you added yourself.
+    custom: bool,
+    /// For a custom model whose file is gone: why it cannot run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unavailable_reason: Option<String>,
 }
 
 fn models(h: &Harness, json: bool, all: bool) {
@@ -265,6 +276,9 @@ fn models(h: &Harness, json: bool, all: bool) {
             license: m.license.id.clone(),
             commercial_use: m.license.commercial_use,
             curated: m.curated,
+            custom: harness_core::custom::is_custom_entry(m),
+            unavailable_reason: (harness_core::custom::is_custom_entry(m) && m.default_file().local_path.is_some() && mine.is_empty())
+                .then(|| harness_core::custom::FILE_GONE.to_string()),
         });
     }
     if json {
@@ -282,14 +296,19 @@ fn models(h: &Harness, json: bool, all: bool) {
         let inst = match (r.installed, r.vision_installed) {
             (true, true) => "yes, vision",
             (true, false) => "yes",
+            _ if r.unavailable_reason.is_some() => "file gone",
             _ => "-",
         };
         let lic = if r.commercial_use { r.license.clone() } else { format!("{} *", r.license) };
         let max_ctx = if r.max_context == 0 { "-".to_string() } else { ctx(r.max_context) };
-        t.row(vec![r.id.clone(), gb(r.size_bytes), fit(r.fit).to_string(), max_ctx, speed, inst.to_string(), lic]);
+        let id = if r.custom { format!("{} (yours)", r.id) } else { r.id.clone() };
+        t.row(vec![id, gb(r.size_bytes), fit(r.fit).to_string(), max_ctx, speed, inst.to_string(), lic]);
     }
     println!("{}", t.render());
     println!("tok/s: estimated decode speed (m = measured here). * license limits commercial use.");
+    if rows.iter().any(|r| r.custom) {
+        println!("(yours): a model you added with `harness2 add-model`; its quality scores are estimates.");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1119,4 +1138,94 @@ fn print_eval(r: &EvalReport) {
             println!("      {}", m.text);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// add-model, remove-model, test-model
+
+/// A file on this Mac when `source` names one, else a Hugging Face link.
+async fn add_model(cli: &Cli, source: &str, name: Option<String>, yes: bool) -> anyhow::Result<()> {
+    use harness_core::custom::CustomPreview;
+    let h = open(cli, &[]).await?;
+    let path = Path::new(source);
+    let is_file = path.exists();
+    let preview: CustomPreview = if is_file { h.inspect_model_file(path)? } else { h.preview_model_link(source).await? };
+    if preview.already_added {
+        bail!("You already added this model");
+    }
+    if !cli.json {
+        print_preview(&preview, name.as_deref());
+    }
+    if !yes {
+        if cli.json || !std::io::IsTerminal::is_terminal(&std::io::stdin()) {
+            bail!("pass --yes to add it without asking");
+        }
+        eprint!("Add this model? [y/N] ");
+        let mut line = String::new();
+        std::io::stdin().read_line(&mut line)?;
+        if !matches!(line.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+            println!("not added");
+            return Ok(());
+        }
+    }
+    let model = if is_file {
+        h.add_model_file(path, name)?
+    } else {
+        let printer = Printer::new(if cli.json { Style::Json } else { Style::Answer });
+        let cancel = CancellationToken::new();
+        let watcher = cancel_on_ctrl_c(cancel.clone());
+        let got = h.add_model_link(source, name, printer.sink(), cancel).await;
+        watcher.abort();
+        got?
+    };
+    if cli.json {
+        print_json(&model);
+    } else {
+        println!("added {} ({}): try it with `harness2 test-model {}`", model.name, model.id, model.id);
+    }
+    Ok(())
+}
+
+fn print_preview(p: &harness_core::custom::CustomPreview, name: Option<&str>) {
+    println!("name       {}", name.unwrap_or(&p.suggested_name));
+    println!("size       {}", gb(p.size_bytes));
+    println!("fit        {}", p.fit_explain);
+    match p.est_tokens_per_sec {
+        Some(s) => println!("speed      about {s:.0} tokens per second (estimate)"),
+        None => println!("speed      unknown"),
+    }
+    println!("license    {}", p.license.as_deref().unwrap_or("not found"));
+    for w in &p.warnings {
+        println!("note       {w}");
+    }
+}
+
+async fn remove_model(h: &Harness, json: bool, model_id: &str, delete_download: bool) -> anyhow::Result<()> {
+    h.remove_custom_model(model_id, delete_download).await?;
+    h.shutdown().await;
+    if json {
+        print_json(&serde_json::json!({ "removed": model_id, "deleted_download": delete_download }));
+    } else {
+        println!("removed {model_id} from your models");
+    }
+    Ok(())
+}
+
+async fn test_model(cli: &Cli, model_id: &str) -> anyhow::Result<ExitCode> {
+    let h = open(cli, &[]).await?;
+    let printer = Printer::new(if cli.json { Style::Json } else { Style::Answer });
+    let result = h.test_model(model_id, printer.sink()).await;
+    h.shutdown().await;
+    let result = result?;
+    if cli.json {
+        print_json(&result);
+    } else if result.ok {
+        match result.decode_tps {
+            Some(t) => println!("{model_id} works: about {t:.0} tokens per second"),
+            None => println!("{model_id} works"),
+        }
+    } else {
+        println!("{model_id} did not work: {}", result.error.as_deref().unwrap_or("unknown reason"));
+    }
+    Ok(if result.ok { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

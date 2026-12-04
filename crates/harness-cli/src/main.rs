@@ -72,6 +72,31 @@ pub enum Command {
         task: String,
         vote: Vote,
     },
+    /// Add a model of your own: a .gguf file on this Mac (used where it is) or
+    /// a Hugging Face link (downloaded).
+    AddModel {
+        /// A .gguf file, or a Hugging Face link to one.
+        source: String,
+        /// The name to show for it (default: the model's own name).
+        #[arg(long)]
+        name: Option<String>,
+        /// Add it without asking.
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Take a model you added off the list. Files you added from your own
+    /// folder are never deleted.
+    RemoveModel {
+        /// The id shown by `harness2 models` (starts with "my-").
+        model_id: String,
+        /// Also delete the file this app downloaded for it.
+        #[arg(long)]
+        delete_download: bool,
+    },
+    /// Load an installed model and ask it for one short sentence, to see that it runs.
+    TestModel {
+        model_id: String,
+    },
     /// Fetch the latest model catalog.
     CatalogRefresh,
     /// Run a task with a lead and helper agents, printing each agent event.
