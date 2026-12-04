@@ -138,6 +138,50 @@ jobs:
           & (Join-Path $dir 'llama-server.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'installed llama-server.exe does not start' }
 
+      # Starts the app the installer put on disk, checks that it stays open with a window and a
+      # running web view, and saves a picture of the screen (artifact "windows-app-screenshot").
+      - name: Start the installed app
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'lah-installed'
+          $app = Start-Process -FilePath (Join-Path $dir 'local-ai-harness-2.exe') -PassThru
+          $title = ''
+          for ($i = 1; $i -le 40; $i++) {
+            Start-Sleep -Seconds 1
+            $app.Refresh()
+            if ($app.HasExited) { throw "the app closed on its own after $i s (exit code $($app.ExitCode))" }
+            $title = $app.MainWindowTitle
+            if ($title) { break }
+          }
+          Write-Host "window title after $i s: '$title'"
+          # Time for the page to draw.
+          Start-Sleep -Seconds 12
+          $app.Refresh()
+          if ($app.HasExited) { throw "the app closed on its own (exit code $($app.ExitCode))" }
+          try {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+            $bmp.Save((Join-Path $env:RUNNER_TEMP 'windows-app.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+            $g.Dispose(); $bmp.Dispose()
+            Write-Host "saved a $($bounds.Width)x$($bounds.Height) picture of the screen"
+          } catch {
+            Write-Host "no picture of the screen: $_"
+          }
+          $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'")
+          Write-Host "WebView2 processes: $($views.Count)"
+          Stop-Process -Id $app.Id -Force
+          if (-not $title) { throw 'the app started but showed no window within 40 s' }
+          if ($views.Count -eq 0) { throw 'the app started but no WebView2 process ran, so its page was not shown' }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-app-screenshot
+          path: ${{ runner.temp }}/windows-app.png
+          if-no-files-found: warn
+
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 40
