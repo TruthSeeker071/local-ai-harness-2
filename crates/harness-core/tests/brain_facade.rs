@@ -73,7 +73,7 @@ fn dial(id: &str, model_id: &str) -> Dial {
         positive: vec!["Happy!".into()],
         negative: vec!["Sad.".into()],
         model_id: model_id.into(),
-        file: PathBuf::from("dials").join(format!("{id}.gguf")),
+        file: PathBuf::from(format!("dials/{id}.gguf")),
         layer_start: 12,
         layer_end: 17,
         recommended_strength: 1.5,

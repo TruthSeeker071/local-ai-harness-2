@@ -156,7 +156,9 @@ SRC="$WORK/x/llama-$LLAMA_BUILD"
 bundled_deps() {
   local dep
   while read -r dep; do
-    [[ -e "$SRC/$dep" ]] && printf '%s\n' "$dep"
+    # "if", not "&&": a false test on the last line would make the function fail, and with it
+    # (set -e) the whole script, without a message.
+    if [[ -e "$SRC/$dep" ]]; then printf '%s\n' "$dep"; fi
   done < <(readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p')
 }
 

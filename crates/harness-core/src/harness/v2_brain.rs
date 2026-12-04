@@ -180,7 +180,9 @@ impl Harness {
         let id = unique_dial_id(&name, |id| {
             taken.iter().any(|t| t == id) || dials_dir.join(format!("{id}.gguf")).exists() || trash.join(format!("{id}.gguf")).exists()
         });
-        let file = PathBuf::from("dials").join(format!("{id}.gguf"));
+        // Always with "/", on every system: `Controls::validate` refuses "\\", and an exported
+        // settings file must read the same on a Mac and a PC. Windows accepts "/" in paths.
+        let file = PathBuf::from(format!("dials/{id}.gguf"));
         let out_path = self.cfg.data_dir.join(&file);
 
         // Removes a half-written file when the job is stopped (dropped) before saving.

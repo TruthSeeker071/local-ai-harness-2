@@ -12,7 +12,7 @@ Press **X-ray** under any answer. It has five layers, each starting with one pla
 
 1. **How it decided:** which model answered, why it won, every model it compared and why the others lost, how memory was budgeted, and whether helpers were used. Nine steps, from reading your message to the answer.
 2. **What it was told:** the exact text the model received, split into labeled parts (app instructions, the assistant, memory notes, examples, earlier messages, files, your message), each with its size in word pieces, and how full the model's working memory was.
-3. **Its thinking:** the notes the model wrote before answering, when thinking was on. These are text it wrote, not a recording of how it works.
+3. **Its notes:** the notes the model wrote before answering, when thinking was on. These are text it wrote, not a recording of how it works.
 4. **Word by word:** how sure the model was of every word, and the words it almost wrote. Pick another word and the answer is rewritten from there, next to the original.
 5. **Brain scan (experimental):** for one word, how much each layer changed the model's internal numbers, and what word it would have written had it stopped at that layer. It measures numbers, not thoughts or feelings.
 
