@@ -568,6 +568,14 @@ pub fn parse_hf_link(text: &str) -> anyhow::Result<HfFileRef> {
     {
         bail!("That link has \"..\" in it, which is not allowed. {LINK_HELP}");
     }
+    // A link copied without "https://" ("huggingface.co/org/repo/resolve/...").
+    let with_scheme;
+    let text = if text.get(..15).is_some_and(|h| h.eq_ignore_ascii_case("huggingface.co/")) {
+        with_scheme = format!("https://{text}");
+        with_scheme.as_str()
+    } else {
+        text
+    };
     let segments: Vec<String> = if text.contains("://") {
         let url = url::Url::parse(text).map_err(|_| anyhow!("That does not look like a web link. {LINK_HELP}"))?;
         if url.scheme() != "https" {

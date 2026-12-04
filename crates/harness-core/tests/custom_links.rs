@@ -186,3 +186,13 @@ fn local_path_is_skipped_when_absent_and_round_trips_when_present() {
     let builtin = serde_json::to_string(Catalog::embedded().get("qwen3.5-2b").unwrap()).unwrap();
     assert!(!builtin.contains("local_path"), "built-in models do not carry the field");
 }
+
+/// A link copied without its "https://" is still read as a link, not as
+/// "huggingface.co/<org>/<file path>".
+#[test]
+fn a_link_without_https_is_read_as_a_link() {
+    let r = parse_hf_link("huggingface.co/Qwen/Qwen3-GGUF/resolve/main/Qwen3-Q4_K_M.gguf").unwrap();
+    assert_eq!((r.repo.as_str(), r.file.as_str()), ("Qwen/Qwen3-GGUF", "Qwen3-Q4_K_M.gguf"));
+    let r = parse_hf_link("HuggingFace.co/Qwen/Qwen3-GGUF/blob/main/Qwen3-Q4_K_M.gguf").unwrap();
+    assert_eq!(r.repo, "Qwen/Qwen3-GGUF");
+}
