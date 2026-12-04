@@ -25,3 +25,15 @@
 - FIXED: added models with no size info showed "0B parameters".
 - FIXED: contrast. Light muted text 4.0-4.2:1 on sidebar/active rows (now #5f5f66); light green badges 4.3:1 (now #176c31); dark mode used the button blue as text (2.5-3.5:1), text now uses the link color.
 - Checked OK: no sideways scrolling at 420 px on any screen; settings drawer keeps Tab inside and closes on Escape; X-ray Escape returns focus to its button.
+- Checked OK: chat brain dials per chat (on, answers, kept after reload).
+
+## Not fixed (reasons)
+- docs/USER_GUIDE.md line 84 and the CLI still say "Its thinking" (outside app/src; follow-up).
+- Rust "very sure" share counts spaces; UI now matches it rather than the reverse (Rust is another reviewer's area).
+- Mock-only: free disk stays 214 GB after downloads; "Measured speed" numbers differ slightly between sidebar, chat and X-ray (mock estimates).
+- X-ray "Models it compared" shows 7 of 8 models (row limit); brain scan word list shows raw "*" and chat markers (honest raw text).
+- Compare creativity says "default" while Controls says "Automatic"; custom model license shows raw tag "apache-2.0". Cosmetic.
+- Export/import tested with the mock's blob/file input only, not the native dialogs.
+
+## Status
+- Done. Dev server stopped, browser tab closed.
