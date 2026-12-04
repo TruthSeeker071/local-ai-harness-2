@@ -63,6 +63,7 @@ fn model(id: &str, name: &str, params_b: f32, size_bytes: u64, kv: KvSpec, roles
             hf_repo: format!("x/{id}"),
             hf_file: format!("{id}.gguf"),
             sha256: None,
+            local_path: None,
         }],
         mmproj: None,
         roles,

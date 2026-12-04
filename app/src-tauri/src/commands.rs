@@ -257,6 +257,13 @@ pub struct ModelRow {
     pub roles: Vec<Role>,
     /// The first-launch default for this machine.
     pub is_default: bool,
+    /// A model the user added (a file on this Mac or a Hugging Face link).
+    pub custom: bool,
+    /// A catalog model that is not installed and can be downloaded. False for
+    /// installed models and for added files that went missing.
+    pub can_download: bool,
+    /// Why an added model cannot run ("The file was moved or deleted"), else None.
+    pub unavailable_reason: Option<String>,
 }
 
 /// Curated catalog models plus anything installed, in catalog order.
@@ -302,6 +309,10 @@ pub async fn list_models(state: State<'_, AppState>) -> CmdResult<Vec<ModelRow>>
             capabilities: m.capabilities.clone(),
             roles: m.roles.clone(),
             is_default: default_id == Some(m.id.as_str()),
+            custom: harness_core::custom::is_custom_entry(m),
+            can_download: mine.is_empty() && m.default_file().local_path.is_none(),
+            unavailable_reason: (mine.is_empty() && m.default_file().local_path.is_some())
+                .then(|| harness_core::custom::FILE_GONE.to_string()),
         });
     }
     Ok(rows)

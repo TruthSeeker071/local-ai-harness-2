@@ -191,6 +191,7 @@ fn model_file(name: &str, data: &[u8], sha256: Option<String>) -> ModelFile {
         hf_repo: REPO.into(),
         hf_file: name.into(),
         sha256,
+        local_path: None,
     }
 }
 
@@ -515,6 +516,7 @@ async fn real_hugging_face_download_and_resume() {
         hf_repo: repo.into(),
         hf_file: name.into(),
         sha256: None,
+        local_path: None,
     };
     let e = entry("stories260k", file.clone(), None);
     let got = store.download(&e, &file, false, &no_progress, CancellationToken::new()).await.unwrap();

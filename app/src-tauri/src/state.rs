@@ -135,6 +135,9 @@ pub struct AppState {
     /// only paths `read_attachment` reads (each once). The webview cannot add
     /// to this set, so script in it cannot read other files through the app.
     granted_files: Mutex<HashSet<PathBuf>>,
+    /// Model files the user chose in the "add a model" file dialog (opened from
+    /// Rust), the only paths `add_model_file` accepts.
+    granted_model_files: Mutex<HashSet<PathBuf>>,
     shut_down: AtomicBool,
 }
 
@@ -158,6 +161,7 @@ impl AppState {
             streams: Mutex::new(HashMap::new()),
             vision_wanted: Mutex::new(HashSet::new()),
             granted_files: Mutex::new(HashSet::new()),
+            granted_model_files: Mutex::new(HashSet::new()),
             shut_down: AtomicBool::new(false),
         }
     }
@@ -290,6 +294,21 @@ impl AppState {
     /// Whether `path` was picked or dropped and not attached since; uses up the grant.
     pub fn take_file_grant(&self, path: &Path) -> bool {
         lock(&self.granted_files).remove(path)
+    }
+
+    /// Remember a model file the user picked in the native dialog.
+    pub fn grant_model_file(&self, path: PathBuf) {
+        lock(&self.granted_model_files).insert(path);
+    }
+
+    /// Whether the user picked this model file (not used up until the add worked).
+    pub fn model_file_granted(&self, path: &Path) -> bool {
+        lock(&self.granted_model_files).contains(path)
+    }
+
+    /// The model was added: the grant is used up.
+    pub fn use_model_file_grant(&self, path: &Path) {
+        lock(&self.granted_model_files).remove(path);
     }
 
     /// Stop everything before the app exits: cancel streams, then stop the

@@ -4,6 +4,7 @@
 //! for the web UI. The command and event contract is in docs/APP_CONTRACT.md.
 
 mod commands;
+mod commands_models;
 mod commands_v2;
 mod events;
 mod files;
@@ -122,6 +123,14 @@ fn main() {
             commands_v2::brain_scan,
             commands_v2::build_dial,
             commands_v2::delete_dial,
+            commands_models::list_custom_models,
+            commands_models::pick_model_file,
+            commands_models::add_model_file,
+            commands_models::preview_model_link,
+            commands_models::add_model_link,
+            commands_models::update_custom_model,
+            commands_models::remove_custom_model,
+            commands_models::test_model,
         ])
         .build(tauri::generate_context!())
         .expect("error while building the app");

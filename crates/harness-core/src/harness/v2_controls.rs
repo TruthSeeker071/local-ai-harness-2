@@ -942,7 +942,7 @@ pub(super) fn learn_step(recorded: Option<f32>, entry: &ModelEntry, task: TaskKi
 // Facade methods
 
 /// "2026-11-08T15:04:05Z" (UTC, no time crate needed).
-fn utc_now() -> String {
+pub(super) fn utc_now() -> String {
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let days = (secs / 86_400) as i64;
     let rem = secs % 86_400;
@@ -965,7 +965,7 @@ impl Harness {
     }
 
     /// Change the controls under the lock: work on a copy, save it, then keep it.
-    fn change_controls<T>(&self, f: impl FnOnce(&mut Controls) -> anyhow::Result<T>) -> anyhow::Result<T> {
+    pub(super) fn change_controls<T>(&self, f: impl FnOnce(&mut Controls) -> anyhow::Result<T>) -> anyhow::Result<T> {
         let mut current = self.controls.lock().unwrap_or_else(|p| p.into_inner());
         let mut next = current.clone();
         let out = f(&mut next)?;

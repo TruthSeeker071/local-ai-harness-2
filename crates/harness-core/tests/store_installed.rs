@@ -13,6 +13,7 @@ fn model_file(quant: &str, repo: &str, name: &str, size: u64) -> ModelFile {
         hf_repo: repo.into(),
         hf_file: name.into(),
         sha256: None,
+        local_path: None,
     }
 }
 

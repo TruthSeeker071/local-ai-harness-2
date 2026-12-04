@@ -89,6 +89,45 @@ Implemented in `app/src-tauri/src/commands_v2.rs`.
 
 `RespondRequest` (and `BranchRequest.request`) gains `assistant_id: string | null` (null: the default assistant; `"plain"`: no assistant even when another is the default; no user assistant may use that id) and `overrides: {model?, priorities?, sampling?, dials?} | null` for one message. A model chosen in `overrides.model` is strict (an error when it cannot run); brain dials made for another model are skipped with a note in the trace.
 
+### Bring your own model
+
+Implemented in `app/src-tauri/src/commands_models.rs` on top of `harness_core::custom` and `Harness` (`harness/v2_models.rs`). A user can add a `.gguf` file from this Mac (used where it is, never copied) or a Hugging Face link (downloaded into the models folder). Added models are saved in `<data>/custom-models.json` and join `Harness::catalog()`, so the picker, pins, blocks, `list_models` and the X-ray treat them like built-in models. Their scoreboard rows say "Your model (quality is an estimate)". All JSON is snake_case.
+
+| Command | Arguments | Returns |
+| --- | --- | --- |
+| `list_custom_models` | | `CustomModel[]` |
+| `pick_model_file` | | `CustomPreview \| null`: opens a native open dialog filtered to `.gguf` (opened from Rust), reads the header and returns the preview; null when cancelled. The chosen path is remembered on the Rust side as granted |
+| `add_model_file` | `path: string, name: string \| null` | `CustomModel`; only a path granted by `pick_model_file` (otherwise a plain error). `preview.source.path` is the path to pass |
+| `preview_model_link` | `link: string` | `CustomPreview` (size from a HEAD on the download address, license from the Hugging Face API; nothing is downloaded) |
+| `add_model_link` | `stream_id: string, link: string, name: string \| null` | `null`; the stream carries `download` events, then `{"type": "model_added", model: CustomModel}` or `{"type": "error", message}` (`"cancelled"` when stopped with `cancel_stream`; a stopped download resumes on the next try) |
+| `update_custom_model` | `id: string, name: string \| null, quality: Quality \| null` | `CustomModel` (setting `quality` ends `quality_estimated`) |
+| `remove_custom_model` | `id: string, delete_download: boolean` | `null`; stops the engine if it holds the model, removes its pins and blocks, and deletes the file only when this app downloaded it and `delete_download` is true. A file added from the user's own folder is never deleted |
+| `test_model` | `stream_id: string, model_id: string` | `TestResult` (loads the model on the main engine and asks for one short sentence; works for any installed model; `engine_loading` and `engine_ready` events on `stream_id`; `cancel_stream` stops it) |
+
+```
+GgufInfo      = {architecture, name: string|null, params: number|null, context_length: number|null,
+                 block_count: number|null, embedding_length: number|null, head_count: number|null,
+                 head_count_kv: number|null, quant_label: string, has_chat_template: boolean,
+                 license: string|null, size_bytes: number}
+CustomSource  = {"type": "file", path} | {"type": "hugging_face", repo, file}
+TestResult    = {ok: boolean, decode_tps: number|null, error: string|null, at: string}
+CustomModel   = {id (starts with "my-"), name, source: CustomSource, info: GgufInfo, quality: Quality,
+                 quality_estimated: boolean, added: string, tested: TestResult|null}
+CustomPreview = {source, info, suggested_name, fit: FitVerdict, fit_explain: string,
+                 est_tokens_per_sec: number|null, quality: Quality, warnings: string[],
+                 license: string|null, size_bytes: number, already_added: boolean}
+```
+
+Rules the UI can rely on:
+
+- `ModelRow` gains `custom: boolean`, `can_download: boolean` (a catalog model that is not installed; false for installed models and for added files that went missing) and `unavailable_reason: string | null` ("The file was moved or deleted" for an added file that is gone; such a model shows as not installed and is never picked). An installed added file has `installed_elsewhere: "Your file"`.
+- For a link, `CustomPreview.info` is mostly empty before the download (`architecture` is "unknown"; `quant_label` and `params` are guesses from the file name; `has_chat_template` is false and not warned about): only `size_bytes` and `license` are real, and the fit and speed are rough guesses. A warning says so. The real header is read after the download.
+- Links: `https://huggingface.co/<org>/<repo>/resolve/<rev>/<file>.gguf`, the `/blob/` form, or `<org>/<repo>/<file>.gguf`. The host must be exactly `huggingface.co`, the file must end in `.gguf`, `..` is refused. The file is always fetched from the `main` revision. Gated (401/403) and missing (404) files give plain errors.
+- `quality` of an added model is estimated from its size (interpolated against the built-in curated models, vision 0) until the user sets it; `quality_estimated` says which.
+- At most 50 added models; names are 1 to 80 characters; ids are `my-<name>-<6 hex>` (the same file or link always gets the same id, so downloads resume). A corrupt `custom-models.json` is moved aside (`custom-models.corrupt-<time>.json`) and the list starts empty.
+- The GGUF reader is bounded (at most 100,000 metadata entries, big strings and lists skipped by seeking, every length checked against the file size, tensor data never read) and answers a non-GGUF file with "This is not a GGUF model file".
+- `remove_model` on an added model's id does the same as `remove_custom_model(id, true)`.
+
 ### Settings
 
 ```
@@ -118,7 +157,8 @@ Stored at `<data_dir>/settings.json`. Agent file tools never read, list, search 
 ```
 ModelRow = {id, name, vendor, params_b, size_bytes, license: License, installed: boolean,
             fit: FitVerdict, est_tokens_per_sec: number | null, speed_measured: boolean,
-            curated: boolean, capabilities: Capability[], roles: Role[], is_default: boolean}
+            curated: boolean, capabilities: Capability[], roles: Role[], is_default: boolean,
+            custom: boolean, can_download: boolean, unavailable_reason: string | null}
 ```
 
 Rows are the curated catalog models plus anything installed, in catalog order. `fit` is the default file at the minimum context with one sequence; `est_tokens_per_sec` is the measured speed when there is one (`speed_measured` true), else the estimate (null when the model does not fit).
@@ -151,11 +191,11 @@ Attachment = {name, kind: "text" | "image", text?: string, mime?: string, base64
 Every stream's events arrive as the Tauri event `harness://event`:
 
 ```
-{stream_id: string, event: HarnessEvent | {"type": "setup_done", installed} | {"type": "download_done", installed}}
+{stream_id: string, event: HarnessEvent | {"type": "setup_done", installed} | {"type": "download_done", installed} | {"type": "model_added", model: CustomModel}}
 ```
 
 - `AgentEvent::AnswerDelta` is delivered as `{"type": "delta", text}`; other agent events arrive as `{"type": "agent", event: AgentEvent}`.
-- Terminal events: `done`, `error`, `setup_done`, `download_done`.
+- Terminal events: `done`, `error`, `setup_done`, `download_done`, `model_added`.
 - Version 2 events use the same envelope: `{"type": "step", step: TraceStep}` (live X-ray steps), `{"type": "token", token: TokenInfo}` (each word with its probability and alternatives, when word-by-word X-ray is on), `{"type": "trace", trace: Trace}` (the whole X-ray, just before `done`; also in `Reply.trace`) and `{"type": "brain_progress", message}` (brain scans and dial builds).
 
 ### Permissions
