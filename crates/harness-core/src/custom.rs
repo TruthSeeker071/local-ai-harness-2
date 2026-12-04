@@ -559,6 +559,15 @@ pub fn parse_hf_link(text: &str) -> anyhow::Result<HfFileRef> {
     if text.is_empty() {
         bail!("Paste a Hugging Face link first. {LINK_HELP}");
     }
+    // The address parser quietly resolves "a/../b", so look for dot segments first.
+    if text
+        .to_ascii_lowercase()
+        .replace("%2e", ".")
+        .split(['/', '\\', '?', '#'])
+        .any(|part| part == ".." || part == ".")
+    {
+        bail!("That link has \"..\" in it, which is not allowed. {LINK_HELP}");
+    }
     let segments: Vec<String> = if text.contains("://") {
         let url = url::Url::parse(text).map_err(|_| anyhow!("That does not look like a web link. {LINK_HELP}"))?;
         if url.scheme() != "https" {

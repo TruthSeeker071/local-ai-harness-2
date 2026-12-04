@@ -9,3 +9,4 @@
 
 ## Findings
 - TypeScript (v2types.ts / index.ts) left to the UI engineer (task says do not touch app/src).
+- tests written and passing: custom_gguf (11), custom_links (6), custom_facade (11, incl. live)
