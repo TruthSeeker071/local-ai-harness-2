@@ -17,3 +17,8 @@
 - FIXED (mock only): two "Cheerful" brain dials after a reset.
 - FIXED: dial card "Made 01:00 PM" / "Made Yesterday" now "Made today at 1:00 PM".
 - Checked OK: Controls save/discard/show changes, choice wheel incl. own sentence, History undo/redo, reset dialog (focus+Escape), export, import preview, Assistants create/icons/save and try, dial wizard build + test bench.
+- FIXED: Compare listed "speed" as the same while showing 22 vs 19; now says the numbers.
+- FIXED: App settings jargon (agent teams, workspace folders, task router, MCP, "Reasoning") now plain and matching Controls/User guide (helper teams, shared folders, sorting messages, tool servers (advanced), Think first).
+- FIXED: license line ".)." double period; too-big text said "needs about <file size>" (smaller than the budget it supposedly exceeds).
+- FIXED: Settings Remove/Cancel dropped keyboard focus to the page body; focus stays on the model row now.
+- Checked OK: download/pause, add model by file (preview, add, test, manage, remove), by link (bad link message, consent checkbox gates the button, download, test).

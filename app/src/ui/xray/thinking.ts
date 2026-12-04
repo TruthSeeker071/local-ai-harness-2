@@ -42,7 +42,7 @@ export function thinkingTab(ctx: TabCtx): TabView {
 
   el.append(
     h("div", { class: "xr-lead" }, h("p", null, "Thinking was ", h("strong", { text: on && !version.branch ? "on, with no notes" : "off" }), " for this answer."), h("p", { class: "xr-lead-sub", text: why })),
-    section("What thinking mode is", "thinking", h("p", { class: "xr-plain", text: "With thinking on, a model first writes notes to itself (hidden in the chat unless you turn on \"Show the thinking under answers\" in Settings), then the answer. It helps with problems that need several steps and costs extra time: often a few seconds, sometimes much more." })),
+    section("What thinking mode is", "thinking", h("p", { class: "xr-plain", text: "With thinking on, a model first writes notes to itself (hidden in the chat unless you turn on \"Show those notes under answers\" in App settings, under Think first), then the answer. It helps with problems that need several steps and costs extra time: often a few seconds, sometimes much more." })),
   );
   if (!t) el.append(note("This answer has no X-ray record, so the setting it used is not known."));
   return { el };

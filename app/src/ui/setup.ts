@@ -132,7 +132,7 @@ export class SetupView {
           h("span", {
             text: license.commercial_use
               ? `License: ${license.name}. Free for personal and commercial use.`
-              : `License: ${license.name}. It does not allow commercial use${license.notes ? ` (${license.notes})` : ""}.`,
+              : `License: ${license.name}. It does not allow commercial use${license.notes ? ` (${license.notes.trim().replace(/[.\s]+$/, "")})` : ""}.`,
           }),
           " ",
           h("button", { class: "link-btn", type: "button", onclick: () => void this.backend.openExternal(license.url) }, "Read it"),

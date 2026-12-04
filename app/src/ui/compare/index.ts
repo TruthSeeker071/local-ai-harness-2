@@ -285,7 +285,8 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
       const fb = rb.decode_tps;
       const ratio = Math.max(fa, fb) / Math.min(fa, fb);
       if (ratio > 1.15) differ.push(row("Speed", `A wrote about ${Math.round(fa)} word pieces a second, B about ${Math.round(fb)} (${fa > fb ? "A" : "B"} was ${ratio.toFixed(1)} times as fast).`, "speed"));
-      else same.push("speed");
+      // Close enough to call the same, but say the numbers when they show as different.
+      else same.push(Math.round(fa) === Math.round(fb) ? `speed (about ${Math.round(fa)} word pieces a second)` : `speed (about ${Math.round(fa)} and ${Math.round(fb)} word pieces a second, a small difference)`);
     }
     const ca = averageConfidence(ta);
     const cb = averageConfidence(tb);
@@ -297,7 +298,7 @@ function mountCompare(el: HTMLElement, backend: Backend): () => void {
       const la = ra.completion_tokens;
       const lb = rb.completion_tokens;
       if (Math.abs(la - lb) / Math.max(1, la, lb) > 0.2) differ.push(row("Length", `A wrote ${la} word pieces, B wrote ${lb}.`));
-      else same.push("length");
+      else same.push(la === lb ? `length (${la} word pieces)` : `length (${la} and ${lb} word pieces, a small difference)`);
     }
     return { differ, same, missing };
   };
