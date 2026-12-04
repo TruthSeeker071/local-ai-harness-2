@@ -432,6 +432,8 @@ fn pick_inner(
         .models
         .iter()
         .filter(|m| !m.files.is_empty() && (!ctx.curated_only || m.curated))
+        // A file the user added that has gone missing cannot be downloaded again.
+        .filter(|m| m.files[0].local_path.is_none() || ctx.installed.contains(&m.id))
         .map(|m| evaluate(m, cls, ctx, hw, allow_download, installed_bonus))
         .collect();
 
@@ -712,7 +714,13 @@ fn score_row(c: &Scored, cls: &Classification, hw: &HardwareSnapshot, chosen: bo
                 "Good at this task",
                 s.quality,
                 p.quality,
-                if c.quality > 0.0 {
+                if c.quality > 0.0 && crate::custom::is_custom_entry(c.entry) {
+                    format!(
+                        "Your model (quality is an estimate): about {:.0} out of 100 for {}, guessed from its size.",
+                        c.quality,
+                        task_noun(task)
+                    )
+                } else if c.quality > 0.0 {
                     format!("Scores {:.0} out of 100 on public tests for {}.", c.quality, task_noun(task))
                 } else {
                     "Cannot do this kind of task.".to_string()

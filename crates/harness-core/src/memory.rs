@@ -333,6 +333,7 @@ mod tests {
             hf_repo: "x/y".into(),
             hf_file: "y.gguf".into(),
             sha256: None,
+            local_path: None,
         };
         let entry = ModelEntry {
             id: "m".into(),

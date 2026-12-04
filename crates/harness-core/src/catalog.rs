@@ -91,6 +91,11 @@ pub struct ModelFile {
     pub hf_file: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// A model the user added from a file on this Mac: the absolute path of the
+    /// file, used where it is. The store looks only there, never downloads it
+    /// and never deletes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_path: Option<String>,
 }
 
 /// KV-cache cost. Total for one sequence of `ctx` tokens (f16 cache), with `ctx`

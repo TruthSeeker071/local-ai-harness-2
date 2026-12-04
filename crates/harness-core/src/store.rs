@@ -39,6 +39,9 @@ pub enum InstallSource {
     HfCache,
     /// Version 1's models folder, read only (`paths::shared_models_dir`).
     Version1,
+    /// A file the user added from their own folder (shown as "Your file"). Used
+    /// where it is; never copied, never deleted by this app.
+    Custom,
 }
 
 impl InstallSource {
@@ -49,6 +52,7 @@ impl InstallSource {
             InstallSource::LmStudio => Some("LM Studio"),
             InstallSource::HfCache => Some("the Hugging Face cache"),
             InstallSource::Version1 => Some("Local AI Harness 1"),
+            InstallSource::Custom => Some("Your file"),
         }
     }
 }
@@ -214,6 +218,9 @@ impl ModelStore {
         progress: &(dyn Fn(DownloadProgress) + Send + Sync),
         cancel: CancellationToken,
     ) -> Result<InstalledModel, StoreError> {
+        if file.local_path.is_some() {
+            return Err(StoreError::Verify("this model is a file you added from your own folder, so there is nothing to download".to_string()));
+        }
         // Catalog data comes from the network: never let it write outside the root.
         if !is_plain_name(&entry.id) {
             return Err(StoreError::Verify(format!("unsafe model id {:?}", entry.id)));
@@ -270,6 +277,10 @@ impl ModelStore {
 
     /// Every place this file may already be, in order of preference.
     fn locations(&self, entry: &ModelEntry, file: &ModelFile) -> Vec<(PathBuf, InstallSource)> {
+        // A file the user added is exactly where they put it, and nowhere else.
+        if let Some(path) = &file.local_path {
+            return vec![(PathBuf::from(path), InstallSource::Custom)];
+        }
         let mut out = vec![(self.path_for(entry, file), InstallSource::Harness)];
         if let Some(shared) = &self.shared_root {
             out.push((shared.join(&entry.id).join(&file.hf_file), InstallSource::Version1));

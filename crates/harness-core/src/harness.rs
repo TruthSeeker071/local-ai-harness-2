@@ -45,6 +45,7 @@ use tokio_util::sync::CancellationToken;
 // scan and brain dials (v2_brain). Child modules see `Harness`'s private fields.
 mod v2_brain;
 mod v2_controls;
+mod v2_models;
 
 pub use v2_brain::{BrainTarget, DialDraft, SCAN_READS_THE_ANSWER_TEXT, SCAN_READS_THE_MESSAGE_ONLY};
 pub use v2_controls::{BetterDownload, BranchRequest, WhatIf};
@@ -92,6 +93,10 @@ pub struct HarnessConfig {
     /// Folders agent tools may read (and, with permission, write).
     pub workspace_roots: Vec<PathBuf>,
     pub mcp_servers: Vec<McpServerConfig>,
+    /// Where Hugging Face links are fetched from. None: https://huggingface.co.
+    /// Tests point it at a local server.
+    #[serde(default)]
+    pub hf_base_url: Option<String>,
 }
 
 impl Default for HarnessConfig {
@@ -112,6 +117,7 @@ impl Default for HarnessConfig {
             agents_enabled: true,
             workspace_roots: Vec::new(),
             mcp_servers: Vec::new(),
+            hf_base_url: None,
         }
     }
 }
@@ -351,7 +357,10 @@ struct Force {
 pub struct Harness {
     cfg: HarnessConfig,
     catalog_path: PathBuf,
+    /// The built-in catalog; `catalog()` adds the user's own models to it.
     catalog: RwLock<Catalog>,
+    /// Version 2: models the user added (a file or a Hugging Face link).
+    custom: Mutex<crate::custom::CustomStore>,
     store: ModelStore,
     llama_server: Option<PathBuf>,
     engines: Arc<EngineManager>,
@@ -390,7 +399,12 @@ impl Harness {
         let cfg_controls_path = cfg.data_dir.join("controls.json");
         let catalog = Catalog::load(&catalog_path);
         let models_dir = cfg.models_dir.clone().unwrap_or_else(|| cfg.data_dir.join("models"));
-        let store = ModelStore::new(models_dir.clone()).with_shared_root(cfg.shared_models_dir.clone());
+        let mut store = ModelStore::new(models_dir.clone()).with_shared_root(cfg.shared_models_dir.clone());
+        if let Some(base) = &cfg.hf_base_url {
+            store = store.with_base_url(base);
+        }
+        let custom_path = cfg.data_dir.join("custom-models.json");
+        let custom = crate::custom::CustomStore::load(&custom_path);
         let llama_server = cfg.llama_server.clone().or_else(engine::find_llama_server);
         if llama_server.is_none() {
             tracing::warn!("{NO_LLAMA_SERVER}");
@@ -431,6 +445,7 @@ impl Harness {
             cfg,
             catalog_path,
             catalog: RwLock::new(catalog),
+            custom: Mutex::new(custom),
             store,
             llama_server,
             engines,
@@ -458,7 +473,16 @@ impl Harness {
         hardware::scan(self.store.root())
     }
 
+    /// The built-in catalog plus the models the user added.
     pub fn catalog(&self) -> Catalog {
+        let mut catalog = self.builtin_catalog();
+        let custom = self.custom.lock().unwrap_or_else(|e| e.into_inner());
+        catalog.models.extend(custom.models.iter().map(crate::custom::to_entry));
+        catalog
+    }
+
+    /// The catalog without the user's own models.
+    pub(crate) fn builtin_catalog(&self) -> Catalog {
         self.catalog.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
@@ -558,6 +582,9 @@ impl Harness {
         let catalog = self.catalog();
         let entry = catalog.get(model_id).ok_or_else(|| anyhow!("unknown model {model_id:?}"))?;
         let file = entry.default_file();
+        if file.local_path.is_some() && self.find_installed(entry, &file.quant).is_none() {
+            bail!("{}: {}", entry.name, crate::custom::FILE_GONE);
+        }
         let progress = move |p: DownloadProgress| events(HarnessEvent::Download { progress: p });
         if let Some(have) = self.find_installed(entry, &file.quant) {
             if !with_mmproj || have.mmproj_path.is_some() {
@@ -681,6 +708,9 @@ impl Harness {
     /// of its files. A model that only another app holds is refused in plain
     /// words.
     pub async fn remove_model(&self, model_id: &str) -> anyhow::Result<()> {
+        if crate::custom::is_custom_id(model_id) {
+            return self.remove_custom_model(model_id, true).await;
+        }
         let catalog = self.catalog();
         let entry = catalog.get(model_id).ok_or_else(|| anyhow!("unknown model {model_id:?}"))?;
         let copies: Vec<InstalledModel> =

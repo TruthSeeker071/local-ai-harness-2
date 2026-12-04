@@ -13,6 +13,7 @@
 pub mod agents;
 pub mod catalog;
 pub mod controls;
+pub mod custom;
 pub mod engine;
 pub mod eval;
 pub mod feedback;
