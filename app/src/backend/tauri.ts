@@ -130,6 +130,10 @@ export class TauriBackend implements Backend {
     await invoke("write_e2e_result", { result });
   }
 
+  async e2eSnapshot(name: string): Promise<void> {
+    await invoke("e2e_snapshot", { name });
+  }
+
   async quitApp(): Promise<void> {
     await invoke("quit_app");
   }

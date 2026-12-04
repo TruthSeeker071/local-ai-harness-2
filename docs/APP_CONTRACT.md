@@ -63,6 +63,7 @@ Version 2 types (TypeScript mirrors in `app/src/backend/v2types.ts`):
 | `read_attachment` | `path: string` | `Attachment` |
 | `get_e2e_config` | | `{autosend: string \| null, exit_after: boolean}` |
 | `write_e2e_result` | `result: object` | `null` |
+| `e2e_snapshot` | `name: string` (a-z, 0-9, `-`) | `null`; saves `<LAH_E2E_SHOTS>/<name>.png`, does nothing without `LAH_E2E_SHOTS` |
 | `quit_app` | | `null` |
 
 ### Version 2 commands
@@ -224,6 +225,10 @@ Both sides implement it. Release builds ignore every `LAH_*` variable of this se
 - `LAH_APPLE_ROUTER`: Apple router helper to use for `get_router_status` instead of the one next to the executable.
 - `RUST_LOG`: backend log level (logs go to stderr).
 - `LAH_E2E_SNAPSHOT=<absolute path of a .png>`: `write_e2e_result` first saves a PNG of the main window's web content there, rendered by WebKit (`WKWebView takeSnapshot`, macOS only). It needs no Screen Recording permission, unlike `screencapture -l`. A failed snapshot is only logged. During `start_setup` the window is also saved as `<stem>-setup-10.png` and `<stem>-setup-60.png` next to that file when the download first reaches 10% and 60%. The snapshot waits 1.5 s first: a hidden or covered window renders on throttled timers instead of animation frames.
+
+- `LAH_E2E_DRIVE=1`: instead of one autosent message, the UI runs the click-through check of the real screens (`app/src/ui/e2e-drive.ts`, loaded only then). It clicks and types through the page like a person and writes `<data_dir>/e2e-result.json` as `{ok, finished, started, checks: [{name, ok, detail, seconds}]}` after every check. `scripts/live-app-check.sh` runs it with the 2B model; the browser mock runs it with `?drive=1`.
+- `LAH_E2E_SHOTS=<folder>`: where `e2e_snapshot` saves window pictures.
+- `LAH_E2E_MODEL_FILE=<path of a .gguf>`: `pick_model_file` returns this file instead of opening the file window, which a script cannot click. The path is still read, checked and granted the same way.
 
 Example smoke run from `app/` with the dev model hard-linked into `T/models/qwen3.5-2b/` (the same variables work on a bundle built with `--features e2e`; the 2026-11-11 run of the bundle is `docs/screenshots-v2/app/bundle-e2e-*`):
 

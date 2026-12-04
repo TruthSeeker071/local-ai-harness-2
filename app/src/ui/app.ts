@@ -92,7 +92,7 @@ export class App {
     } catch (e) {
       const message = errText(e);
       this.showFatal(message);
-      if (this.e2e.autosend) await this.finishE2e({ ok: false, error: message });
+      if (this.e2e.autosend || this.e2e.drive) await this.finishE2e({ ok: false, error: message });
       return;
     }
     if (this.store.status!.setup_needed) this.showSetup();
@@ -127,12 +127,12 @@ export class App {
         })();
       },
       failed: (message) => {
-        if (this.e2e.autosend) void this.finishE2e({ ok: false, error: `setup failed: ${message}` });
+        if (this.e2e.autosend || this.e2e.drive) void this.finishE2e({ ok: false, error: `setup failed: ${message}` });
       },
     });
     setChildren(this.root, setup.el);
     // The E2E run (LAH_E2E_AUTOSEND) consents to the first-run download by itself.
-    if (this.e2e.autosend) void setup.start();
+    if (this.e2e.autosend || this.e2e.drive) void setup.start();
   }
 
   /**
@@ -222,6 +222,12 @@ export class App {
 
     await this.chat.loadList();
     this.chat.newChat();
+    if (this.e2e.drive) {
+      // Loaded only for the click-through check, so normal runs never load the driver.
+      const { runDrive } = await import("./e2e-drive");
+      await runDrive({ backend: this.backend, quit: this.e2e.exit_after });
+      return;
+    }
     if (this.e2e.autosend) {
       await this.runE2e(this.e2e.autosend, view);
       return;

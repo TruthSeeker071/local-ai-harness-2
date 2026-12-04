@@ -379,4 +379,6 @@ export interface AttachmentData {
 export interface E2eConfig {
   autosend: string | null;
   exit_after: boolean;
+  /** Run the click-through check of the real screens (app/src/ui/e2e-drive.ts). */
+  drive?: boolean;
 }

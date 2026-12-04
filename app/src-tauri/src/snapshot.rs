@@ -18,6 +18,20 @@ pub fn snapshot_path() -> Option<PathBuf> {
     std::env::var_os(SNAPSHOT_ENV).filter(|p| !p.is_empty()).map(PathBuf::from)
 }
 
+/// Folder the click-through check saves its window pictures in.
+pub const SHOTS_ENV: &str = "LAH_E2E_SHOTS";
+
+/// The `LAH_E2E_SHOTS` folder, when set.
+pub fn shots_dir() -> Option<PathBuf> {
+    std::env::var_os(SHOTS_ENV).filter(|p| !p.is_empty()).map(PathBuf::from)
+}
+
+/// A snapshot name for `e2e_snapshot`: 1 to 64 of a-z, 0-9 and `-`, so it
+/// can never leave the shots folder.
+pub fn valid_shot_name(name: &str) -> bool {
+    (1..=64).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
 /// `<dir>/<stem>-<suffix>.png`, a snapshot file next to `base`.
 pub fn sibling_path(base: &Path, suffix: &str) -> PathBuf {
     let stem = base.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "snapshot".to_string());
@@ -94,6 +108,8 @@ mod tests {
     #[test]
     fn sibling_path_keeps_the_folder_and_stem() {
         let base = Path::new("/tmp/shots/app-e2e-answer.png");
+        assert!(valid_shot_name("01-answer"));
+        assert!(!valid_shot_name("../x") && !valid_shot_name("") && !valid_shot_name("A"));
         assert_eq!(sibling_path(base, "setup-10"), PathBuf::from("/tmp/shots/app-e2e-answer-setup-10.png"));
     }
 }

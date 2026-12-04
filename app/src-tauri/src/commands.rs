@@ -405,6 +405,9 @@ pub struct E2eConfig {
     pub autosend: Option<String>,
     /// `LAH_E2E_EXIT=1`: quit after writing the result.
     pub exit_after: bool,
+    /// `LAH_E2E_DRIVE=1`: the UI runs its click-through check of the real
+    /// screens (app/src/ui/e2e-drive.ts) instead of one autosent message.
+    pub drive: bool,
 }
 
 impl E2eConfig {
@@ -412,6 +415,7 @@ impl E2eConfig {
         E2eConfig {
             autosend: std::env::var("LAH_E2E_AUTOSEND").ok().filter(|s| !s.trim().is_empty()),
             exit_after: std::env::var("LAH_E2E_EXIT").is_ok_and(|v| v.trim() == "1"),
+            drive: std::env::var("LAH_E2E_DRIVE").is_ok_and(|v| v.trim() == "1"),
         }
     }
 }
@@ -435,6 +439,21 @@ pub async fn write_e2e_result(app: AppHandle, state: State<'_, AppState>, result
         }
     }
     files::write_json(&state.data_dir.join("e2e-result.json"), &result).map_err(plain)
+}
+
+/// Click-through check: saves the window as `<LAH_E2E_SHOTS>/<name>.png`.
+/// Does nothing when `LAH_E2E_SHOTS` is not set (release builds without the
+/// `e2e` feature remove it at launch). `name` may only use a-z, 0-9 and `-`.
+#[tauri::command]
+pub async fn e2e_snapshot(app: AppHandle, name: String) -> CmdResult<()> {
+    let Some(dir) = snapshot::shots_dir() else { return Ok(()) };
+    if !snapshot::valid_shot_name(&name) {
+        return Err("a snapshot name uses only a-z, 0-9 and -".to_string());
+    }
+    let path = dir.join(format!("{name}.png"));
+    // Let the UI paint first.
+    tokio::time::sleep(SNAPSHOT_SETTLE).await;
+    snapshot::snapshot_main_window(&app, &path).await.map_err(|e| format!("{e:#}"))
 }
 
 /// Wait before the E2E window snapshot, so the last frame is on screen. Longer

@@ -26,6 +26,11 @@ const TESTING_ENV: &[&str] = &[
     "LAH_E2E_AUTOSEND",
     "LAH_E2E_EXIT",
     "LAH_E2E_SNAPSHOT",
+    // The click-through check: run it, where its pictures go, and the model
+    // file "Choose a file..." returns instead of opening the file window.
+    "LAH_E2E_DRIVE",
+    "LAH_E2E_SHOTS",
+    "LAH_E2E_MODEL_FILE",
     "LAH_DEFAULT_MODEL",
     "LAH_DATA_DIR",
     "LAH_LLAMA_SERVER",
@@ -107,6 +112,7 @@ fn main() {
             commands::read_attachment,
             commands::get_e2e_config,
             commands::write_e2e_result,
+            commands::e2e_snapshot,
             commands::quit_app,
             commands_v2::get_controls,
             commands_v2::save_controls,
@@ -194,8 +200,10 @@ mod tests {
 
         // SAFETY: as above.
         unsafe { apply_testing_env_policy(false) };
-        assert_eq!(commands::E2eConfig::from_env(), commands::E2eConfig { autosend: None, exit_after: false });
+        assert_eq!(commands::E2eConfig::from_env(), commands::E2eConfig { autosend: None, exit_after: false, drive: false });
         assert_eq!(snapshot::snapshot_path(), None);
+        assert_eq!(snapshot::shots_dir(), None);
+        assert!(std::env::var_os("LAH_E2E_MODEL_FILE").is_none());
         assert_ne!(harness_core::paths::app_data_dir(), fake);
         assert_ne!(harness_core::engine::find_llama_server(), Some(fake.clone()));
         assert_ne!(router_status::find_apple_helper(), Some(fake.clone()));

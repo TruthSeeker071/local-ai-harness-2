@@ -140,6 +140,8 @@ export interface Backend extends BackendV2 {
 
   getE2eConfig(): Promise<E2eConfig>;
   writeE2eResult(result: object): Promise<void>;
+  /** Click-through check: saves a picture of the window as <name>.png (does nothing unless the check asked for pictures). */
+  e2eSnapshot(name: string): Promise<void>;
   quitApp(): Promise<void>;
 
   /** Subscribes to every stream's events. Returns an unsubscribe function. */

@@ -43,6 +43,18 @@ pub async fn list_custom_models(state: State<'_, AppState>) -> CmdResult<Vec<Cus
 pub async fn pick_model_file(window: tauri::Window, state: State<'_, AppState>) -> CmdResult<Option<CustomPreview>> {
     use tauri_plugin_dialog::DialogExt;
     let h = state.harness().await?;
+    // Click-through check only: the file window cannot be clicked by a script,
+    // so `LAH_E2E_MODEL_FILE` stands in for the user's choice. Release builds
+    // without the `e2e` feature remove the variable at launch (main.rs).
+    if let Some(path) = std::env::var_os("LAH_E2E_MODEL_FILE").filter(|p| !p.is_empty()).map(PathBuf::from) {
+        let (shown, checked) = (path.clone(), path);
+        let preview = tokio::task::spawn_blocking(move || h.inspect_model_file(&checked))
+            .await
+            .map_err(|e| format!("reading the file failed: {e}"))?
+            .map_err(plain)?;
+        state.grant_model_file(shown);
+        return Ok(Some(preview));
+    }
     let (tx, rx) = tokio::sync::oneshot::channel();
     #[allow(unused_mut)]
     let mut dialog = window.dialog().file().set_title("Choose a model file").add_filter("Model file (.gguf)", &["gguf"]);

@@ -3,7 +3,8 @@
 // one permission request, NeedsDownload for image requests, models and settings.
 //
 // URL switches: ?mock-reset clears saved mock state, ?mock-fail=disk|network makes
-// the setup download fail, ?autosend=<text>&exit=1 drives the E2E flow.
+// the setup download fail, ?autosend=<text>&exit=1 drives the E2E flow,
+// ?drive=1 runs the click-through check (app/src/ui/e2e-drive.ts).
 
 import * as mockBrain from "./mock-v2/brain";
 import type { MockV2Context } from "./mock-v2/context";
@@ -700,12 +701,16 @@ export class MockBackend implements Backend {
   }
 
   async getE2eConfig(): Promise<E2eConfig> {
-    return { autosend: this.params.get("autosend"), exit_after: this.params.get("exit") === "1" };
+    return { autosend: this.params.get("autosend"), exit_after: this.params.get("exit") === "1", drive: this.params.get("drive") === "1" };
   }
 
   async writeE2eResult(result: object): Promise<void> {
     console.info("[mock] e2e result", result);
     (window as unknown as { __lahE2eResult?: object }).__lahE2eResult = result;
+  }
+
+  async e2eSnapshot(name: string): Promise<void> {
+    console.info("[mock] e2e snapshot", name);
   }
 
   async quitApp(): Promise<void> {
