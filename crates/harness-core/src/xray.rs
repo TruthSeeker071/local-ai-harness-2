@@ -242,7 +242,10 @@ pub async fn build_dial_with(
 ///
 /// llama-server (b11476) adds repeated `--control-vector-scaled` flags
 /// together, the same as its comma-separated form. It splits each value at
-/// commas, so a dial whose path contains a comma is skipped with a warning.
+/// commas and each item at every ':' (more than one ':' is refused, and the
+/// engine then does not start), so a dial whose path contains a comma or a
+/// ':' is skipped with a warning. On Windows the paths are therefore relative
+/// to the data folder (llama-server's working folder there), with no drive letter.
 pub fn dial_args(dials: &[(PathBuf, f32, u32, u32)]) -> Vec<String> {
     let mut args = Vec::new();
     let mut range: Option<(u32, u32)> = None;
@@ -251,8 +254,8 @@ pub fn dial_args(dials: &[(PathBuf, f32, u32, u32)]) -> Vec<String> {
             continue;
         }
         let shown = path.to_string_lossy();
-        if shown.contains(',') {
-            tracing::warn!(path = %shown, "skipping a brain dial whose file path contains a comma (llama-server cannot read it)");
+        if shown.contains([',', ':']) {
+            tracing::warn!(path = %shown, "skipping a brain dial whose file path contains a comma or a colon (llama-server cannot read it)");
             continue;
         }
         args.push("--control-vector-scaled".to_string());

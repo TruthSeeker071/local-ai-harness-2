@@ -136,6 +136,18 @@ fn dial_args_swapped_range_and_comma_paths() {
     );
 }
 
+/// llama-server b11476 splits each `FILE:STRENGTH` at every ':' and refuses
+/// three parts, so a Windows path ("C:\\...") would stop the engine from
+/// starting at all. Such a path is skipped; a relative one goes through.
+#[test]
+fn dial_args_skip_paths_with_a_colon() {
+    let dials = vec![
+        (PathBuf::from(r"C:\Users\me\AppData\Roaming\app\dials\a.gguf"), 1.0, 2, 3),
+        (PathBuf::from("dials/b.gguf"), 0.5, 4, 5),
+    ];
+    assert_eq!(dial_args(&dials), vec!["--control-vector-scaled", "dials/b.gguf:0.5", "--control-vector-layer-range", "4", "5"]);
+}
+
 // ---------------------------------------------------------------- request checks (no tool is started)
 
 #[tokio::test]

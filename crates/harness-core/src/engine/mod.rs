@@ -181,6 +181,13 @@ impl LlamaServer {
         // console window opens next to the (GUI) app.
         #[cfg(windows)]
         command.creation_flags(0x0800_0000);
+        // Windows: brain dial files are named relative to the data folder (the
+        // log folder's parent), because a drive letter's ':' breaks llama-server's
+        // FILE:STRENGTH (see xray::dial_args).
+        #[cfg(windows)]
+        if let Some(dir) = log_path.parent().and_then(Path::parent).filter(|d| d.is_dir()) {
+            command.current_dir(dir);
+        }
         let mut child = command.spawn().with_context(|| format!("starting {}", binary.display()))?;
         #[cfg(unix)]
         let watchdog = child.id().and_then(spawn_watchdog);

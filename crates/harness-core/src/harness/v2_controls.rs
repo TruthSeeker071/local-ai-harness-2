@@ -288,6 +288,11 @@ impl Harness {
                 plan.notes.push(format!("The brain dial {} was skipped: its file is missing from the dials folder.", dial.name));
                 continue;
             };
+            // Windows: "C:\..." has a ':', which llama-server's FILE:STRENGTH
+            // cannot carry, so name the file from the data folder, which is
+            // llama-server's working folder there (engine::LlamaServer::start).
+            #[cfg(windows)]
+            let path = path.strip_prefix(&self.cfg.data_dir).map(Path::to_path_buf).unwrap_or(path);
             files.push((path, setting.strength, dial.layer_start, dial.layer_end));
             plan.applied.push(AppliedDial { dial_id: dial.id.clone(), name: dial.name.clone(), strength: setting.strength });
         }
