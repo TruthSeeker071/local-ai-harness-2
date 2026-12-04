@@ -5,6 +5,10 @@ import type { Capability, ModelRow } from "../../backend";
 import type { TaskKind } from "../../backend/types";
 import { h } from "../dom";
 import { fitLabel, fmtBytes } from "../format";
+import { addModelButton } from "../models/add";
+import { downloadBlock } from "../models/get";
+import { manageModel } from "../models/manage";
+import { modelsManager } from "../models/manager";
 import { vicon } from "../views/icons";
 import { shell } from "../views/shell";
 import { liveSection, type Ctx, type LiveSection } from "./ctx";
@@ -44,7 +48,7 @@ export function pinWarning(id: string): string | null {
   const m = hub.models.find((x) => x.id === id);
   if (!m) return null;
   if (m.fit === "no_fit") return `${m.name} does not fit this Mac, so the app will keep picking automatically.`;
-  if (!m.installed) return `${m.name} is not downloaded yet. Until it is, the app picks automatically. Download it in Settings.`;
+  if (!m.installed) return `${m.name} is not downloaded yet. Until it is, the app picks automatically. Use the Download button on its card under "The models" below.`;
   return null;
 }
 
@@ -52,7 +56,7 @@ export function pinWarning(id: string): string | null {
 export function modelOption(m: ModelRow, current: string | null): HTMLElement {
   return h("option", {
     value: m.id,
-    text: `${m.name}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`,
+    text: `${m.name}${m.custom ? " (your model)" : ""}${m.installed ? "" : " (not downloaded)"}${m.fit === "no_fit" ? " (too big for this Mac)" : ""}`,
     selected: m.id === current,
     disabled: m.fit === "no_fit" && m.id !== current,
   });
@@ -97,6 +101,7 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
       { class: "model-card-head" },
       h("strong", { class: "model-card-name", text: m.name }),
       h("span", { class: `tag${m.installed ? " installed" : ""}`, text: m.installed ? "On this Mac" : "Not downloaded" }),
+      m.custom ? h("span", { class: "tag mine", text: "Your model" }) : null,
       m.is_default ? h("span", { class: "tag default", text: "Default" }) : null,
     ),
     h(
@@ -125,6 +130,8 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
         h("dd", { class: "mono", text: m.id }),
       ),
     ),
+    !m.installed && m.can_download ? downloadBlock(m) : null,
+    m.custom && modelsManager.custom(m.id) ? manageModel(ctx.backend, modelsManager.custom(m.id)!, m.installed) : null,
     switchControl("Never use this model", blocked, (v) => {
       ctx.draft.models.blocked = ctx.draft.models.blocked.filter((x) => x !== m.id);
       if (v) ctx.draft.models.blocked.push(m.id);
@@ -153,6 +160,7 @@ export function modelsSection(ctx: Ctx): LiveSection {
         h("p", { class: "muted small", text: "Automatic is usually best: the app weighs your priorities for every message." }),
         h("div", { class: "pin-grid" }, TASKS.map((t) => pinRow(ctx, t))),
         h("h3", { class: "sub-title", text: "The models" }),
+        h("p", { class: "model-add-line" }, addModelButton(ctx.backend), h("span", { class: "muted small", text: "Use a model file you already have, or one from a Hugging Face link. It then shows up here and can be chosen above." })),
         models.length
           ? h("ul", { class: "model-cards" }, models.map((m) => modelCard(ctx, m)))
           : h("p", { class: "empty-note", text: "The model list is not available yet." }),

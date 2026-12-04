@@ -8,6 +8,7 @@ import { h, setChildren } from "../dom";
 import { fmtBytes, fmtRam } from "../format";
 import { shell } from "../views/shell";
 import { glyph } from "../assistants/glyphs";
+import { getItButton } from "../models/get";
 import { debounce, liveSection, type Ctx, type LiveSection } from "./ctx";
 import { exportable, knobFor, taskName, withSectionDefaults } from "./model";
 import { hub } from "./store";
@@ -174,6 +175,14 @@ class WhatIfPreview {
     void this.run();
   }
 
+  /** A better model that is not downloaded: say so and offer it. */
+  private getIt(w: WhatIf | null): HTMLElement | null {
+    const alt = w?.if_downloaded;
+    const row = alt ? hub.models.find((m) => m.id === alt.model_id) : undefined;
+    if (!alt || !row || row.installed) return null;
+    return h("div", { class: "wi-getit" }, h("span", { class: "small", text: `${alt.name} would answer this better, but it is not downloaded.` }), getItButton(row));
+  }
+
   private samples(): Sample[] {
     const text = this.customInput.value.trim();
     return text ? [...SAMPLES, { id: "custom", label: "Your message", icon: "pen", req: { text, attachments: [], history_tokens: 0 } }] : SAMPLES;
@@ -259,6 +268,7 @@ class WhatIfPreview {
                     ]
                   : h("div", { class: "wi-col" }, h("span", { class: "wi-label", text: "Would use" }), h("span", { class: "wi-model", text: pickName(r.now!) })),
               ),
+          this.getIt(r.next),
           details,
         );
       }),

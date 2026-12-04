@@ -17,6 +17,7 @@ import { e2eXray } from "./e2e";
 import { historyView } from "./history";
 import { icon } from "./icons";
 import { PermissionDialog } from "./permission";
+import { modelsManager } from "./models/manager";
 import { SettingsDrawer } from "./settings";
 import { SetupView } from "./setup";
 import { Sidebar, type NavItem } from "./sidebar";
@@ -67,6 +68,7 @@ export class App {
   /** Loads the status and shows the right screen. */
   async start(): Promise<void> {
     hub.attach(this.backend);
+    modelsManager.attach(this.backend);
     shell.store = this.store;
     shell.openSettings = () => this.settings.open();
     shell.go = (id) => this.go(id);
