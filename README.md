@@ -108,7 +108,7 @@ APPLE_SIGNING_IDENTITY="-" npm run tauri build -- --bundles app \
   --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'   # local bundle, ad-hoc signed
 ```
 
-The bundle lands in `target/release/bundle/macos/Local AI Harness 2.app`, with `llama-server`, `lah-brain` and `lah-apple-router` in `Contents/MacOS` and the llama.cpp dylibs in `Contents/Frameworks`. Ad-hoc signatures carry no Team ID, so a local bundle turns the hardened runtime off (see `docs/RELEASING.md`). The build checked on 2026-11-11 is kept in `dist/Local AI Harness 2.app` (git-ignored, 51 MB); it opens only on the Mac that built it. `scripts/release-mac.sh` makes the same local build, or a signed and notarized one with Apple credentials.
+The bundle lands in `target/release/bundle/macos/Local AI Harness 2.app`, with `llama-server`, `lah-brain` and `lah-apple-router` in `Contents/MacOS` and the llama.cpp dylibs in `Contents/Frameworks`. Ad-hoc signatures carry no Team ID, so a local bundle turns the hardened runtime off (see `docs/RELEASING.md`). The build checked on 2026-12-04 is kept in `dist/Local AI Harness 2.app` (git-ignored, 51 MB); it opens only on the Mac that built it. `scripts/release-mac.sh` makes the same local build, or a signed and notarized one with Apple credentials.
 
 ## How it shares version 1's models
 
@@ -151,7 +151,7 @@ scripts/live-app-check.sh                                                  # cli
 
 Live tests (engine, X-ray, brain scan, brain dials, harness, orchestrator, CLI) need `qwen3.5-2b` (version 1's models folder, or `LAH_DEV_MODEL=<path to the .gguf>`) and the bundled llama-server; without the model they print a note and return early. Use the bundled llama-server (build 11476): Homebrew's older build makes one CLI live test time out. Three tests are ignored on purpose (a public web fetch, a real Hugging Face download, a speed measurement): `cargo test --workspace -- --ignored` runs them.
 
-Last full run: 2026-11-11, on the 16 GB M1 Pro with the bundled llama-server and qwen3.5-2b present, so every live test ran: **`cargo test --workspace`: 469 passed, 0 failed, 3 ignored** (harness-core 432, harness2 CLI 7, app backend 30). **`npm test`: 30 passed, 0 failed.** `npm run build` passes. The ad-hoc app bundle passed `codesign --verify --deep --strict`, and a smoke run of the bundle (built with `--features e2e`, temp data folder, the 2B) answered "The capital of France is Paris." with all nine X-ray steps and word chances (first word "The" at 98%): `docs/screenshots-v2/app/bundle-e2e-answer.png` and `bundle-e2e-result.json`.
+Last full run: 2026-12-04, on the 16 GB M1 Pro with the bundled llama-server and qwen3.5-2b present, so every live test ran: **`cargo test --workspace`: 514 passed, 0 failed, 3 ignored.** **`npm test`: 37 passed, 0 failed.** `npm run build` passes. **`scripts/ci-smoke.sh` on the 2B: all 8 steps passed** (scan, add-model, models, test-model, run, X-ray with 9 steps, brain scan, brain dial). **`scripts/live-app-check.sh`: 14 of 14 checks passed** in the real app window (`docs/screenshots-v2/real-app/`). `cargo check` of harness-core and harness-cli for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu` is clean. The ad-hoc app bundle passed `codesign --verify --deep --strict` and is kept in `dist/`. One live test is flaky: once in three full runs, the 2B with thinking on wrote 16,000 word pieces of notes for "What is 2+2?" and no answer (the app has no cap on thinking length); it passed when run again.
 
 ## Documentation
 
