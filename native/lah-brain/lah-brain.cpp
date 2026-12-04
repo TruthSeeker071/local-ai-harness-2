@@ -1906,6 +1906,12 @@ int main(int argc, char ** argv) {
             throw BadRequest("the request must be a JSON object");
         }
         llama_backend_init();
+#if defined(_WIN32) || defined(__linux__)
+        // The llama.cpp release builds for these systems keep each backend (the
+        // CPU variants, Vulkan, CUDA) in its own library next to this program
+        // and load them on request. (The macOS build links its backends.)
+        ggml_backend_load_all();
+#endif
         ggml_cpu_init();
         std::string result = cmd == "scan" ? cmd_scan(req) : cmd_steer(req);
         emit_result(result);

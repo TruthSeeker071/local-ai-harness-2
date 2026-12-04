@@ -7,6 +7,7 @@
     ],
     "externalBin": [
       "binaries/llama-server",
+      "binaries/lah-brain",
       "binaries/linux/libggml-base.so.0",
       "binaries/linux/libggml-cpu-alderlake.so",
       "binaries/linux/libggml-cpu-cannonlake.so",
