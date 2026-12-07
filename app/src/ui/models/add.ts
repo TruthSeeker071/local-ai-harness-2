@@ -12,6 +12,7 @@ import { modelsManager } from "./manager";
 import { testBox } from "./manage";
 import { kindWords, precisionWords } from "./words";
 import "../../styles/models.css";
+import { MACHINE } from "../machine";
 
 type Tab = "file" | "link";
 
@@ -84,13 +85,13 @@ export function openAddModel(backend: Backend, opener?: HTMLElement | null): voi
               body.querySelector<HTMLElement>(`#am-tab-${n}-${t}`)?.focus();
             },
           },
-          t === "file" ? "A file on this Mac" : "A Hugging Face link",
+          t === "file" ? "A file on this " + MACHINE : "A Hugging Face link",
         ),
       ),
     );
 
   const safety = () =>
-    h("p", { class: "am-safety small" }, icon("info", 14), h("span", { text: "Only add model files from sources you trust. The app runs the model on this Mac and nothing is sent anywhere, but a model from a stranger can still write misleading or harmful text." }));
+    h("p", { class: "am-safety small" }, icon("info", 14), h("span", { text: "Only add model files from sources you trust. The app runs the model on this " + MACHINE + " and nothing is sent anywhere, but a model from a stranger can still write misleading or harmful text." }));
 
   // ---- file tab ----
   const fileTab = (): HTMLElement => {
@@ -205,7 +206,7 @@ export function openAddModel(backend: Backend, opener?: HTMLElement | null): voi
       ["Kind", kindWords(p.info)],
       ["Size", fmtBytes(p.size_bytes)],
       ["Precision", precisionWords(p.info.quant_label)],
-      ["Fits this Mac?", h("span", null, h("span", { class: `badge ${fitOk ? "ok" : p.fit === "no_fit" ? "warn" : "changed"}`, text: fitLabel(p.fit) }), " ", p.fit_explain)],
+      ["Fits this " + MACHINE + "?", h("span", null, h("span", { class: `badge ${fitOk ? "ok" : p.fit === "no_fit" ? "warn" : "changed"}`, text: fitLabel(p.fit) }), " ", p.fit_explain)],
       ["Speed", speed],
       ["License", p.license ?? "Not stated in the file"],
     ];
@@ -231,7 +232,7 @@ export function openAddModel(backend: Backend, opener?: HTMLElement | null): voi
             "label",
             { class: "check-row small am-consent", for: consentId },
             consent,
-            h("span", { text: `I trust this source and agree to download ${fmtBytes(p.size_bytes)} from huggingface.co to this Mac.` }),
+            h("span", { text: `I trust this source and agree to download ${fmtBytes(p.size_bytes)} from huggingface.co to this ${MACHINE}.` }),
           )
         : null,
       isLink && lowDisk ? h("p", { class: "warn-text small" }, icon("alert", 13), ` Not enough free disk space for this download: ${fmtBytes(p.size_bytes)} needed (plus about 2 GB kept spare), ${fmtBytes(hw!.free_disk_bytes)} free.`) : null,
@@ -348,7 +349,7 @@ export function openAddModel(backend: Backend, opener?: HTMLElement | null): voi
     setChildren(
       body,
       h("p", { class: "am-done" }, icon("check", 18), h("span", { text: `${m.name} is added. You can pick it for a kind of message in Controls, under Models.` })),
-      h("p", { class: "muted small", text: "Test it now to see that it loads and how fast it writes on this Mac." }),
+      h("p", { class: "muted small", text: "Test it now to see that it loads and how fast it writes on this " + MACHINE + "." }),
       testBox(backend, m, installed),
       h("div", { class: "modal-actions" }, h("button", { class: "btn primary", type: "button", onclick: () => close() }, "Done")),
     );

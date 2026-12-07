@@ -12,6 +12,7 @@ import { aboutSecs, buildEstimateSecs, chatModels } from "./data";
 import { helpButton, labelWithHelp } from "./explain";
 import { CANCELLED, type Running, errText, withProgress } from "./run";
 import { TEMPLATES } from "./templates";
+import { MACHINE } from "../machine";
 
 /** What the person typed so far (examples as one per line). */
 export interface WizardDraft {
@@ -380,7 +381,7 @@ export function mountWizard(el: HTMLElement, backend: Backend, models: ModelRow[
       stepBody,
       h("p", { class: "bx-sub" }, "The model reads every example, then we measure, layer by layer, how its internal numbers differ between your two sets. That difference becomes the dial. ", helpButton("dial")),
       summary,
-      h("p", { class: "muted small" }, `This takes ${aboutSecs(est)} on this Mac and stays on your computer. Bigger models may pause the chat while they build.`),
+      h("p", { class: "muted small" }, `This takes ${aboutSecs(est)} on this ${MACHINE} and stays on your computer. Bigger models may pause the chat while they build.`),
       h("div", { class: "bx-actions" }, buildBtn),
       area,
       h("p", { class: "muted small" }, labelWithHelp("When it is done, you can try it at different strengths before using it.", "strength")),

@@ -9,6 +9,7 @@ import { icon } from "../icons";
 import { shell } from "../views/shell";
 import { modelsManager, type DlState } from "./manager";
 import "../../styles/models.css";
+import { MACHINE } from "../machine";
 
 /** How much free disk the app keeps spare after a download. */
 const SPARE_BYTES = 2e9;
@@ -33,16 +34,16 @@ function diskMessage(m: ModelRow): { text: string; ok: boolean } | null {
   if (free < m.size_bytes + SPARE_BYTES) {
     return { ok: false, text: `Not enough free disk space: this needs ${fmtBytes(m.size_bytes)} (and the app keeps about 2 GB spare) but only ${fmtBytes(free)} is free. Free up some space first.` };
   }
-  return { ok: true, text: `Uses ${fmtBytes(m.size_bytes)} of the ${fmtBytes(free)} free on this Mac.` };
+  return { ok: true, text: `Uses ${fmtBytes(m.size_bytes)} of the ${fmtBytes(free)} free on this ${MACHINE}.` };
 }
 
 function tooBigText(m: ModelRow): string {
   const budget = shell.store?.status?.hardware.ai_budget_bytes;
-  if (!budget) return "Too big for this Mac, so no download is offered because it could not run here.";
+  if (!budget) return "Too big for this " + MACHINE + ", so no download is offered because it could not run here.";
   // The file size alone can be under the budget: the model also needs working memory while it answers.
   return m.size_bytes >= budget
-    ? `Too big for this Mac: the model alone is about ${fmtBytes(m.size_bytes)}, more than the ${fmtBytes(budget)} this Mac lets AI use. No download is offered because it could not run here.`
-    : `Too big for this Mac: the model is about ${fmtBytes(m.size_bytes)}, and with the working memory it needs while answering it would not fit in the ${fmtBytes(budget)} this Mac lets AI use. No download is offered because it could not run here.`;
+    ? `Too big for this ${MACHINE}: the model alone is about ${fmtBytes(m.size_bytes)}, more than the ${fmtBytes(budget)} this ${MACHINE} lets AI use. No download is offered because it could not run here.`
+    : `Too big for this ${MACHINE}: the model is about ${fmtBytes(m.size_bytes)}, and with the working memory it needs while answering it would not fit in the ${fmtBytes(budget)} this ${MACHINE} lets AI use. No download is offered because it could not run here.`;
 }
 
 function progressEl(st: DlState, size: number): HTMLElement {
@@ -74,7 +75,7 @@ export function downloadBlock(m: ModelRow, withFacts = false): HTMLElement {
   const draw = () => {
     const st = modelsManager.state(m.id);
     const children: (HTMLElement | null)[] = [];
-    const facts = [fmtBytes(m.size_bytes), `${fitLabel(m.fit)} on this Mac`, m.est_tokens_per_sec ? `about ${Math.round(m.est_tokens_per_sec)} word pieces a second` : ""].filter(Boolean);
+    const facts = [fmtBytes(m.size_bytes), `${fitLabel(m.fit)} on this ${MACHINE}`, m.est_tokens_per_sec ? `about ${Math.round(m.est_tokens_per_sec)} word pieces a second` : ""].filter(Boolean);
     if (withFacts) children.push(h("p", { class: "dl-line", text: facts.join(" · ") }));
     children.push(licenseLine(m));
     if (m.fit === "no_fit") {

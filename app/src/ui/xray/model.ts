@@ -5,6 +5,7 @@
 import type { Decision, Reply } from "../../backend";
 import type { ScoreRow, Scoreboard, StepKind, TokenAlt, TokenInfo, Trace, TraceStep } from "../../backend/v2types";
 import type { AnswerBranch, AssistantMessage } from "../state";
+import { MACHINE } from "../machine";
 
 /** One version of an answer: 0 is the original, n is branches[n - 1]. */
 export interface AnswerVersion {
@@ -301,7 +302,7 @@ export function scoreboardFromDecision(d: Decision, modelName: (id: string) => s
 
 /** Plain names for the steps, used when a step arrives without a title and in the live strip. */
 export const STEP_WORDS: Record<StepKind, string> = {
-  machine: "Checked this Mac",
+  machine: "Checked this " + MACHINE,
   task: "Understood the request",
   choose: "Chose a model",
   memory: "Planned the memory",

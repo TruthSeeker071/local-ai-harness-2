@@ -68,7 +68,7 @@ pub async fn pick_model_file(window: tauri::Window, state: State<'_, AppState>) 
     let Some(picked) = rx.await.map_err(|_| "the file picker closed unexpectedly".to_string())? else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|_| "that file cannot be opened; choose a file on this Mac".to_string())?;
+    let path = picked.into_path().map_err(|_| format!("that file cannot be opened; choose a file on this {}", harness_core::hardware::machine_word()))?;
     let (shown, checked) = (path.clone(), path);
     let preview = tokio::task::spawn_blocking(move || h.inspect_model_file(&checked))
         .await

@@ -38,9 +38,10 @@ fn gb(bytes: u64) -> f64 {
 fn plain_fit(verdict: FitVerdict, reason: &str, need: u64, hw: &HardwareSnapshot) -> String {
     match verdict {
         FitVerdict::Comfortable => format!(
-            "Fits comfortably: needs about {:.1} of the {:.1} GB this Mac can use for AI.",
+            "Fits comfortably: needs about {:.1} of the {:.1} GB this {} can use for AI.",
             gb(need),
-            gb(hw.ai_budget_bytes)
+            gb(hw.ai_budget_bytes),
+            crate::hardware::machine_word()
         ),
         FitVerdict::Tight => format!(
             "A tight fit: needs about {:.1} of {:.1} GB, so other big apps may slow it down.",
@@ -354,7 +355,7 @@ impl Harness {
             warnings.push("The details of this file are read after it is downloaded, so the fit and speed here are rough guesses from its size.".to_string());
         }
         if !report.verdict.fits() {
-            warnings.push("It does not fit in this Mac's memory, so it cannot run here.".to_string());
+            warnings.push(format!("It does not fit in this {}'s memory, so it cannot run here.", crate::hardware::machine_word()));
         } else if report.verdict == FitVerdict::Tight {
             warnings.push("It fits, but only just. Close other big apps before using it.".to_string());
         }

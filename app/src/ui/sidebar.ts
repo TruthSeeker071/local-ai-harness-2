@@ -11,6 +11,7 @@ import { icon } from "./icons";
 import type { Store } from "./state";
 import { vicon, type ViewIconName } from "./views/icons";
 import type { ViewId } from "./views/registry";
+import { MACHINE, MOD_KEY } from "./machine";
 
 /** A navigation entry. */
 export interface NavItem {
@@ -33,7 +34,7 @@ export interface SidebarHost {
 export class Sidebar {
   readonly el: HTMLElement;
   private listEl = h("ul", { class: "conv-list" });
-  private cardEl = h("div", { class: "machine-card", role: "group", "aria-label": "This Mac" });
+  private cardEl = h("div", { class: "machine-card", role: "group", "aria-label": "This " + MACHINE });
   private navEl = h("ul", { class: "view-list" });
   /** Conversation id whose delete is waiting for confirmation. */
   private confirming: string | null = null;
@@ -51,7 +52,7 @@ export class Sidebar {
       {
         class: "btn small new-chat",
         type: "button",
-        title: "New chat (Command N)",
+        title: "New chat (" + MOD_KEY + " N)",
         onclick: () => {
           this.chat.newChat();
           this.host.go("chat");
@@ -63,14 +64,14 @@ export class Sidebar {
     );
     const settingsBtn = h(
       "button",
-      { class: "btn small app-settings-btn", type: "button", title: "App settings (Command ,)", onclick: () => this.host.openSettings() },
+      { class: "btn small app-settings-btn", type: "button", title: "App settings (" + MOD_KEY + " ,)", onclick: () => this.host.openSettings() },
       vicon("gear", 15),
       "App settings",
     );
     this.el = h(
       "aside",
       { class: "sidebar", "aria-label": "Navigation" },
-      h("div", { class: "brand" }, h("span", { class: "brand-mark", "aria-hidden": "true" }, "2"), h("div", { class: "brand-text" }, h("span", { class: "brand-name", text: "Local AI Harness 2" }), h("span", { class: "brand-sub", text: "Private AI on this Mac, with an X-ray" }))),
+      h("div", { class: "brand" }, h("span", { class: "brand-mark", "aria-hidden": "true" }, "2"), h("div", { class: "brand-text" }, h("span", { class: "brand-name", text: "Local AI Harness 2" }), h("span", { class: "brand-sub", text: "Private AI on this " + MACHINE + ", with an X-ray" }))),
       h("nav", { class: "view-nav", "aria-label": "Screens" }, this.navEl),
       h("div", { class: "sidebar-top" }, h("h2", { class: "chats-head", text: "Chats" }), newChat),
       h("nav", { class: "conv-nav", "aria-label": "Chat history" }, this.listEl),
@@ -224,7 +225,7 @@ export class Sidebar {
   private renderCard(): void {
     const s = this.store.status;
     if (!s) {
-      setChildren(this.cardEl, h("div", { class: "muted small", text: "Checking this Mac..." }));
+      setChildren(this.cardEl, h("div", { class: "muted small", text: "Checking this " + MACHINE + "..." }));
       return;
     }
     const hw = s.hardware;
@@ -251,7 +252,7 @@ export class Sidebar {
     const id = s.loaded_model ?? s.default_model?.model_id;
     const row = id ? this.store.models.find((m) => m.id === id) : undefined;
     if (!row || !row.speed_measured || row.est_tokens_per_sec === null) return null;
-    return h("span", { title: `Writing speed of ${row.name}, measured on this Mac`, text: fmtTps(row.est_tokens_per_sec) });
+    return h("span", { title: `Writing speed of ${row.name}, measured on this ${MACHINE}`, text: fmtTps(row.est_tokens_per_sec) });
   }
 }
 

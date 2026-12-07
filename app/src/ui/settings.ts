@@ -12,6 +12,7 @@ import { manageModel } from "./models/manage";
 import { modelsManager } from "./models/manager";
 import type { Store } from "./state";
 import { toast } from "./toast";
+import { MACHINE } from "./machine";
 
 const ROUTERS: { value: RouterChoice; label: string; help: string }[] = [
   { value: "off", label: "Simple rules", help: "Fastest. Reads the message for clear signs (code, images, long files) and nothing more." },
@@ -195,7 +196,7 @@ export class SettingsDrawer {
           this.renderFoot();
         }),
       ),
-      this.section("Models on this Mac", "The app picks among these for every message. Downloads happen only when you agree.", h("p", { class: "model-add-line" }, addModelButton(this.backend), h("span", { class: "muted small", text: "A model file you already have, or a Hugging Face link." })), this.modelsEl, this.speedEl()),
+      this.section("Models on this " + MACHINE, "The app picks among these for every message. Downloads happen only when you agree.", h("p", { class: "model-add-line" }, addModelButton(this.backend), h("span", { class: "muted small", text: "A model file you already have, or a Hugging Face link." })), this.modelsEl, this.speedEl()),
     );
     this.renderModels();
     this.renderFoot();
@@ -267,7 +268,7 @@ export class SettingsDrawer {
     const d = this.draft!;
     setChildren(
       this.routerBox,
-      ROUTERS.map((r) => {
+      ROUTERS.filter((r) => r.value !== "apple_foundation" || MACHINE === "Mac" || d.router === r.value).map((r) => {
         const id = `router-${r.value}`;
         const input = h("input", { type: "radio", name: "router", id, value: r.value, checked: d.router === r.value });
         input.addEventListener("change", () => {
@@ -375,7 +376,7 @@ export class SettingsDrawer {
 
   private modelRow(m: ModelRow): HTMLElement {
     const tags = [
-      m.installed ? h("span", { class: "tag installed", text: m.custom ? "On this Mac" : "Installed" }) : null,
+      m.installed ? h("span", { class: "tag installed", text: m.custom ? "On this " + MACHINE : "Installed" }) : null,
       m.custom ? h("span", { class: "tag mine", text: "Your model" }) : null,
       m.is_default ? h("span", { class: "tag default", text: "Default" }) : null,
       m.roles.includes("router") ? h("span", { class: "tag", text: "Router" }) : null,

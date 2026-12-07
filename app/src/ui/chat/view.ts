@@ -12,6 +12,7 @@ import type { ChatController, ChatUi } from "./controller";
 import { AssistantMessageView, type MessageActions, type Part, UserMessageView, messageView } from "./message";
 import { closeWhy } from "./why";
 import { ChatDialsButton } from "../brain/chatdials";
+import { MACHINE } from "../machine";
 
 /** Messages rendered at first and added per "Show earlier messages" click. */
 const PAGE = 40;
@@ -175,7 +176,7 @@ export class ChatView implements ChatUi {
       "div",
       { class: "empty" },
       h("h1", { class: "empty-title", text: "What can I help with?" }),
-      h("p", { class: "empty-text", text: "Everything runs on this Mac. The app picks the right model for each message and brings in helpers when a task needs them. After any answer, press X-ray to see how it was made." }),
+      h("p", { class: "empty-text", text: "Everything runs on this " + MACHINE + ". The app picks the right model for each message and brings in helpers when a task needs them. After any answer, press X-ray to see how it was made." }),
       h(
         "div",
         { class: "suggestions" },

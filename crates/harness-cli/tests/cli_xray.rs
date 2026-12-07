@@ -68,8 +68,9 @@ fn xray_prints_the_steps_and_the_five_parts_in_plain_words() {
     let out = xray(dir.path(), &server, &[]);
     assert!(out.status.success());
     let text = String::from_utf8_lossy(&out.stdout);
+    let checked = format!("> Checked this {}:", harness_core::hardware::machine_word());
     for line in [
-        "> Checked this Mac:",
+        checked.as_str(),
         "> Sorted your message:",
         "> Chose a model:",
         "> Planned memory use:",

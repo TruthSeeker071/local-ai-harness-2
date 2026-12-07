@@ -41,7 +41,7 @@ Two labs sit next to them: **Compare** (the same message with two setups, side b
 
 ## Windows and Linux
 
-The code builds for Windows and Linux, and GitHub Actions (`.github/workflows/ci.yml`) builds and tests the Windows version (Rust tests, UI tests, and a smoke test that loads a small model) and the Linux version. **The Windows build has not run on real Windows hardware here**: on this Mac it was only type-checked (`cargo check` for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`). The Linux app build is information only in CI. See `docs/WINDOWS.md`.
+GitHub Actions (`.github/workflows/ci.yml`) builds and tests the Windows and Linux versions on every push. The Windows job first passed from start to finish on 2026-12-04, on a GitHub Windows machine with no graphics card: the Rust tests (445 passed), the UI tests, a smoke test that loads a small real model (add it, test it, answer a question, X-ray, brain scan, build a brain dial), the installer build, a silent install, and a start of the installed app that checks its window and saves a picture of the screen. The Linux job passed its Rust tests, the `.deb` build and the same smoke test. **Still not checked by anyone:** a person using the installed app on a real PC, anything on a graphics card, and an answer given from inside the Windows app window. The installer is unsigned. See `docs/WINDOWS.md`.
 
 ## Status against the acceptance items
 
@@ -65,7 +65,7 @@ Other honest gaps:
 - **Real app click-through:** `scripts/live-app-check.sh` drives the real app window with the 2B (chat, all five X-ray tabs, a word rewrite, the brain scan, a dial build and test bench, Compare, a Controls change undone in History, an assistant with a memory note, adding, testing and removing your own model, a Download button). The run on 2026-12-04 passed all 14 checks (`docs/screenshots-v2/real-app/live-app-check.json` and 16 window pictures). It found one real bug, now fixed: a model file picked through a linked folder could not be added. Export and import with the Mac's own file windows are still not clicked.
 - Brain scans and dial builds always take the engines alone, so a message sent during one waits with a plain progress line.
 - Memory notes are never dropped from the prompt; the limits (50 notes of 400 characters) keep them small.
-- Windows and Linux: built and tested only by GitHub Actions and type-checked on this Mac; never run on real hardware here (see "Windows and Linux").
+- Windows and Linux: built, installed and started by GitHub Actions (see "Windows and Linux"); not yet used by a person on real hardware, and never run on a graphics card.
 
 ## Quick start (macOS on Apple Silicon)
 

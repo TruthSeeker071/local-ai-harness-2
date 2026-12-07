@@ -14,6 +14,7 @@ import { toast } from "../toast";
 import type { View } from "../views/registry";
 import { vicon } from "../views/icons";
 import { shell } from "../views/shell";
+import { MACHINE } from "../machine";
 
 const PAGE = 60;
 
@@ -294,7 +295,7 @@ function mount(el: HTMLElement, backend: Backend): () => void {
             ),
           )
         : null,
-      h("p", { class: "muted small", text: "Brain dials are not imported: they are made for the models on the Mac that built them. Every imported change can be undone here afterwards." }),
+      h("p", { class: "muted small", text: "Brain dials are not imported: they are made for the models on the " + MACHINE + " that built them. Every imported change can be undone here afterwards." }),
       h(
         "div",
         { class: "sec-foot" },
@@ -335,14 +336,14 @@ function mount(el: HTMLElement, backend: Backend): () => void {
     const resetHelp = help("reset", h("p", { text: "Reset puts one part of your settings back to how the app started. It is logged like any other change, so you can undo it here." }));
     const fileHelp = help(
       "export and import",
-      h("p", { text: "Export saves all your settings (priorities, rules, models, dials, tools, teams, assistants and memory notes) to a file, for a backup or another Mac. Import reads such a file, checks it, and shows exactly what would change before anything is applied." }),
+      h("p", { text: "Export saves all your settings (priorities, rules, models, dials, tools, teams, assistants and memory notes) to a file, for a backup or another " + MACHINE + ". Import reads such a file, checks it, and shows exactly what would change before anything is applied." }),
     );
     const n = hub.saved.changes.length;
     setChildren(
       el,
       screen(
         "History",
-        "Every change you saved, in plain words, newest first. Undo any of them, reset a section, or move your settings to another Mac with a file.",
+        "Every change you saved, in plain words, newest first. Undo any of them, reset a section, or move your settings to another " + MACHINE + " with a file.",
         importPreview(),
         h(
           "section",

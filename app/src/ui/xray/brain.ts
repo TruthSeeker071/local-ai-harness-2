@@ -8,6 +8,7 @@ import { note } from "./bits";
 import { section } from "./explain";
 import type { TabCtx, TabView } from "./host";
 import { isBlank, isFormatting, scannablePrompt, showPiece, wordOfPiece } from "./model";
+import { MACHINE } from "../machine";
 
 /** Words offered in the picker (the scan looks at one moment; later words rarely matter more). */
 const PICKABLE = 300;
@@ -107,7 +108,7 @@ export function brainTab(ctx: TabCtx): TabView {
       "brain",
       h("div", { class: "xr-brain-pick" }, h("label", { for: selId, text: "Look at" }), select, run),
       preview,
-      h("p", { class: "xr-note", text: "It runs the model again on this Mac, which takes a few seconds (longer if the model has to load first)." }),
+      h("p", { class: "xr-note", text: "It runs the model again on this " + MACHINE + ", which takes a few seconds (longer if the model has to load first)." }),
       ctx.version.status === "streaming" ? note("This version is still being written; the scan uses what is there so far.") : null,
     ),
     out,

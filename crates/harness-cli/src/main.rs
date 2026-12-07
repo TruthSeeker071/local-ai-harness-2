@@ -72,7 +72,7 @@ pub enum Command {
         task: String,
         vote: Vote,
     },
-    /// Add a model of your own: a .gguf file on this Mac (used where it is) or
+    /// Add a model of your own: a .gguf file on this computer (used where it is) or
     /// a Hugging Face link (downloaded).
     AddModel {
         /// A .gguf file, or a Hugging Face link to one.

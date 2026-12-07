@@ -9,6 +9,7 @@ import { toast } from "../toast";
 import { modelsManager } from "./manager";
 import { QUALITY_FIELDS, precisionWords, sourceWords } from "./words";
 import "../../styles/models.css";
+import { MACHINE } from "../machine";
 
 let seq = 0;
 
@@ -22,8 +23,8 @@ export function testBox(backend: Backend, cm: CustomModel, installed: boolean): 
   const btn = h("button", { class: "btn small", type: "button", disabled: !installed, onclick: () => void run() });
   const show = (t: CustomModel["tested"]) => {
     out.className = `mm-test-out${t ? (t.ok ? " ok" : " bad") : ""}`;
-    if (!t) out.textContent = installed ? "Not tested yet. Testing loads the model and asks it for one short sentence." : "Not on this Mac yet, so it cannot be tested.";
-    else if (t.ok) out.textContent = `It works. It writes about ${fmtTps(t.decode_tps)} on this Mac (measured${t.at ? ` ${new Date(t.at).toLocaleDateString()}` : ""}).`;
+    if (!t) out.textContent = installed ? "Not tested yet. Testing loads the model and asks it for one short sentence." : "Not on this " + MACHINE + " yet, so it cannot be tested.";
+    else if (t.ok) out.textContent = `It works. It writes about ${fmtTps(t.decode_tps)} on this ${MACHINE} (measured${t.at ? ` ${new Date(t.at).toLocaleDateString()}` : ""}).`;
     else out.textContent = `The test failed: ${t.error ?? "no reason was given"}`;
   };
   setChildren(btn, "Test it");

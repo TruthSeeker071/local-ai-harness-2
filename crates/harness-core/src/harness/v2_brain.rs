@@ -334,7 +334,7 @@ impl Harness {
         let brain = brain_need(entry, model);
         let alone = memory::check_fit(&hw, brain);
         if !alone.verdict.fits() {
-            bail!("{} is too big to look inside on this Mac ({}).", entry.name, alone.reason);
+            bail!("{} is too big to look inside on this {} ({}).", entry.name, crate::hardware::machine_word(), alone.reason);
         }
         let catalog = self.catalog();
         let installed = self.installed();

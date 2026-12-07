@@ -73,11 +73,11 @@ Try it without the app: `scripts\ci-smoke.ps1 C:\path\to\small-model.gguf` (Linu
 
 ## What the automatic build verifies
 
-Every push runs three jobs (`.github/workflows/ci.yml`):
+Every push runs the Windows and Linux jobs (`.github/workflows/ci.yml`). The Mac job runs only when started by hand (Actions, then CI, then "Run workflow"), because Mac minutes cost ten times as much on a private repository and the Mac build is checked on the developer's Mac. The Windows job first passed from start to finish on 2026-12-04.
 
 - **Mac:** builds the engine files and the brain tool, runs every Rust test (core, command line, app) and the web UI tests, builds the web UI.
-- **Windows:** builds the brain tool with the real Visual Studio compiler against the real llama.cpp DLLs, runs the Rust tests for core and command line on Windows, builds the web UI, runs `scripts/ci-smoke.ps1` on a downloaded 0.5 B-parameter model (add it, test it, answer a question, X-ray, brain scan, dial build), builds the installer, **installs it silently** and checks that the engine, the brain tool and the DLLs are in the installed folder and start.
-- **Linux:** system packages, Rust tests for core and command line. The engine staging, the .deb build and a smoke test run as well, but a failure there does not fail the build.
+- **Windows:** builds the brain tool with the real Visual Studio compiler against the real llama.cpp DLLs, runs the Rust tests for core and command line on Windows, builds the web UI, runs `scripts/ci-smoke.ps1` on a downloaded 0.5 B-parameter model (add it, test it, answer a question, X-ray, brain scan, dial build), builds the installer, **installs it silently** and checks that the engine, the brain tool and the DLLs are in the installed folder and start. Last, it **starts the installed app**, checks that its window and web view are up and that it stays open, and saves a picture of the screen (artifact `windows-app-screenshot`).
+- **Linux:** system packages, Rust tests for core and command line. The engine staging, the .deb build and a smoke test run as well, but a failure there does not fail the build (the step still shows green, so read its log). All three passed on 2026-12-04.
 
 Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which builds the Mac app (zipped, signed only with an ad-hoc signature) and the Windows installer and attaches both to a **draft** release for you to publish by hand.
 
@@ -85,13 +85,13 @@ Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which b
 
 Be honest with yourself about these before you rely on it:
 
-- Nobody has installed or used the Windows installer or the Linux package on a real PC with a real person at the screen.
+- Nobody has used the Windows installer or the Linux package on a real PC with a real person at the screen. The automatic build installs the Windows app and starts it, but it does not answer a question from inside the app window.
 - The build service has no graphics card. So the Vulkan engine, the CUDA engine, Brain Scan and Brain Dials on a graphics card, the speed numbers, and the video memory detection for AMD and Intel cards have never been exercised.
 - Whether the "no console window" flag and the kill-on-close job behave as intended (no flash, nothing left running after a crash) was reasoned from Microsoft's documentation and checked to compile for Windows; no one has watched it happen.
-- Dials passed to the engine as a file path with a drive letter (`C:\...`) rely on llama.cpp reading the last colon as the separator. This has not been confirmed for the pinned build.
+- Brain dials are passed to the engine by a path relative to the data folder, because the colon of a drive letter (`C:\...`) would break llama.cpp's FILE:STRENGTH form. The automatic build builds a dial on Windows but does not answer with one applied.
 - The Windows build is unsigned: SmartScreen warns, as described above. Linux and macOS builds are not notarized either.
-- The WebView2 bootstrapper step of the installer, and the installer's behaviour on a PC without WebView2, have not been run.
-- From a Mac the Rust code was type-checked for `x86_64-pc-windows-msvc` and `x86_64-unknown-linux-gnu`, and the app crate for Windows with stand-in sidecar files; the Linux app crate (needs GTK) and everything that links or runs could not be checked there.
+- The installer's behaviour on a PC without WebView2 has not been run: the build machine already has it.
+- The Windows results come from GitHub's Windows Server build machine, not from a home PC with a consumer graphics card. The Linux app was built and its command line tools were run there, but the Linux app window was never opened.
 - Registry display entries can outlive a removed card, and integrated AMD and Intel graphics report only their small dedicated memory, which undercounts what Vulkan can use.
 - MCP tool servers started through a `.cmd` script must name it in full on Windows (`npx.cmd`, not `npx`).
 

@@ -1,6 +1,7 @@
 // Plain-language words for model facts.
 
 import type { GgufInfo, Quality } from "../../backend";
+import { MACHINE } from "../machine";
 
 /** "Q4_K_M" as a person would say it. The code itself is only in the technical details. */
 export function precisionWords(label: string): string {
@@ -40,5 +41,5 @@ export const QUALITY_FIELDS: { key: keyof Quality; label: string }[] = [
 ];
 
 export function sourceWords(c: { type: "file"; path: string } | { type: "hugging_face"; repo: string; file: string }): string {
-  return c.type === "file" ? `A file on this Mac: ${c.path}` : `Downloaded from Hugging Face: ${c.repo}`;
+  return c.type === "file" ? `A file on this ${MACHINE}: ${c.path}` : `Downloaded from Hugging Face: ${c.repo}`;
 }

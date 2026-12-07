@@ -10,6 +10,7 @@ import { detailList, meter, note } from "./bits";
 import { section } from "./explain";
 import type { TabCtx, TabView } from "./host";
 import { decisionSteps, fmtGb, fmtInt, fmtMs, scoreboardFromDecision, showPiece, STEP_WORDS } from "./model";
+import { MACHINE } from "../machine";
 
 export function decidedTab(ctx: TabCtx): TabView {
   const { msg, version } = ctx;
@@ -176,7 +177,7 @@ function memoryBar(m: MemoryXray): HTMLElement {
   return h(
     "div",
     { class: "xr-mem" },
-    h("p", { class: "xr-mem-sum" }, h("strong", { text: `${fmtGb(used)} of ${fmtGb(m.budget_bytes)}` }), " this Mac lets AI use."),
+    h("p", { class: "xr-mem-sum" }, h("strong", { text: `${fmtGb(used)} of ${fmtGb(m.budget_bytes)}` }), " this " + MACHINE + " lets AI use."),
     h(
       "div",
       { class: "xr-mem-bar", role: "img", "aria-label": segs.map((s) => `${s.label}: ${fmtGb(s.bytes)}`).join(", ") },

@@ -481,7 +481,7 @@ fn pick_inner(
             c.score.total = c.full_total();
             if c.weights > limit {
                 c.status = Status::Conditions;
-                c.rejected = Some(format!("set aside while the Mac is {cause}: larger than the plugged-in choice"));
+                c.rejected = Some(format!("set aside while the {} is {cause}: larger than the plugged-in choice", crate::hardware::machine_word()));
             }
         }
         all.sort_by(by_total);
@@ -510,8 +510,9 @@ fn pick_inner(
                     chosen.status = Status::Viable;
                     chosen.rejected = None;
                     notes.push(format!(
-                        "Your pin for {}: {pin_name}, used although the Mac is {} (it is larger than the plugged-in choice).",
+                        "Your pin for {}: {pin_name}, used although the {} is {} (it is larger than the plugged-in choice).",
                         task_noun(task),
+                        crate::hardware::machine_word(),
                         conditions_cause(hw)
                     ));
                 } else {
@@ -652,9 +653,10 @@ fn score_row(c: &Scored, cls: &Classification, hw: &HardwareSnapshot, chosen: bo
     };
     let fit_explain = match c.report.verdict {
         FitVerdict::Comfortable => format!(
-            "Fits comfortably: needs about {:.1} of the {:.1} GB this Mac can use for AI.",
+            "Fits comfortably: needs about {:.1} of the {:.1} GB this {} can use for AI.",
             gb(c.report.need.total()),
-            gb(hw.ai_budget_bytes)
+            gb(hw.ai_budget_bytes),
+            crate::hardware::machine_word()
         ),
         FitVerdict::Tight => format!(
             "A tight fit: needs about {:.1} of {:.1} GB, so other big apps may slow it down.",
@@ -690,16 +692,17 @@ fn score_row(c: &Scored, cls: &Classification, hw: &HardwareSnapshot, chosen: bo
         if hw.is_constrained() && p.battery == 0.0 {
             "You set battery and heat to not matter, so no change.".to_string()
         } else if hw.is_constrained() {
-            format!("The Mac is {}, but this choice was not marked down.", conditions_cause(hw))
+            format!("The {} is {}, but this choice was not marked down.", crate::hardware::machine_word(), conditions_cause(hw))
         } else {
             "Plugged in and cool, so no change.".to_string()
         }
     } else {
-        format!("The Mac is {}, so bigger models are marked down to save power and heat.", conditions_cause(hw))
+        format!("The {} is {}, so bigger models are marked down to save power and heat.", crate::hardware::machine_word(), conditions_cause(hw))
     };
     let headroom_explain = format!(
-        "Leaves about {:.0}% of this Mac's {:.0} GB free for other apps.{}",
+        "Leaves about {:.0}% of this {}'s {:.0} GB free for other apps.{}",
         s.headroom * 100.0,
+        crate::hardware::machine_word(),
         gb(hw.total_memory_bytes),
         if p.headroom == 0.0 { " It does not count unless you raise \"Room for other apps\" in Controls." } else { "" }
     );
@@ -735,9 +738,9 @@ fn score_row(c: &Scored, cls: &Classification, hw: &HardwareSnapshot, chosen: bo
                 s.installed,
                 1.0,
                 if s.installed > 1.0 {
-                    "Already on this Mac, so a small bonus: no download wait.".to_string()
+                    format!("Already on this {}, so a small bonus: no download wait.", crate::hardware::machine_word())
                 } else if c.installed {
-                    "Already on this Mac.".to_string()
+                    format!("Already on this {}.", crate::hardware::machine_word())
                 } else {
                     "Not downloaded yet.".to_string()
                 },
@@ -788,8 +791,9 @@ fn reasons(
             best.quality
         )),
         None => out.push(format!(
-            "{name} is the strongest model for {} that fits this Mac ({:.0}/100).",
+            "{name} is the strongest model for {} that fits this {} ({:.0}/100).",
             task_noun(task),
+            crate::hardware::machine_word(),
             best.quality
         )),
         Some(s) => {
@@ -866,11 +870,13 @@ fn reasons(
         if best.entry.id != nominal_id {
             let goal = if switched_hot { "to cut heat" } else { "to save power" };
             out.push(format!(
-                "The Mac is {cause}, so {name} was chosen over {nominal_name} (the plugged-in choice) {goal}."
+                "The {mac} is {cause}, so {name} was chosen over {nominal_name} (the plugged-in choice) {goal}.",
+                mac = crate::hardware::machine_word()
             ));
         } else {
             out.push(format!(
-                "The Mac is {cause}; no smaller model is a better trade, so {name} stays (never larger than the plugged-in choice)."
+                "The {mac} is {cause}; no smaller model is a better trade, so {name} stays (never larger than the plugged-in choice).",
+                mac = crate::hardware::machine_word()
             ));
         }
     }

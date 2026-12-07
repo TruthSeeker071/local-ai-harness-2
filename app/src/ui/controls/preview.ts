@@ -13,6 +13,7 @@ import { debounce, liveSection, type Ctx, type LiveSection } from "./ctx";
 import { exportable, knobFor, taskName, withSectionDefaults } from "./model";
 import { hub } from "./store";
 import { errText, help, knobControl, priorityWords, uid } from "./widgets";
+import { MACHINE } from "../machine";
 
 interface Sample {
   id: string;
@@ -58,7 +59,7 @@ export function profileName(id: string): string {
 
 function thisMac(): string {
   const hw = shell.store?.status?.hardware;
-  return hw ? `This Mac (${hw.chip}, ${fmtRam(hw.total_memory_bytes)})` : "This Mac";
+  return hw ? `This ${MACHINE} (${hw.chip}, ${fmtRam(hw.total_memory_bytes)})` : "This " + MACHINE;
 }
 
 /**
@@ -141,7 +142,7 @@ class WhatIfPreview {
     this.customInput.addEventListener("input", () => this.schedule());
     const hp = help(
       "pretending to be another Mac",
-      h("p", { text: "The app picks models by how much memory and speed this Mac has. Choose another Mac to see what the app would do there. Nothing is downloaded and nothing changes on this Mac." }),
+      h("p", { text: "The app picks models by how much memory and speed this " + MACHINE + " has. Choose another Mac to see what the app would do there. Nothing is downloaded and nothing changes on this " + MACHINE + "." }),
     );
     this.el = h(
       "div",
@@ -151,7 +152,7 @@ class WhatIfPreview {
         { class: "wi-head" },
         h("h3", { class: "sub-title", text: "Live preview" }),
         h("span", { class: "sec-spacer" }),
-        h("label", { class: "wi-profile", for: selId }, "Pretend this Mac is"),
+        h("label", { class: "wi-profile", for: selId }, "Pretend this " + MACHINE + " is"),
         this.profileSel,
         hp.button,
       ),
@@ -219,7 +220,7 @@ class WhatIfPreview {
     if (my !== this.seq) return;
     this.el.classList.remove("busy");
     const changed = results.filter((r) => r.now && r.next && !samePick(r.now, r.next)).length;
-    const where = this.profile ? profileName(this.profile).replace(/^A /, "a ") : "this Mac";
+    const where = this.profile ? profileName(this.profile).replace(/^A /, "a ") : "this " + MACHINE;
     this.headline.textContent = !pending
       ? `These are the models the app would use on ${where} right now. Move a slider to see what would change.`
       : changed
@@ -288,7 +289,7 @@ export function prioritiesSection(ctx: Ctx): LiveSection {
       title: "What matters to you",
       lead: "Tell the app what to favor when it picks a model for each message. The preview below shows the effect before you save.",
       explain:
-        "For every message, the app scores each model that fits this Mac: how good it is at that kind of message, how fast it writes, how much memory it leaves free and how much power it uses. These sliders set how much each of those counts. 1 is normal, 0 means it does not count at all, 2 means it counts twice as much.",
+        "For every message, the app scores each model that fits this " + MACHINE + ": how good it is at that kind of message, how fast it writes, how much memory it leaves free and how much power it uses. These sliders set how much each of those counts. 1 is normal, 0 means it does not count at all, 2 means it counts twice as much.",
       onReset: () => {
         ctx.draft.priorities = withSectionDefaults(ctx.draft, "priorities").priorities;
         ctx.changed(["priorities"]);

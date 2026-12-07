@@ -533,12 +533,13 @@ pub(super) fn machine_step(hw: &HardwareSnapshot, ms: u32) -> TraceStep {
         details.push(detail("Simulated", p.clone(), "Decisions use this pretend machine; the model still runs on this one."));
     }
     let summary = format!(
-        "This Mac has {} of memory, about {} of it usable for AI right now, and it is {}.",
+        "This {} has {} of memory, about {} of it usable for AI right now, and it is {}.",
+        crate::hardware::machine_word(),
         ram(hw.total_memory_bytes),
         gb(hw.ai_budget_bytes),
         conditions(hw)
     );
-    step(StepKind::Machine, "Checked this Mac", summary, details, ms)
+    step(StepKind::Machine, &format!("Checked this {}", crate::hardware::machine_word()), summary, details, ms)
 }
 
 fn task_phrase(task: TaskKind) -> &'static str {

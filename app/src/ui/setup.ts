@@ -9,6 +9,7 @@ import { fitLabel, fmtBytes, fmtDuration, fmtRate, machineSummary } from "./form
 import { icon } from "./icons";
 import type { Streams } from "./state";
 import { announce } from "./toast";
+import { MACHINE } from "./machine";
 
 type Phase = "ready" | "downloading" | "paused" | "failed" | "done";
 
@@ -110,7 +111,7 @@ export class SetupView {
 
     const intro = [
       h("div", { class: "setup-badge", "aria-hidden": "true" }, icon("chip", 26)),
-      h("h1", { id: "setup-title", class: "setup-title", text: "Set up AI on this Mac" }),
+      h("h1", { id: "setup-title", class: "setup-title", text: "Set up AI on this " + MACHINE }),
       h("p", { class: "setup-machine", text: machineSummary(hw) }),
     ];
 
@@ -118,7 +119,7 @@ export class SetupView {
       setChildren(
         this.card,
         intro,
-        h("p", { class: "msg-error", role: "alert" }, icon("alert", 16), h("span", { text: "None of the models in the catalog fit this Mac. The app needs more free memory to run AI locally." })),
+        h("p", { class: "msg-error", role: "alert" }, icon("alert", 16), h("span", { text: "None of the models in the catalog fit this " + MACHINE + ". The app needs more free memory to run AI locally." })),
       );
       return;
     }
@@ -156,8 +157,8 @@ export class SetupView {
       intro,
       h(
         "section",
-        { class: "setup-model", "aria-label": "The model this Mac will use" },
-        h("h2", { class: "setup-model-name" }, h("span", { class: "muted", text: "This Mac will use " }), h("span", { text: name })),
+        { class: "setup-model", "aria-label": "The model this " + MACHINE + " will use" },
+        h("h2", { class: "setup-model-name" }, h("span", { class: "muted", text: "This " + MACHINE + " will use " }), h("span", { text: name })),
         pick.reasons.length ? h("ul", { class: "setup-reasons" }, pick.reasons.map((r) => h("li", { text: r }))) : null,
         licenseLine,
         facts,
@@ -165,7 +166,7 @@ export class SetupView {
       this.progressEl,
       this.phase === "failed" ? h("p", { class: "msg-error", role: "alert" }, icon("alert", 16), h("span", { text: friendlyError(this.error) })) : null,
       action,
-      h("p", { class: "setup-note muted small", text: "The model downloads once from Hugging Face. After that, chats stay on this Mac and work offline. The app picks a model for each message; you can see why and change it any time in Controls." }),
+      h("p", { class: "setup-note muted small", text: "The model downloads once from Hugging Face. After that, chats stay on this " + MACHINE + " and work offline. The app picks a model for each message; you can see why and change it any time in Controls." }),
     );
     this.renderProgress();
   }

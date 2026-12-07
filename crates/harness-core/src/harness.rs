@@ -1589,8 +1589,9 @@ fn use_installed_quant(pick: &mut Pick, entry: &ModelEntry, quant: &str, hw: &Ha
         speeds.get(&entry.id, &file.quant).map(|s| s.decode_tps).or_else(|| memory::est_decode_tps(hw, entry, file));
     pick.reasons.retain(|r| !r.starts_with(picker::score::HIGH_QUANT_REASON));
     pick.reasons.push(format!(
-        "Uses the {} file already on this Mac: the {chosen} file it would prefer is not downloaded.",
-        file.quant
+        "Uses the {} file already on this {}: the {chosen} file it would prefer is not downloaded.",
+        file.quant,
+        crate::hardware::machine_word()
     ));
 }
 

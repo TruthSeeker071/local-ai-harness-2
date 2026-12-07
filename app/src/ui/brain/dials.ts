@@ -15,6 +15,7 @@ import { mountTestBench } from "./testbench";
 import { mountUseIt } from "./useit";
 import { type WizardDraft, mountWizard } from "./wizard";
 import { signed } from "./words";
+import { MACHINE } from "../machine";
 
 type Route = { at: "list" } | { at: "dial"; id: string; built: boolean } | { at: "create"; draft: WizardDraft | null };
 
@@ -104,7 +105,7 @@ export function mountDials(el: HTMLElement, backend: Backend): () => void {
           { class: "bx-list" },
           h("li", { text: "A dial works only for the model it was built for." }),
           h("li", { text: "Strong settings can make the model ramble, repeat itself or break. Start at the suggested strength." }),
-          h("li", { text: "Building a dial takes about a minute on this Mac. Nothing leaves your computer." }),
+          h("li", { text: "Building a dial takes about a minute on this " + MACHINE + ". Nothing leaves your computer." }),
         ),
       ),
       h("div", { class: "bx-list-head" }, h("h2", { class: "bx-h2", text: dials.length ? `Your dials (${dials.length})` : "Your dials" }), newBtn),
@@ -128,7 +129,7 @@ export function mountDials(el: HTMLElement, backend: Backend): () => void {
       text: users.length
         ? `${users.join(" and ")} use${users.length === 1 ? "s" : ""} this dial and will stop using it. Chats that had it on will answer without it.`
         : "Chats that had it on will answer without it.",
-      hint: "You can undo this in History for 30 days; after that the dial's file is removed from this Mac, and you can build it again from the same examples.",
+      hint: "You can undo this in History for 30 days; after that the dial's file is removed from this " + MACHINE + ", and you can build it again from the same examples.",
       confirm: "Delete dial",
       danger: true,
     });

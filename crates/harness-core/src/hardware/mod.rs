@@ -106,6 +106,17 @@ pub struct HardwareSnapshot {
     pub simulated: Option<String>,
 }
 
+/// The word for this machine in texts shown to the person: "Mac", "PC" or "computer".
+pub fn machine_word() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Mac"
+    } else if cfg!(windows) {
+        "PC"
+    } else {
+        "computer"
+    }
+}
+
 impl HardwareSnapshot {
     pub fn total_gb(&self) -> f64 {
         self.total_memory_bytes as f64 / 1e9

@@ -11,6 +11,7 @@ import { POLICIES, TOOLS, knobFor, withSectionDefaults } from "./model";
 import { hub } from "./store";
 import { ChoiceWheel } from "./wheel";
 import { knobControl, segmented } from "./widgets";
+import { MACHINE } from "../machine";
 
 /** Generation knobs people change most, shown first. */
 const MAIN = ["temperature", "top_p", "max_tokens", "thinking"];
@@ -143,7 +144,7 @@ export function teamSection(ctx: Ctx): LiveSection {
       title: "Teams",
       lead: "For big research tasks, a lead model can split the work and hand the parts to helper models.",
       explain:
-        "A team runs several copies of a smaller model side by side. That finishes big tasks sooner but uses more memory. The app only forms a team when the task splits into parts and this Mac has room.",
+        "A team runs several copies of a smaller model side by side. That finishes big tasks sooner but uses more memory. The app only forms a team when the task splits into parts and this " + MACHINE + " has room.",
       onReset: () => {
         ctx.draft.team = withSectionDefaults(ctx.draft, "team").team;
         ctx.changed(["team"]);
@@ -203,7 +204,7 @@ export function appSettingsSection(): HTMLElement {
     "section",
     { class: "ctl-section", id: "app-settings", "aria-labelledby": "app-settings-title" },
     h("div", { class: "sec-head" }, h("h2", { class: "sec-title", id: "app-settings-title", text: "App settings" })),
-    h("p", { class: "sec-lead", text: "More settings live here: the folders helpers may read, how messages are sorted, tool servers, the models on this Mac and the speed test. They save on their own." }),
+    h("p", { class: "sec-lead", text: "More settings live here: the folders helpers may read, how messages are sorted, tool servers, the models on this " + MACHINE + " and the speed test. They save on their own." }),
     h("button", { class: "btn", type: "button", onclick: () => shell.openSettings() }, vicon("gear", 15), "Open app settings"),
   );
 }

@@ -80,7 +80,7 @@ pub async fn export_controls_file(window: tauri::Window, state: State<'_, AppSta
     let Some(picked) = rx.await.map_err(|_| "the save dialog closed unexpectedly".to_string())? else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|_| "that place cannot be saved to; choose a folder on this Mac".to_string())?;
+    let path = picked.into_path().map_err(|_| format!("that place cannot be saved to; choose a folder on this {}", harness_core::hardware::machine_word()))?;
     let json = h.export_controls();
     let shown = path.display().to_string();
     tokio::task::spawn_blocking(move || files::write_atomic(&path, json.as_bytes()))
@@ -111,7 +111,7 @@ pub async fn import_controls_file(window: tauri::Window, state: State<'_, AppSta
     let Some(picked) = rx.await.map_err(|_| "the file picker closed unexpectedly".to_string())? else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|_| "that file cannot be opened; choose a file on this Mac".to_string())?;
+    let path = picked.into_path().map_err(|_| format!("that file cannot be opened; choose a file on this {}", harness_core::hardware::machine_word()))?;
     let text = tokio::task::spawn_blocking(move || read_settings_file(&path))
         .await
         .map_err(|e| format!("reading the file failed: {e}"))??;

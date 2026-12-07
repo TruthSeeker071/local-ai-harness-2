@@ -15,6 +15,7 @@ import { liveSection, type Ctx, type LiveSection } from "./ctx";
 import { optionLabel, TASKS, taskName, taskPhrase } from "./model";
 import { hub } from "./store";
 import { switchControl, uid } from "./widgets";
+import { MACHINE } from "../machine";
 
 const CAN: Record<Capability, string> = {
   chat: "everyday chat",
@@ -39,7 +40,7 @@ function canDo(m: ModelRow, t: TaskKind): boolean {
 
 /** "writes about 50 word pieces a second (about 38 words)". */
 export function speedWords(tps: number | null): string {
-  if (tps === null) return "too big to run on this Mac";
+  if (tps === null) return "too big to run on this " + MACHINE;
   return `writes about ${Math.max(1, Math.round(tps))} word pieces a second (about ${Math.max(1, Math.round(tps * 0.75))} words)`;
 }
 
@@ -47,7 +48,7 @@ export function speedWords(tps: number | null): string {
 export function pinWarning(id: string): string | null {
   const m = hub.models.find((x) => x.id === id);
   if (!m) return null;
-  if (m.fit === "no_fit") return `${m.name} does not fit this Mac, so the app will keep picking automatically.`;
+  if (m.fit === "no_fit") return `${m.name} does not fit this ${MACHINE}, so the app will keep picking automatically.`;
   if (!m.installed) return `${m.name} is not downloaded yet. Until it is, the app picks automatically. Use the Download button on its card under "The models" below.`;
   return null;
 }
@@ -100,7 +101,7 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
       "div",
       { class: "model-card-head" },
       h("strong", { class: "model-card-name", text: m.name }),
-      h("span", { class: `tag${m.installed ? " installed" : ""}`, text: m.installed ? "On this Mac" : "Not downloaded" }),
+      h("span", { class: `tag${m.installed ? " installed" : ""}`, text: m.installed ? "On this " + MACHINE : "Not downloaded" }),
       m.custom ? h("span", { class: "tag mine", text: "Your model" }) : null,
       m.is_default ? h("span", { class: "tag default", text: "Default" }) : null,
     ),
@@ -123,7 +124,7 @@ function modelCard(ctx: Ctx, m: ModelRow): HTMLElement {
         h("dt", { text: "Size" }),
         h("dd", { text: m.params_b > 0 ? `${m.params_b} billion parameters (the numbers it learned), ${fmtBytes(m.size_bytes)} on disk` : `${fmtBytes(m.size_bytes)} on disk` }),
         h("dt", { text: "Speed" }),
-        h("dd", { text: m.est_tokens_per_sec === null ? "Does not fit" : `${Math.round(m.est_tokens_per_sec)} word pieces a second${m.speed_measured ? ", measured on this Mac" : ", estimated"}` }),
+        h("dd", { text: m.est_tokens_per_sec === null ? "Does not fit" : `${Math.round(m.est_tokens_per_sec)} word pieces a second${m.speed_measured ? ", measured on this ${MACHINE}" : ", estimated"}` }),
         h("dt", { text: "License" }),
         h("dd", { text: m.license.name }),
         h("dt", { text: "Id" }),
@@ -148,7 +149,7 @@ export function modelsSection(ctx: Ctx): LiveSection {
       title: "Models",
       lead: "The app picks a model for every message by itself. Here you can always use a particular model for one kind of message, or never use a model at all.",
       explain:
-        "A model is the AI program that writes the answers. Bigger models usually write better answers but are slower and need more memory. Pinning a model means the app always uses it for that kind of message, as long as it fits this Mac. A blocked model is never used, even when it would score best.",
+        "A model is the AI program that writes the answers. Bigger models usually write better answers but are slower and need more memory. Pinning a model means the app always uses it for that kind of message, as long as it fits this " + MACHINE + ". A blocked model is never used, even when it would score best.",
       onReset: () => {
         ctx.draft.models = { pinned: {}, blocked: [] };
         ctx.changed(["models"]);

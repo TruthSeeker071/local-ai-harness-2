@@ -26,9 +26,10 @@ import { toast } from "./toast";
 import { vicon } from "./views/icons";
 import type { View, ViewId } from "./views/registry";
 import { shell } from "./views/shell";
+import { MACHINE, MOD_KEY } from "./machine";
 
 /** The chat is built by the app itself; the other screens mount from their modules. */
-const CHAT_ITEM: NavItem = { id: "chat", title: "Chat", blurb: "Talk with the AI. Everything stays on this Mac." };
+const CHAT_ITEM: NavItem = { id: "chat", title: "Chat", blurb: "Talk with the AI. Everything stays on this " + MACHINE + "." };
 const SCREENS: View[] = [assistantsView, controlsView, brainView, compareView, historyView];
 const NAV: NavItem[] = [CHAT_ITEM, ...SCREENS.map((v) => ({ id: v.id, title: v.title, blurb: v.blurb }))];
 
@@ -77,7 +78,7 @@ export class App {
       // Browser demo only: lets a tester drive the mock from the console.
       (window as unknown as Record<string, unknown>).__lah2 = { backend: this.backend, hub, go: (id: ViewId) => this.go(id) };
     }
-    setChildren(this.root, h("div", { class: "boot", role: "status" }, h("span", { class: "spinner" }), h("span", { text: "Checking this Mac..." })));
+    setChildren(this.root, h("div", { class: "boot", role: "status" }, h("span", { class: "spinner" }), h("span", { text: "Checking this " + MACHINE + "..." })));
     try {
       await this.streams.attach(this.backend);
       this.e2e = await this.backend.getE2eConfig().catch(() => ({ autosend: null, exit_after: false }));
@@ -175,7 +176,7 @@ export class App {
     const view = new ChatView(this.backend, this.store, this.chat);
     this.view = view;
     const menu = h("button", { class: "icon-btn menu-btn", type: "button", "aria-label": "Show navigation", "aria-expanded": "false", onclick: () => this.toggleSidebar() }, icon("menu", 18));
-    const settingsBtn = h("button", { class: "icon-btn", type: "button", "aria-label": "App settings", title: "App settings (Command ,)", onclick: () => this.settings.open() }, vicon("gear", 18));
+    const settingsBtn = h("button", { class: "icon-btn", type: "button", "aria-label": "App settings", title: "App settings (" + MOD_KEY + " ,)", onclick: () => this.settings.open() }, vicon("gear", 18));
     const sidebar = new Sidebar(
       this.store,
       this.chat,

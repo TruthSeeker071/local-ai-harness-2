@@ -21,6 +21,7 @@ import type {
 } from "../../backend/v2types";
 import type { ModelRow, TaskKind } from "../../backend/types";
 import { PLAIN_ASSISTANT } from "../../backend/v2types";
+import { MACHINE } from "../machine";
 
 export const SCHEMA_VERSION = 1;
 
@@ -52,7 +53,7 @@ export const KNOBS: Knob[] = [
     "priorities.battery",
     "Battery and heat",
     "battery weight",
-    "How much the app avoids big models when this Mac runs on battery or gets warm.",
+    "How much the app avoids big models when this " + MACHINE + " runs on battery or gets warm.",
     "Higher: smaller models on battery, so it lasts longer and stays cooler. Lower: the battery is ignored.",
     0, 2, 0.1, 1, "Harness",
   ),
@@ -61,7 +62,7 @@ export const KNOBS: Knob[] = [
     "Room for other apps",
     "headroom weight",
     "How much memory the app tries to leave free for your other apps.",
-    "Higher: prefers smaller models so the rest of the Mac stays quick. 0 (the usual): uses any model that fits.",
+    "Higher: prefers smaller models so the rest of the " + MACHINE + " stays quick. 0 (the usual): uses any model that fits.",
     0, 2, 0.1, 0, "Harness",
   ),
   slider(
@@ -163,7 +164,7 @@ export const KNOBS: Knob[] = [
     label: "Helper teams",
     technical: "team mode",
     explain: "For big research tasks, a lead model can split the work into parts and hand them to helpers.",
-    effect: "Automatic: a team when the task splits and this Mac can afford it. Never: one model always answers alone.",
+    effect: "Automatic: a team when the task splits and this " + MACHINE + " can afford it. Never: one model always answers alone.",
     kind: "choice",
     min: null,
     max: null,
@@ -180,7 +181,7 @@ export const KNOBS: Knob[] = [
     label: "Most helpers at once",
     technical: "max helpers",
     explain: "Caps how many helpers work at the same time.",
-    effect: "Empty: as many as this Mac's memory allows. Lower: less memory used, but teams take longer.",
+    effect: "Empty: as many as this " + MACHINE + "'s memory allows. Lower: less memory used, but teams take longer.",
     kind: "number",
     min: 1,
     max: 8,
@@ -958,6 +959,6 @@ export function makeId(name: string, taken: string[]): string {
 
 /** "Qwen 3 14B (not downloaded, too big for this Mac)": one bracket for every note. */
 export function optionLabel(m: Pick<ModelRow, "name" | "custom" | "installed" | "fit">): string {
-  const notes = [m.custom ? "your model" : "", m.installed ? "" : "not downloaded", m.fit === "no_fit" ? "too big for this Mac" : ""].filter(Boolean);
+  const notes = [m.custom ? "your model" : "", m.installed ? "" : "not downloaded", m.fit === "no_fit" ? "too big for this " + MACHINE : ""].filter(Boolean);
   return notes.length ? `${m.name} (${notes.join(", ")})` : m.name;
 }

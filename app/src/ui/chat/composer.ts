@@ -11,6 +11,7 @@ import { fmtBytes } from "../format";
 import { icon } from "../icons";
 import { toast } from "../toast";
 import { shell } from "../views/shell";
+import { MACHINE, SEND_KEY } from "../machine";
 
 /** What the composer needs from the chat. */
 export interface ComposerHost {
@@ -169,7 +170,7 @@ export class Composer {
     } else {
       setChildren(this.sendBtn, icon("send", 18));
       this.sendBtn.setAttribute("aria-label", "Send");
-      this.sendBtn.title = "Send (Return)";
+      this.sendBtn.title = "Send (" + SEND_KEY + ")";
       this.sendBtn.classList.remove("stop");
       this.sendBtn.disabled = empty || this.reading > 0 || state === "elsewhere";
     }
@@ -178,7 +179,7 @@ export class Composer {
         ? "Another chat is still answering. You can send when it finishes."
         : this.reading > 0
           ? "Reading the file..."
-          : "Return to send, Shift+Return for a new line. Everything stays on this Mac.";
+          : SEND_KEY + " to send, Shift+" + SEND_KEY + " for a new line. Everything stays on this " + MACHINE + ".";
   }
 
   private async pick(): Promise<void> {

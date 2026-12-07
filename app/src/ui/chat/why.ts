@@ -5,6 +5,7 @@ import type { Decision, Reply } from "../../backend";
 import { h, trapFocus } from "../dom";
 import { fitLabel, fmtBytes, fmtTokens, fmtTps, powerLabel, taskLabel, thermalLabel } from "../format";
 import { icon } from "../icons";
+import { MACHINE } from "../machine";
 
 let open: { el: HTMLElement; anchor: HTMLElement; cleanup: () => void } | null = null;
 
@@ -61,7 +62,7 @@ function content(d: Decision, reply: Reply | undefined, modelName: (id: string) 
       h(
         "p",
         null,
-        `${fitLabel(p.fit)}. ${fmtTokens(p.context_tokens)} tokens of context. ${fmtBytes(hw.ai_budget_bytes)} of memory is available to AI on this Mac.`,
+        `${fitLabel(p.fit)}. ${fmtTokens(p.context_tokens)} tokens of context. ${fmtBytes(hw.ai_budget_bytes)} of memory is available to AI on this ${MACHINE}.`,
         p.est_tokens_per_sec ? ` Expected speed about ${fmtTps(p.est_tokens_per_sec)}.` : "",
       ),
       conditions.length ? h("p", { class: "why-muted", text: `Conditions: ${conditions.join(", ")}.` }) : null,

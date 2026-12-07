@@ -2,6 +2,7 @@
 // explainer in plain words right below the heading it belongs to.
 
 import { h, newId } from "../dom";
+import { MACHINE } from "../machine";
 
 export type Topic =
   | "steps"
@@ -27,7 +28,7 @@ export type Topic =
 export const EXPLAIN: Record<Topic, { title: string; text: string }> = {
   steps: {
     title: "The steps",
-    text: "Before the model writes a single word, the app makes a few quick decisions: it checks this Mac, works out what kind of request this is, picks a model, plans the memory, and prepares the text the model will read. These are those decisions in order, with the time each one took.",
+    text: "Before the model writes a single word, the app makes a few quick decisions: it checks this " + MACHINE + ", works out what kind of request this is, picks a model, plans the memory, and prepares the text the model will read. These are those decisions in order, with the time each one took.",
   },
   score: {
     title: "How the score works",
@@ -39,7 +40,7 @@ export const EXPLAIN: Record<Topic, { title: string; text: string }> = {
   },
   memory: {
     title: "Memory",
-    text: "AI models run in your Mac's memory. The app keeps part of it for your other apps and uses the rest (the budget) for the model file, the conversation memory and the engine itself. If a model does not fit, it would slow the whole Mac down, so the app picks one that does.",
+    text: "AI models run in your " + MACHINE + "'s memory. The app keeps part of it for your other apps and uses the rest (the budget) for the model file, the conversation memory and the engine itself. If a model does not fit, it would slow the whole " + MACHINE + " down, so the app picks one that does.",
   },
   kv: {
     title: "Conversation memory",
