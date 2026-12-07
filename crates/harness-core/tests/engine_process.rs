@@ -14,6 +14,22 @@ fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     p
 }
 
+/// `LlamaServer::start`, tried again while Linux answers "Text file busy": a test thread that
+/// forks while another test's script is still open for writing keeps it open for a moment, and
+/// a file open for writing cannot be run.
+async fn start(bin: &Path, spec: EngineSpec, log: &Path, limit: Duration) -> anyhow::Result<LlamaServer> {
+    let mut tries = 0;
+    loop {
+        match LlamaServer::start(bin, spec.clone(), log, limit).await {
+            Err(e) if tries < 40 && format!("{e:#}").contains("Text file busy") => {
+                tries += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            other => return other,
+        }
+    }
+}
+
 fn spec(dir: &Path) -> EngineSpec {
     let model = dir.join("fake.gguf");
     std::fs::write(&model, b"not a model").unwrap();
@@ -26,7 +42,7 @@ async fn exit_before_ready_fails_fast_with_log_tail() {
     let bin = script(dir.path(), "crashy", "for i in $(seq 1 30); do echo \"log line $i\"; done\necho 'fatal: bad model' >&2\nexit 3");
     let log = dir.path().join("logs/llama-main.log");
     let t0 = Instant::now();
-    let err = LlamaServer::start(&bin, spec(dir.path()), &log, Duration::from_secs(30)).await.err().expect("must fail");
+    let err = start(&bin, spec(dir.path()), &log, Duration::from_secs(30)).await.err().expect("must fail");
     let msg = format!("{err:#}");
     assert!(t0.elapsed() < Duration::from_secs(10), "should fail fast, took {:?}", t0.elapsed());
     assert!(msg.contains("exited"), "{msg}");
@@ -43,7 +59,7 @@ async fn hang_times_out_and_is_killed() {
     let pid_file = dir.path().join("pid");
     let bin = script(dir.path(), "hangs", &format!("echo $$ > '{}'\nexec sleep 60", pid_file.display()));
     let log = dir.path().join("llama.log");
-    let err = LlamaServer::start(&bin, spec(dir.path()), &log, Duration::from_millis(800)).await.err().expect("must time out");
+    let err = start(&bin, spec(dir.path()), &log, Duration::from_millis(800)).await.err().expect("must time out");
     assert!(format!("{err:#}").contains("not ready"), "{err:#}");
     let pid: i32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
     // SAFETY: signal 0 only checks whether the process exists.
@@ -56,7 +72,7 @@ async fn missing_model_is_reported_before_spawning() {
     let dir = tempfile::tempdir().unwrap();
     let bin = script(dir.path(), "never-run", "exit 0");
     let s = EngineSpec { model_path: dir.path().join("nope.gguf"), ..spec(dir.path()) };
-    let err = LlamaServer::start(&bin, s, &dir.path().join("l.log"), Duration::from_secs(5)).await.err().unwrap();
+    let err = start(&bin, s, &dir.path().join("l.log"), Duration::from_secs(5)).await.err().unwrap();
     assert!(err.to_string().contains("model file not found"), "{err:#}");
 }
 
@@ -101,7 +117,7 @@ async fn each_launch_gets_a_secret_api_key_in_the_environment() {
     let dir = tempfile::tempdir().unwrap();
     let bin = fake_llama(dir.path());
     let log = dir.path().join("llama.log");
-    let server = LlamaServer::start(&bin, spec(dir.path()), &log, Duration::from_secs(20)).await.expect("fake starts");
+    let server = start(&bin, spec(dir.path()), &log, Duration::from_secs(20)).await.expect("fake starts");
     let key = std::fs::read_to_string(dir.path().join("key")).unwrap();
     assert_eq!(key.len(), 64, "{key:?}");
     assert!(key.bytes().all(|b| b.is_ascii_hexdigit()), "{key:?}");
@@ -109,7 +125,7 @@ async fn each_launch_gets_a_secret_api_key_in_the_environment() {
     assert!(!format!("{:?}", server.client()).contains(&key), "Debug hides the key");
     server.stop().await.unwrap();
 
-    let again = LlamaServer::start(&bin, spec(dir.path()), &log, Duration::from_secs(20)).await.expect("fake starts");
+    let again = start(&bin, spec(dir.path()), &log, Duration::from_secs(20)).await.expect("fake starts");
     assert_ne!(std::fs::read_to_string(dir.path().join("key")).unwrap(), key, "a new key per launch");
     again.stop().await.unwrap();
 }
@@ -121,7 +137,7 @@ async fn each_launch_gets_a_secret_api_key_in_the_environment() {
 async fn llama_server_dies_when_the_parent_is_killed() {
     if let Some(dir) = std::env::var_os("LAH_CRASH_DIR") {
         let dir = PathBuf::from(dir);
-        let server = LlamaServer::start(&fake_llama(&dir), spec(&dir), &dir.join("llama.log"), Duration::from_secs(20))
+        let server = start(&fake_llama(&dir), spec(&dir), &dir.join("llama.log"), Duration::from_secs(20))
             .await
             .expect("fake starts");
         std::fs::write(dir.join("started"), "yes").unwrap();
@@ -190,7 +206,7 @@ async fn ctrl_c_in_the_terminal_leaves_the_engine_running() {
         let dir = PathBuf::from(dir);
         // A handler, not SIG_IGN: handlers reset on exec, so the server is not shielded by it.
         let mut sigint = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::interrupt()).unwrap();
-        let server = LlamaServer::start(&fake_llama(&dir), spec(&dir), &dir.join("llama.log"), Duration::from_secs(20))
+        let server = start(&fake_llama(&dir), spec(&dir), &dir.join("llama.log"), Duration::from_secs(20))
             .await
             .expect("fake starts");
         std::fs::write(dir.join("started"), "yes").unwrap();
