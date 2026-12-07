@@ -1080,6 +1080,11 @@ struct Brain {
         progress("Loading the model into memory");
         llama_model_params mp = llama_model_default_params();
         mp.n_gpu_layers = gpu_layers < 0 ? 999 : gpu_layers;
+        // No extra CPU weight buffers (repack, AMX). On Windows PCs with AMX (the
+        // ggml-cpu-sapphirerapids.dll variant) llama.cpp b11476 allocates the AMX
+        // buffer with _aligned_malloc and releases it with free(), which corrupts the
+        // heap when the model is freed (exit code 0xC0000374).
+        mp.use_extra_bufts = false;
         model = llama_model_load_from_file(path.c_str(), mp);
         if (model == nullptr) {
             throw RunFailed("the model could not be loaded (the file may be damaged, or this build of the engine "

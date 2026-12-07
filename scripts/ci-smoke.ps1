@@ -106,6 +106,9 @@ try {
     Write-Host "== smoke test on $(Split-Path -Leaf $Model) =="
     Write-Host "   llama-server: $env:LAH_LLAMA_SERVER"
     Write-Host "   lah-brain:    $env:LAH_BRAIN"
+    # The processor decides which ggml-cpu DLL llama.cpp loads; a crash that depends on it
+    # (the AMX one on some Intel Xeon machines) can only be traced with this line in the log.
+    Write-Host "   processor:    $((Get-CimInstance Win32_Processor | Select-Object -First 1).Name)"
 
     # 1. scan
     $r = Invoke-Capture $harness2 @('scan') $null
