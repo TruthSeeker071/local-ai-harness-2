@@ -85,7 +85,8 @@ Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which b
 
 Be honest with yourself about these before you rely on it:
 
-- Nobody has used the Windows installer or the Linux package on a real PC with a real person at the screen. The automatic build installs the Windows app and starts it, but it does not answer a question from inside the app window.
+- Nobody has used the Windows installer or the Linux package on a real PC with a real person at the screen. The automatic build installs the Windows app and starts it, but it does not answer a question from inside the app window. A picture of the installed app on the build machine is in `docs/screenshots-v2/windows/first-run-installed-app.png`.
+- Brain Scan and brain dials crashed on some build machines (exit code 0xC0000374) until 2026-12-07. The likely cause is a memory bug in llama.cpp b11476 that only shows on Windows PCs whose processor has AMX (server class Intel Xeon): the brain tool now avoids it (`use_extra_bufts = false` in `native/lah-brain/lah-brain.cpp`). The fix has not yet been seen running on such a machine. The smoke test prints the processor name and runs the scan ten more times, so the next build on one confirms it or shows a remaining crash.
 - The build service has no graphics card. So the Vulkan engine, the CUDA engine, Brain Scan and Brain Dials on a graphics card, the speed numbers, and the video memory detection for AMD and Intel cards have never been exercised.
 - Whether the "no console window" flag and the kill-on-close job behave as intended (no flash, nothing left running after a crash) was reasoned from Microsoft's documentation and checked to compile for Windows; no one has watched it happen.
 - Brain dials are passed to the engine by a path relative to the data folder, because the colon of a drive letter (`C:\...`) would break llama.cpp's FILE:STRENGTH form. The automatic build builds a dial on Windows but does not answer with one applied.
