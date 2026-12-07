@@ -136,6 +136,22 @@ else
   fail "brain dial build returns layers and saves the dial file" "$OUT"
 fi
 
+# 9. The app trusts the brain tool's exit code, so a crash while the tool shuts down would turn a
+# finished scan into an error. Run the scan ten more times and look only at how each ends.
+bad=""
+for i in 1 2 3 4 5 6 7 8 9 10; do
+  code=0
+  out="$("$LAH_BRAIN" scan <"$WORK/scan.request.json" 2>/dev/null)" || code=$?
+  if [[ $code -ne 0 ]] || ! grep -q '"layers"' <<<"$out"; then
+    bad="$bad"$'\n'"run $i: exit code $code"
+  fi
+done
+if [[ -z "$bad" ]]; then
+  pass "brain scan ends cleanly 10 times in a row"
+else
+  fail "brain scan ends cleanly 10 times in a row" "$bad"
+fi
+
 if [[ $FAILED -ne 0 ]]; then
   echo "SMOKE TEST FAILED"
   exit 1

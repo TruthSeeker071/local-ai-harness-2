@@ -148,7 +148,7 @@ try {
     $scanFile = Join-Path $Work 'scan.request.json'
     [IO.File]::WriteAllText($scanFile, ($scanReq | ConvertTo-Json -Depth 20), (New-Object Text.UTF8Encoding($false)))
     $r = Invoke-Capture $env:LAH_BRAIN @('scan') $scanFile
-    if ($r.ExitCode -eq 0 -and $r.Text.Contains('"layers"')) { Write-Pass 'brain scan returns layers' } else { Write-Fail 'brain scan returns layers' $r.Text }
+    if ($r.ExitCode -eq 0 -and $r.Text.Contains('"layers"')) { Write-Pass 'brain scan returns layers' } else { Write-Fail "brain scan returns layers (exit code $($r.ExitCode))" $r.Text }
 
     $dialReq = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $evidence 'dial-cheerful-gloomy.request.json') | ConvertFrom-Json
     $dialOut = Join-Path $Work 'dial.gguf'
@@ -160,7 +160,23 @@ try {
     if ($r.ExitCode -eq 0 -and $r.Text.Contains('"layer_strength"') -and (Test-Path -LiteralPath $dialOut) -and (Get-Item -LiteralPath $dialOut).Length -gt 0) {
         Write-Pass 'brain dial build returns layers and saves the dial file'
     } else {
-        Write-Fail 'brain dial build returns layers and saves the dial file' $r.Text
+        Write-Fail "brain dial build returns layers and saves the dial file (exit code $($r.ExitCode))" $r.Text
+    }
+
+    # 9. The app trusts the brain tool's exit code, so a crash while the tool shuts down would turn
+    # a finished scan into an error. Run the scan ten more times and look only at how each ends.
+    $bad = @()
+    for ($i = 1; $i -le 10; $i++) {
+        $r = Invoke-Capture $env:LAH_BRAIN @('scan') $scanFile
+        $whole = $r.Text.Contains('"layers"')
+        if ($r.ExitCode -ne 0 -or -not $whole) {
+            $bad += ('run {0}: exit code {1} (0x{1:X8}), result {2}' -f $i, $r.ExitCode, $(if ($whole) { 'complete' } else { 'missing' }))
+        }
+    }
+    if ($bad.Count -eq 0) {
+        Write-Pass 'brain scan ends cleanly 10 times in a row'
+    } else {
+        Write-Fail "brain scan ends cleanly 10 times in a row ($($bad.Count) of 10 did not)" ($bad -join "`n")
     }
 } catch {
     Write-Fail 'smoke test setup' ($_.Exception.Message)
