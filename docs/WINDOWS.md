@@ -79,7 +79,7 @@ Every push runs the Windows and Linux jobs (`.github/workflows/ci.yml`). The Mac
 - **Windows:** builds the brain tool with the real Visual Studio compiler against the real llama.cpp DLLs, runs the Rust tests for core and command line on Windows, builds the web UI, runs `scripts/ci-smoke.ps1` on a downloaded 0.5 B-parameter model (add it, test it, answer a question, X-ray, brain scan, dial build), builds the installer, **installs it silently** and checks that the engine, the brain tool and the DLLs are in the installed folder and start. Last, it **starts the installed app**, checks that its window and web view are up and that it stays open, and saves a picture of the screen (artifact `windows-app-screenshot`).
 - **Linux:** system packages, Rust tests for core and command line. The engine staging, the .deb build and a smoke test run as well, but a failure there does not fail the build (the step still shows green, so read its log). All three passed on 2026-12-04.
 
-Pushing a tag that starts with `v` runs `.github/workflows/release.yml`, which builds the Mac app (zipped, signed only with an ad-hoc signature) and the Windows installer and attaches both to a **draft** release for you to publish by hand.
+Starting `.github/workflows/release.yml` by hand (Actions, then Release, then "Run workflow") builds the Mac app (zipped, signed only with an ad-hoc signature) and the Windows installer and attaches both to a **draft** release for you to publish by hand.
 
 ## What has never run on real hardware
 

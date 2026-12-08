@@ -4,8 +4,10 @@
 # is the first time the Windows code, scripts and installer run anywhere.
 name: CI
 
+# Branch pushes only: a tag (made by a release) points at a commit that was already built.
 on:
   push:
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
 

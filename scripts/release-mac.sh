@@ -121,7 +121,13 @@ if [[ "$MODE" == "release" ]]; then
   log "re-signed llama-server and $(find "$LIB" -name '*.dylib' | wc -l | tr -d ' ') dylibs with the Developer ID"
 fi
 
-# 3. Build the .app and .dmg. With the APPLE_* variables set, Tauri signs, notarizes and staples the .app.
+# Rust keeps the path of every source file in the program (for panic messages), and those paths
+# start with the home folder, so with the name of whoever built it. Replace them, so the app that
+# people download does not carry that name. The last matching prefix wins.
+export RUSTFLAGS="${RUSTFLAGS:-} --remap-path-prefix=$HOME=/home --remap-path-prefix=$ROOT=/src --remap-path-prefix=$HOME/.cargo=/cargo"
+
+# 3. Build the .app (and the .dmg in release mode). With the APPLE_* variables set, Tauri signs,
+# notarizes and staples the .app.
 cd "$APP_DIR"
 npm ci
 if [[ "$MODE" == "release" ]]; then
@@ -131,7 +137,7 @@ else
   # the bundled dylibs. Local builds therefore drop the hardened runtime; release builds keep it.
   env -u APPLE_ID -u APPLE_PASSWORD -u APPLE_TEAM_ID -u APPLE_API_KEY -u APPLE_API_ISSUER -u APPLE_API_KEY_PATH \
     APPLE_SIGNING_IDENTITY="-" \
-    npm run tauri build -- --bundles app,dmg --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'
+    npm run tauri build -- --bundles app --config '{"bundle":{"macOS":{"hardenedRuntime":false}}}'
 fi
 cd "$ROOT"
 
@@ -142,7 +148,8 @@ BUNDLE_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/release/bundle"
 APP="$BUNDLE_DIR/macos/$PRODUCT.app"
 DMG="$BUNDLE_DIR/dmg/${PRODUCT}_${VERSION}_aarch64.dmg"
 [[ -d "$APP" ]] || die "build finished but $APP is missing"
-[[ -f "$DMG" ]] || die "build finished but $DMG is missing"
+# Local builds make no .dmg: the disk image step drives Finder and fails without that permission.
+[[ "$MODE" != "release" || -f "$DMG" ]] || die "build finished but $DMG is missing"
 
 # 5. Verify.
 codesign --verify --deep --strict --verbose=2 "$APP"
@@ -189,4 +196,4 @@ else
   log "local build ready:"
 fi
 log "  $APP"
-log "  $DMG"
+if [[ -f "$DMG" ]]; then log "  $DMG"; fi

@@ -1,12 +1,17 @@
-# On a tag v*: build the macOS app (ad-hoc signed, zipped) and the Windows installer (unsigned) and
+# Started by hand (Actions, then Release, then "Run workflow", with the tag name): build the macOS app (ad-hoc signed, zipped) and the Windows installer (unsigned) and
 # attach both to a DRAFT GitHub release. Nothing is published until you publish the draft by hand.
 # No secrets are used besides the workflow's own token. Neither file is notarized or code signed with
 # a certificate: macOS Gatekeeper and Windows SmartScreen warn on first open (docs/WINDOWS.md, docs/RELEASING.md).
 name: Release
 
+# Not on a tag push: a release made by hand (gh release create) also creates a tag, and the Mac
+# build costs ten times the minutes on a private repository.
 on:
-  push:
-    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag name for the draft release, for example v0.2.0
+        required: true
 
 permissions:
   contents: read
@@ -100,7 +105,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
         run: |
           ls -l assets
-          gh release create "$GITHUB_REF_NAME" assets/* --draft --title "Local AI Harness 2 $GITHUB_REF_NAME" \
-            --notes "Unsigned builds. macOS: unzip, then right-click the app and choose Open the first time. Windows: run the installer; if SmartScreen warns, choose More info, then Run anyway. See docs/WINDOWS.md."
+          gh release create "$TAG" assets/* --draft --target "$GITHUB_SHA" --title "Local AI Harness 2 $TAG" \
+            --notes "Unsigned builds. macOS: unzip, double-click the app once (macOS refuses it), then open System Settings, Privacy and Security, and click Open Anyway. Windows: run the installer; if SmartScreen warns, choose More info, then Run anyway. See docs/WINDOWS.md."

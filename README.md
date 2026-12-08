@@ -4,7 +4,7 @@ Local AI Harness 2 is a Mac app that runs AI models on your own computer and let
 
 New to it? Read the plain-language guide: [docs/USER_GUIDE.md](docs/USER_GUIDE.md).
 
-Version 1 ([local-ai-harness](../../local-ai-harness), at `/Users/igorkallash/Desktop/local-ai-harness`) built the engine: hardware scanning, the automatic model picker, a bundled llama.cpp `llama-server`, helper agent teams with file and web tools that ask before risky actions, and the one-click first launch. Version 2 keeps all of that, has its own app identity (`com.localaiharness.v2`, "Local AI Harness 2") and its own data folder, and never modifies version 1.
+Version 1 ([local-ai-harness](../../local-ai-harness), at `~/Desktop/local-ai-harness`) built the engine: hardware scanning, the automatic model picker, a bundled llama.cpp `llama-server`, helper agent teams with file and web tools that ask before risky actions, and the one-click first launch. Version 2 keeps all of that, has its own app identity (`com.localaiharness.v2`, "Local AI Harness 2") and its own data folder, and never modifies version 1.
 
 ## What you can see: the X-ray
 
